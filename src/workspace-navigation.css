@@ -85,10 +85,8 @@
     min-height: calc(100dvh - 64px - env(safe-area-inset-top));
     padding-top: 0;
   }
+  /* Chat is a tab: no Back row above its list, so the list clears the notch. */
   .app-shell .page-sessions .chat-list-top {
-    padding-top: 4px;
-  }
-  .app-shell .page-sessions > .screen-boundary-content > .workspace-back {
-    margin: calc(env(safe-area-inset-top) + 4px) 16px 0;
+    padding-top: calc(env(safe-area-inset-top) + 4px);
   }
 }

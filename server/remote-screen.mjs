@@ -101,6 +101,13 @@ export class RemoteScreenHub {
     if (Number.isInteger(cap) && cap >= 640 && cap <= 3840)
       options.width =
         options.quality === "auto" ? cap : Math.min(options.width, cap);
+    // The most frames a second the phone asks for, its bitrate ceiling in
+    // step: an iPhone restarted its decoder about once a minute at 60 (Nov 29).
+    const fpsCap = value?.maxFps;
+    if (Number.isInteger(fpsCap) && fpsCap >= 15 && fpsCap < options.fps) {
+      options.bitrate = Math.round((options.bitrate * fpsCap) / options.fps);
+      options.fps = fpsCap;
+    }
     let selectedDisplay, video = null;
     // Reserve before asynchronous native preparation to enforce the global limit.
     const reservation = {};

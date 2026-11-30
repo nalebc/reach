@@ -33,3 +33,14 @@ test("Screen streams at the phone's own resolution, with a high bitrate ceiling"
   assert.equal((await streamFor({ quality: "saver", maxWidth: 2868 })).width, 1280);
   assert.equal((await streamFor({ quality: "saver", maxWidth: 1000 })).width, 1000);
 });
+
+// Nov 29: at 60 fps the iPhone's decoder failed about once a minute.
+test("a phone's frame-rate cap lowers the frame rate and the bitrate ceiling with it, never raises them", async () => {
+  const phone = await streamFor({ quality: "auto", maxWidth: 1920, maxFps: 30 });
+  assert.deepEqual([phone.fps, phone.bitrate, phone.width], [30, 8000000, 1920]);
+  // Already at or below the cap, or a cap out of range: unchanged.
+  const saver = await streamFor({ quality: "saver", maxFps: 30 });
+  assert.deepEqual([saver.fps, saver.bitrate], [30, 2000000]);
+  for (const maxFps of [5, 120, "30", 29.5])
+    assert.equal((await streamFor({ quality: "auto", maxFps })).fps, 60);
+});

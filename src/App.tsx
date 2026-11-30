@@ -148,8 +148,9 @@ const pages = [
   { id: "screen", name: "Screen", icon: ScreenShare },
   { id: "invite", name: "Agents & people", icon: UsersRound },
 ];
-// Stable destinations on phones and tablets; the tool pages sit under Tools.
-const mobileOrder = ["overview", "screen", "tools"];
+// Stable destinations on phones and tablets (Chat is one); the other tool
+// pages sit under Tools.
+const mobileOrder = ["overview", "sessions", "screen", "tools"];
 // Off the menus for now (Oct 11): Apps opens only for an app an agent handed
 // you (Home, notifications).
 const offMenus = new Set(["apps"]);
@@ -559,6 +560,18 @@ function ReachWorkspace() {
     [peer?.id, peer?.url, peer?.token],
   );
   refreshDeviceRef.current = loadDevice;
+  // The live connection is back (Reach restarted, the network returned):
+  // the computer answers again now, so a failed status check is retried at
+  // once instead of after its backoff (up to 30 s of "Reconnecting…" or the
+  // can't-reach page while everything already worked, Nov 29).
+  const liveState = peer ? connections[peer.id]?.state : undefined;
+  const liveWas = useRef(liveState);
+  useEffect(() => {
+    const was = liveWas.current;
+    liveWas.current = liveState;
+    if (liveState !== "connected" || was === "connected") return;
+    if (deviceRetry.current.waiting()) deviceRetry.current.wake();
+  }, [liveState]);
   const refreshDevice = useCallback(() => {
     deviceRetry.current.cancel();
     setCodexRevision((n) => n + 1);
@@ -726,7 +739,9 @@ function ReachWorkspace() {
     };
     // Already there (a notification's chat on Chat): the chat pushes its own.
     if (id === page && !chatRoot) return show();
-    if (id === "overview" || (mobileOrder.includes(id) && !detail)) return toTab(id, show);
+    // A chat opened straight from Home or a notification sits on the page
+    // it came from (Back returns there), even though Chat is a tab.
+    if (id === "overview" || (mobileOrder.includes(id) && !detail && !opening)) return toTab(id, show);
     if (chatRoot) return leaveTo(pageAt.current, show);
     // Keep the exact view underneath: Settings opened from a conversation
     // returns to that conversation, not its list or the Tools page.
@@ -1112,7 +1127,6 @@ function ReachWorkspace() {
                     pinned={pinned}
                     onTogglePin={togglePin}
                     onNavigate={navigate}
-                    waiting={agentsWaiting}
                   />
                 )}
                 {page === "overview" && (
@@ -1330,7 +1344,7 @@ function ReachWorkspace() {
             id: p.id,
             label: p.name,
             icon: pageIcon(p, 20),
-            badge: p.id === "tools" ? agentsWaiting : 0,
+            badge: p.id === "sessions" ? agentsWaiting : 0,
           }))}
           current={page}
           onNavigate={navigate}

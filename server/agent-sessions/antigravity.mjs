@@ -794,3 +794,30 @@ export function createAntigravitySessions({
     },
   };
 }
+
+// A whole chat from a paged reader (Antigravity's or API chats' read(), at
+// most 500 items a page) as a fork source for agent-sessions' history():
+// every page, oldest first. Thinking stays behind (a fork would otherwise
+// replay it as words the agent said), and pictures these readers don't keep
+// are named in the message instead of failing the fork.
+export function wholeChat(reader, id) {
+  const pages = [];
+  let before;
+  let session = null;
+  const seen = new Set();
+  for (;;) {
+    const page = reader.read(id, { limit: 500, ...(before != null ? { before } : {}) });
+    session ??= page.session;
+    pages.unshift(page.items || []);
+    if (page.before == null || seen.has(page.before)) break;
+    seen.add(page.before);
+    before = page.before;
+  }
+  const items = pages.flat().filter((i) => i.kind !== "thinking").map((i) => {
+    if (!i.images) return i;
+    const { images, ...rest } = i;
+    const note = `[${images} image${images > 1 ? "s" : ""} not carried over]`;
+    return { ...rest, text: [rest.text, note].filter(Boolean).join("\n") };
+  });
+  return { session: { ...session, cwd: session?.cwd || "" }, items, memory: null };
+}

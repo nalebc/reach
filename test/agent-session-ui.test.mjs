@@ -699,6 +699,17 @@ test("the Codex composer is one card with its controls inside, and the chat open
   );
   assert.match($(".as-when").textContent, /^Today \d/);
   assert.equal($(".as-hint"), null);
+  // Plan is in + (Nov 28): no Plan button in the box until it's on.
+  assert.equal($(".as-plan-toggle"), null);
+  await click(button("Add files or Plan"));
+  const add = await dom.waitFor(() => $('[role="menu"][aria-label="Add"]'));
+  assert.deepEqual([...add.querySelectorAll("button")].map((b) => b.querySelector(".as-mode-menu-text > span").textContent), ["Add files", "Plan"]);
+  await click(add.querySelector('[role="menuitemcheckbox"]'));
+  const chip = await dom.waitFor(() => $(".as-plan-toggle"));
+  assert.equal(chip.getAttribute("aria-pressed"), "true", "on, and in sight while on");
+  assert.equal($('[role="menu"][aria-label="Add"]'), null);
+  await click(chip);
+  await dom.waitFor(() => !$(".as-plan-toggle"));
   assert.deepEqual(dom.errors, []);
 });
 
@@ -2518,6 +2529,7 @@ test("a new Codex chat starts in the Codex app's own mode, in the most recent fo
   assert.match($(".chat-folder").textContent, /app/);
   assert.equal($(".chat-new-computer").textContent, "Mac");
   assert.ok(!$(".as-box .chat-folder"), "the folder has its own context row above the composer");
+  assert.equal($('[aria-label="Choose provider"]'), null, "the app is picked once, at the top");
   await typeInto(field(), "Add tests for login");
   await dom.waitFor(() =>
     $(".as-mode-pick")?.getAttribute("aria-label") === "Permissions: Approve for me",

@@ -20,6 +20,10 @@ export class ReconnectTimer {
     this.timer = setTimeout(() => this.wake(), delay);
     return delay;
   }
+  // A retry is scheduled and hasn't run yet.
+  waiting() {
+    return this.timer !== undefined;
+  }
   wake() {
     const run = this.pending;
     this.cancel();

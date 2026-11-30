@@ -131,8 +131,8 @@ test("the stream starts at a size a phone decodes reliably, on H.264; tablets ke
   const { view } = await watch();
   assert.equal(PHONE_START_WIDTH, 1920);
   assert.deepEqual(
-    { format: auth(0).format, maxWidth: auth(0).maxWidth },
-    { format: "h264", maxWidth: 1920 },
+    { format: auth(0).format, maxWidth: auth(0).maxWidth, maxFps: auth(0).maxFps },
+    { format: "h264", maxWidth: 1920, maxFps: 30 },
   );
   await view.unmount();
   Object.defineProperty(dom.window.screen, "width", { value: 1024, configurable: true });
@@ -140,6 +140,7 @@ test("the stream starts at a size a phone decodes reliably, on H.264; tablets ke
   try {
     const tablet = await watch();
     assert.equal(auth(0).maxWidth, Math.min(3840, 1366 * 3), "its full resolution");
+    assert.equal(auth(0).maxFps, undefined, "and its full frame rate");
     await tablet.view.unmount();
   } finally {
     Object.defineProperty(dom.window.screen, "width", { value: 440, configurable: true });

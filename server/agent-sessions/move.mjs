@@ -19,7 +19,7 @@ export const MOVE_BUDGET = 480_000;
 export const INJECT_BATCH = 120_000;
 
 export const agentName = (agent) =>
-  ({ codex: "Codex", claude: "Claude Code", gemini: "Gemini CLI", openclaw: "OpenClaw" })[agent] || agent;
+  ({ codex: "Codex", claude: "Claude Code", gemini: "Gemini CLI", openclaw: "OpenClaw", antigravity: "Antigravity", api: "API chat" })[agent] || agent;
 
 // Native JSON readers reject an unpaired surrogate. Clipping must leave an
 // emoji's two UTF-16 code units together, including at the retained tail.

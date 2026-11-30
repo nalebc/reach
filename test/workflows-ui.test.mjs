@@ -433,11 +433,9 @@ test("every agent's list has the icon too; with none yet, its page says how to s
   await click(button("New workflow", $(".workflows-page")));
   const newChat = await dom.waitFor(() => $(".chat-create-sheet"));
   assert.equal(kind(newChat), "Workflow");
-  // Only the icon: the ≡ menu doesn't repeat it.
+  // Only the icon: no ☰ menu repeats it (Nov 28: no ☰ menu at all).
   await click(button("Close new conversation", newChat));
-  await click(button("Chat list menu"));
-  assert.ok($$('[role="menuitem"]').length > 0);
-  assert.ok(!$$('[role="menuitem"]').some((b) => b.textContent.trim() === "Workflows"));
+  assert.equal(button("Chat list menu"), undefined);
   assert.deepEqual(dom.errors, []);
 });
 
