@@ -583,10 +583,12 @@ test("the All page groups every agent's chats by project, warns of files two cha
   // No "while you were away" card, and nothing asked for one.
   assert.equal($(".hub-away"), null);
   assert.deepEqual(journal, []);
-  // Relays under way, with Cancel.
-  assert.match($(".hub-relays").textContent, /Fix login.*When Codex finishes: Claude Code builds it/);
-  assert.equal($$(".hub-relays .relay-row").length, 1);
-  assert.doesNotMatch($(".hub-relays").textContent, /Auto-continue/);
+  // Handoffs show in their own chat, not again above the list (Nov 28).
+  assert.equal($(".hub-relays"), null);
+  // One app filter (the picker at the top), and no key button outside API chats.
+  assert.equal($('[aria-label="Switch chat view"]'), null);
+  assert.equal($(".ac-hero-btn"), null);
+  assert.equal(button("Chat list menu"), undefined);
   // One search: names at once, what was said from the Mac.
   await click($('.chat-hub .chat-mobile-tools [aria-label="Search chats"]'));
   await typeInto($('input[aria-label="Search all chats"]'), "token");
@@ -1138,7 +1140,7 @@ test("auto-continue can be enabled from the chat menu and cancelled", async t =>
   const menu = await dom.waitFor(() => $(".as-details"));
   assert.equal(menu.querySelector(".as-menu-section"), null);
   const rows = [...menu.querySelectorAll('[role="menuitem"]')].map(b => b.textContent.trim());
-  assert.deepEqual(rows.slice(0, 2), ["Fork chat…", "Automation"]);
+  assert.deepEqual(rows.slice(0, 3), ["Rename", "Fork chat…", "Automation"]);
   assert.equal(rows.some(r => r === "Hand off" || r === "Auto-continue" || r === "Continue in…"), false);
   await click(button("Automation"));
   await click($$(".relay-menu-item").find(b => b.textContent.includes("If usage runs out")));

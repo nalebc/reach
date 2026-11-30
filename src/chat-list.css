@@ -639,7 +639,7 @@
   .chat-heading-actions { display: none; }
   .chat-mobile-header {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     min-height: 52px;
   }

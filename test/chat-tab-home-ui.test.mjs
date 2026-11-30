@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { startDom, settle } from "./dom/harness.mjs";
 
-test("Tools returns from nested chats and reopens the selected provider", async () => {
+test("the Chat tab returns from nested chats and reopens the selected provider", async () => {
   const peer = {
     id: "mac",
     name: "Mac",
@@ -89,9 +89,9 @@ test("Tools returns from nested chats and reopens the selected provider", async 
     b.click();
     await settle();
   };
+  // The Chat tab, tapped again: its list, from any nested view.
   const openChatFromTools = async () => {
-    dom.document.querySelector('.mobile-nav [aria-label="Tools"]').click();
-    (await dom.waitFor(() => dom.document.querySelector('.tools-page [aria-label="Chat"]'))).click();
+    dom.document.querySelector('.mobile-nav [aria-label="Chat"]').click();
   };
   try {
     localStorage.setItem("reach.devices", JSON.stringify([peer]));

@@ -3,12 +3,11 @@ import { ArrowUpRight, Check, Cpu, FolderOpen, KeyRound, LoaderCircle, Search, S
 import { viewScope, useViewState, useViewScroll, useSearchFocus } from "./view-memory";
 import type { Peer } from "./api";
 import { AgentLogo, type AgentLogos } from "./agent-logos";
-import { agentLabel, cancelRelay, projectName, projectOfChat, type AgentHealth, type AgentSession, type Relay, type Team } from "./agent-sessions";
+import { agentLabel, projectName, projectOfChat, type AgentHealth, type AgentSession, type Relay, type Team } from "./agent-sessions";
 import { quickConnectProvider, type ChatProvider } from "./chat-providers";
 import { mergeHealth } from "./usage";
 import { BrandCourier } from "./ReachIdentity";
 import { ChatLibraryHeader, FlowRuns, ago, chatRank, firstFew, flowFinder, foldedAway, inFlowTitle, inFlows, needsYou, plainLine, type ChatAppChoice, type WorkflowsEntry } from "./ChatList";
-import { continuedHere, quietRelay, relayLine } from "./Relays";
 import type { FleetConnections } from "./useFleetConnections";
 import {
   chatComputers,
@@ -191,7 +190,6 @@ export default function ChatHub({
   computers,
   connections,
   sessions,
-  relays,
   teams = [],
   logos,
   apps,
@@ -203,7 +201,6 @@ export default function ChatHub({
   onNew,
   onRefresh,
   onReview,
-  onRelaysChanged,
   workflows,
   health = [],
   onProviders,
@@ -290,7 +287,6 @@ export default function ChatHub({
   const names = computerNames(covered.map((computer) => computer.name));
   const openOn = (computer: Peer, chat: Ref) => (computer.id === peer.id ? onOpen(chat) : onOpenOn?.(computer, chat));
   const [opened, setOpened] = useViewState<string[]>(scope, "folders", []);
-  const [cancelling, setCancelling] = useState("");
   const [keyOpen, setKeyOpen] = useState(false);
   const [quickKey, setQuickKey] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
@@ -335,27 +331,7 @@ export default function ChatHub({
       return (Array.isArray(chats) ? chats : []).map((c) => [`${computer.id}\n${c.agent}:${c.id}`, c] as const);
     }),
   );
-  const live = relays.filter(
-    (r) =>
-      !r.steps.some((s) => (s.kind as string) === "report") &&
-      // Auto-continue that only waits for a limit is a sign in its chat (Relays.tsx).
-      !quietRelay(r) &&
-      // Continued in the same chat: nothing moved (Relays.tsx).
-      !continuedHere(r) &&
-      (["waiting", "sending"].includes(r.state) || Date.now() - r.updatedAt < 60 * 60 * 1000),
-  );
   const crews = teams.filter((t) => t.state === "active");
-  const cancel = async (r: Relay) => {
-    setCancelling(r.id);
-    try {
-      await cancelRelay(peer, r.id);
-      onRelaysChanged?.();
-    } catch {
-      /* the list says how it stands */
-    } finally {
-      setCancelling("");
-    }
-  };
   return (
     <div ref={scroll} className="chat-library chat-hub">
       <ChatLibraryHeader
@@ -382,26 +358,9 @@ export default function ChatHub({
       </div>
       <section className="ac-hero ac-toolbar" aria-label="Anything Chat">
         <span className="ac-sr-only">Anything Chat</span>
+        {/* The app picker at the top is the only filter. Keys belong to API chats. */}
+        {currentApp === "api" && (
         <div className="ac-toolbar-row">
-          {apps.length > 1 ? (
-            <div className="ac-app-strip" role="tablist" aria-label="Switch chat view">
-              {apps.map((app) => (
-                <button
-                  key={app.agent}
-                  type="button"
-                  role="tab"
-                  aria-selected={app.agent === currentApp}
-                  className={`ac-app-pill ${app.agent === currentApp ? "active" : ""}`}
-                  onClick={() => onAgentChange(app.agent)}
-                >
-                  <AgentLogo agent={app.agent} name={app.name} logos={logos} size={14} />
-                  <span>{app.name}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="ac-toolbar-spacer" />
-          )}
           <div className="ac-hero-actions">
             <button
               type="button"
@@ -423,6 +382,7 @@ export default function ChatHub({
             )}
           </div>
         </div>
+        )}
 
         {(keyOpen || (currentApp === "api" && providerCount === 0)) && (
           <form
@@ -514,30 +474,6 @@ export default function ChatHub({
                   </small>
                 </span>
               </button>
-            );
-          })}
-        </section>
-      )}
-      {live.length > 0 && (
-        <section className="hub-card hub-relays" aria-label="Handoffs">
-          <header>
-            <h2>Handoffs</h2>
-          </header>
-          {live.map((r) => {
-            const at = r.chain.at(-1)!;
-            return (
-              <div key={r.id} className={`relay-row ${r.state}`}>
-                <AgentLogo agent={at.agent} logos={logos} size={18} />
-                <button className="hub-relay-text" onClick={() => onOpen(at)}>
-                  <strong>{plainLine(r.chain[0].title) || "A chat"}</strong>
-                  <span>{relayLine(r, r.chain[0])}</span>
-                </button>
-                {r.state === "waiting" && (
-                  <button className="relay-row-action" disabled={cancelling === r.id} aria-label="Cancel handoff" onClick={() => void cancel(r)}>
-                    {cancelling === r.id ? <LoaderCircle size={14} className="spin" /> : "Cancel"}
-                  </button>
-                )}
-              </div>
             );
           })}
         </section>

@@ -541,10 +541,8 @@ test("the shared mobile header switches away from OpenClaw and exposes search an
     dom.document.activeElement.getAttribute("aria-label"),
     "Search OpenClaw sessions",
   );
-  await click("Chat list menu");
-  assert.ok(
-    dom.document.querySelector('[role=menu][aria-label="Chat actions"]'),
-  );
+  // No ☰ menu (Nov 28): New chat has its own button, the list refreshes itself.
+  assert.equal(button("Chat list menu"), undefined);
 });
 
 test("a conversation can switch apps directly; channel conversations offer no settings", async () => {

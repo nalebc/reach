@@ -1601,46 +1601,6 @@ export default function EverythingChat({
           }
           onClose={() => (setSheet(""), setNewKind(""), setPreferredProviderId(""))}
         >
-          <div className="ac-unified-strip" role="group" aria-label="Choose provider">
-            {startApps
-              .filter((app) => app.agent !== "api" && app.agent !== "gemini" && app.supported)
-              .map((app) => (
-                <button
-                  key={app.agent}
-                  type="button"
-                  className={`ac-unified-pill ${newApp.agent === app.agent ? "active" : ""}`}
-                  aria-pressed={newApp.agent === app.agent}
-                  onClick={() => pickNew(app.agent)}
-                >
-                  <AgentLogo agent={app.agent} name={app.name} logos={logos} size={14} />
-                  <span>{app.name}</span>
-                </button>
-              ))}
-            {chatProviders.providers
-              .filter((p) => p.configured || p.reachable)
-              .map((p) => {
-                const selected = newApp.agent === "api" && (preferredProviderId === p.id || (!preferredProviderId && chatProviders.providers.filter((x) => x.configured || x.reachable)[0]?.id === p.id));
-                return (
-                  <button
-                    key={`p:${p.id}`}
-                    type="button"
-                    className={`ac-unified-pill ${selected ? "active" : ""}`}
-                    aria-pressed={selected}
-                    onClick={() => pickNew("api", p.id)}
-                  >
-                    <AgentLogo agent="api" name={p.name} logos={logos} size={14} />
-                    <span>{p.name}</span>
-                  </button>
-                );
-              })}
-            <button
-              type="button"
-              className={`ac-unified-pill add ${newApp.agent === "api" && readyProviderCount === 0 ? "active" : ""}`}
-              onClick={() => pickNew("api")}
-            >
-              <span>{readyProviderCount > 0 ? "+ API / Local" : "+ Paste API Key / Local"}</span>
-            </button>
-          </div>
           {newApp.agent === "api" ? (
             <AnythingNewChat
               peer={peer}

@@ -34,6 +34,7 @@ import {
   Share,
   ShieldCheck,
   SquarePen,
+  Pencil,
   ListChecks,
   GitFork,
   AtSign,
@@ -1800,6 +1801,8 @@ export default function AgentSessionView({
   const [modeError, setModeError] = useState("");
   const savingMode = useRef<object | null>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
   const pickedMode = useRef<{ mode: string; at: number } | null>(null);
   const { view: live, seenAt: liveSeenAt } = useSessionLive(peer, initial);
   // When the live view last answered (0: not answering now), for reads.
@@ -2985,19 +2988,18 @@ export default function AgentSessionView({
                   <button type="submit" disabled={!renaming.trim()}>Save</button>
                 </form>
               ) : (
-                <strong className="as-details-title">
-                  {info.title}
-                  {(agent === "claude" || agent === "codex" || agent === "api") && (
-                    <button className="as-icon" aria-label="Rename chat" onClick={() => setRenaming(info.title || "")}>
-                      <SquarePen size={14} />
-                    </button>
-                  )}
-                </strong>
+                <strong className="as-details-title">{info.title}</strong>
               )}
               <small>
                 {[info.providerName || agentLabel(agent), info.model, info.branch, projectName(info.cwd)].filter(Boolean).join(" · ")}
               </small>
             </div>}
+            {!continuing && !automation && renaming === null && (agent === "claude" || agent === "codex" || agent === "api") && (
+              <button className="relay-menu-item" role="menuitem" onClick={() => setRenaming(info.title || "")}>
+                <Pencil size={18} />
+                <span className="move-item-text"><span>Rename</span></span>
+              </button>
+            )}
             {!automation && <MoveItems
               peer={peer}
               session={{ ...info, through: forkPoint }}
@@ -3975,13 +3977,36 @@ export default function AgentSessionView({
             />
           </div>
           <div className="as-tools">
+            {/* Codex: + holds Plan too, so the box keeps only what's used
+                most; others: + adds files at once. */}
             <button
+              ref={addButton}
               className="as-icon"
-              aria-label="Add files"
-              onClick={() => picker.current?.click()}
+              aria-label={agent === "codex" ? "Add files or Plan" : "Add files"}
+              aria-expanded={agent === "codex" ? adding : undefined}
+              onClick={() => (agent === "codex" ? setAdding(!adding) : picker.current?.click())}
             >
               <Plus size={18} />
             </button>
+            {adding && (
+              <ComposerMenu anchor={addButton.current} label="Add" onClose={() => setAdding(false)}>
+                <button role="menuitem" onClick={() => { setAdding(false); picker.current?.click(); }}>
+                  <span className="as-mode-menu-text"><span>Add files</span></span>
+                </button>
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={planMode === "plan"}
+                  title={heldByApp ? "The Codex app has this chat open: turn Plan on there" : undefined}
+                  onClick={() => { setAdding(false); togglePlan(); }}
+                >
+                  <span className="as-mode-menu-text">
+                    <span>Plan</span>
+                    <small>Make a plan before changing anything</small>
+                  </span>
+                  {planMode === "plan" && <Check size={16} />}
+                </button>
+              </ComposerMenu>
+            )}
             <input
               ref={picker}
               type="file"
@@ -4012,7 +4037,7 @@ export default function AgentSessionView({
                 <span>{pendingMode ? modeName(pendingMode) : modeShown ? modeName(modeShown) : "Default"}</span>
               </button>
             )}
-            {agent === "codex" && (
+            {agent === "codex" && planMode === "plan" && (
               <button
                 className={`as-plan-toggle ${planMode === "plan" ? "on" : ""}`}
                 aria-pressed={planMode === "plan"}

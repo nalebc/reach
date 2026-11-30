@@ -11,7 +11,6 @@ import {
   Check,
   ChevronDown,
   Laptop,
-  Menu,
   X,
   SquarePen,
   Archive,
@@ -226,16 +225,14 @@ export function ChatLibraryHeader({
   health?: AgentHealth[];
 }) {
   const [appMenuOpen, setAppMenuOpen] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
   useEffect(() => {
-    if (!appMenuOpen && !actionsOpen) return;
+    if (!appMenuOpen) return;
     const close = (event: Event) => {
       if (event.type === "keydown") {
         if ((event as KeyboardEvent).key !== "Escape") return;
       } else if ((event.target as HTMLElement)?.closest(".chat-list-top"))
         return;
       setAppMenuOpen(false);
-      setActionsOpen(false);
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
@@ -243,7 +240,7 @@ export function ChatLibraryHeader({
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", close);
     };
-  }, [appMenuOpen, actionsOpen]);
+  }, [appMenuOpen]);
   const name =
     apps.find((app) => app.agent === value)?.name || agentLabel(value);
   const usageHere = value === "all" ? health.filter((h) => apps.some((app) => app.agent === h.agent)) : health.filter((h) => h.agent === value);
@@ -251,26 +248,11 @@ export function ChatLibraryHeader({
     <header className="chat-list-top">
       <div className="chat-mobile-header">
         <button
-          className="chat-mobile-round"
-          aria-label="Chat list menu"
-          title="Chat list menu"
-          aria-expanded={actionsOpen}
-          onClick={() => {
-            setActionsOpen(!actionsOpen);
-            setAppMenuOpen(false);
-          }}
-        >
-          <Menu size={22} />
-        </button>
-        <button
           className={`chat-app-current ${pending[value] ? "has-pending" : ""}`}
           aria-label={`Choose an app, ${name} selected`}
           aria-description={pending[value] ? pendingLabel(pending[value]) : undefined}
           aria-expanded={appMenuOpen}
-          onClick={() => {
-            setAppMenuOpen(!appMenuOpen);
-            setActionsOpen(false);
-          }}
+          onClick={() => setAppMenuOpen(!appMenuOpen)}
         >
           <span className="chat-current-name">{value === "claude" ? "Claude" : name}</span>
           {!!pending[value] && <span className="chat-attention-count" aria-hidden="true">{pendingCount(pending[value])}</span>}
@@ -286,7 +268,6 @@ export function ChatLibraryHeader({
               onClick={() => {
                 workflows.onOpen();
                 setAppMenuOpen(false);
-                setActionsOpen(false);
               }}
             >
               <Workflow size={21} />
@@ -305,7 +286,6 @@ export function ChatLibraryHeader({
             onClick={() => {
               onSearch();
               setAppMenuOpen(false);
-              setActionsOpen(false);
             }}
           >
             <Search size={22} />
@@ -349,36 +329,6 @@ export function ChatLibraryHeader({
               {!app.supported && <small>Coming soon</small>}
             </button>
           ); })}
-        </div>
-      )}
-      {actionsOpen && (
-        <div
-          className="chat-mobile-menu chat-mobile-actions"
-          role="menu"
-          aria-label="Chat actions"
-        >
-          {onNew && (
-            <button
-              role="menuitem"
-              onClick={() => {
-                setActionsOpen(false);
-                onNew();
-              }}
-            >
-              <Plus size={18} /> New chat
-            </button>
-          )}
-          {onRefresh && (
-            <button
-              role="menuitem"
-              onClick={() => {
-                setActionsOpen(false);
-                onRefresh();
-              }}
-            >
-              <RefreshCw size={18} /> Refresh chats
-            </button>
-          )}
         </div>
       )}
       <div className="chat-list-heading">
@@ -438,7 +388,7 @@ export function ChatLibraryHeader({
           <span>Needs you</span>
           {apps.filter((app) => app.agent !== "all" && app.agent !== value && pending[app.agent]).map((app) => (
             <button key={app.agent} aria-label={`${app.name}, ${pendingLabel(pending[app.agent])}`}
-              onClick={() => { onChange(app.agent); setAppMenuOpen(false); setActionsOpen(false); }}>
+              onClick={() => { onChange(app.agent); setAppMenuOpen(false); }}>
               <AgentLogo agent={app.agent} name={app.name} logos={logos} size={17} />
               <span>{app.name}</span>
               <span className="chat-attention-count" aria-hidden="true">{pendingCount(pending[app.agent])}</span>

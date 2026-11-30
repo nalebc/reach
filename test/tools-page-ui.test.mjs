@@ -19,10 +19,11 @@ const features = (platform, scopes) =>
     capabilities: { files: true, terminal: true, screen: true },
     ...(scopes && { access: { kind: "guest", scopes } }),
   });
-test("Tools works for Mac and Windows, with chat as an optional destination and access enforced", async () => {
+// Chat is a tab (Nov 28), so Tools doesn't list it again.
+test("Tools works for Mac and Windows, without Chat (a tab), and access enforced", async () => {
   for (const platform of ["darwin", "win32"]) {
     for (const [scopes, expected] of [
-      [undefined, ["Files", "Terminal", "Chat", "Agents & people"]],
+      [undefined, ["Files", "Terminal", "Agents & people"]],
       [["files:read"], ["Files"]],
       [["terminal"], ["Terminal"]],
       [["screen"], []],
@@ -34,7 +35,6 @@ test("Tools works for Mac and Windows, with chat as an optional destination and 
           pinned: [],
           onTogglePin: () => {},
           onNavigate: (id) => calls.push(id),
-          waiting: 2,
         }),
       );
       assert.equal(view.container.querySelector("dialog"), null);
@@ -46,7 +46,7 @@ test("Tools works for Mac and Windows, with chat as an optional destination and 
       for (const link of links) link.click();
       assert.equal(calls.length, expected.length);
       if (!scopes) {
-        assert.match(view.container.textContent, /2 conversations need you/);
+        assert.doesNotMatch(view.container.textContent, /Chat/);
         view.container.querySelector(".tools-invite").click();
         assert.equal(calls.at(-1), "invite:new");
       } else assert.equal(view.container.querySelector(".tools-invite"), null);
