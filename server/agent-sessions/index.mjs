@@ -215,6 +215,10 @@ export function createAgentSessions({
   recoveryAllowed = () => true,
   teamExtras = () => null,
   dataDir = path.join(os.homedir(), ".reach"),
+  // Chats Reach reads but doesn't host here (Antigravity, API chats): each
+  // { history(id) } gives a whole chat as the others' items, so it can fork
+  // into Codex, Claude Code or OpenClaw like a native one.
+  sources = {},
   daemon = createCodexDaemon({ dataDir }),
   codex = createCodexSessions({ daemon }),
   // The Codex app's own IPC (codex-desktop.mjs): settings, turns and its
@@ -1244,7 +1248,9 @@ export function createAgentSessions({
     };
   };
   const history = async (agent, id) => {
-    const result = await (agent === "claude"
+    const result = await (Object.hasOwn(sources, agent)
+      ? sources[agent].history(id)
+      : agent === "claude"
       ? claude.history(id)
       : agent === "openclaw"
         ? clawHistory(id)
@@ -1399,7 +1405,7 @@ export function createAgentSessions({
     },
     async moveOnly(agent, id, { to, authorize = () => {}, cwd = "", through = null, fork = false } = {}) {
       authorize();
-      if (!movable().includes(agent)) adapter(agent);
+      if (!movable().includes(agent) && !Object.hasOwn(sources, agent)) adapter(agent);
       // Never into an agent too old for Reach (a Claude Code chat would be
       // written, then refuse to go on): said with the version to update to.
       const report =
@@ -1428,7 +1434,7 @@ export function createAgentSessions({
         // A priority continuation remembers the original project even while
         // passing through OpenClaw, whose chats have no project folder.
         const session = agent === "openclaw" && cwd ? { ...source.session, cwd } : source.session;
-        const from = agentName(agent);
+        const from = source.session?.providerName || agentName(agent);
         const title = session.title || "";
         if (fork && to === agent && (agent === "codex" || agent === "claude")) {
           let target;
@@ -1493,7 +1499,8 @@ export function createAgentSessions({
         const context = { items: memory ? items.slice(memory.from) : complete, summary: memory?.summary || "" };
         if (to === "codex") {
           ({ threadId: target } = await codexLive.forkHistory({
-            cwd: session.cwd,
+            // Antigravity and API chats have no folder: Codex starts in home.
+            cwd: typeof session.cwd === "string" && path.isAbsolute(session.cwd) ? session.cwd : os.homedir(),
             name: title,
             items: complete,
             from,

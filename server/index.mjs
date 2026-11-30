@@ -140,7 +140,7 @@ import { Jobs } from "./jobs.mjs";
 import { createWindowsSandbox, windowsJobSandbox, windowsShellRunner, createWindowsGrantLedger, windowsRevoker } from "./windows-sandbox.mjs";
 import { Codex } from "./codex.mjs";
 import { createAgentSessions } from "./agent-sessions/index.mjs";
-import { createAntigravitySessions } from "./agent-sessions/antigravity.mjs";
+import { createAntigravitySessions, wholeChat } from "./agent-sessions/antigravity.mjs";
 import { createChatProviders } from "./chat-providers/registry.mjs";
 import { createApiChats } from "./chat-providers/sessions.mjs";
 import { SWITCHABLE_MODES } from "./agent-sessions/claude-host.mjs";
@@ -588,6 +588,12 @@ export async function createReach(overrides = {}) {
       keepOut: (agent, id) => !!teams?.inTeam(agent, id) || codingTasks.ownsSession(agent, id),
       recoveryAllowed: (agent, id) => !codingTasks.ownsSession(agent, id),
       teamExtras: (agent, id) => teams?.leadExtras(agent, id) || null,
+      // Antigravity and API chats fork into Codex, Claude Code and OpenClaw
+      // natively (read when a fork runs, after both exist below).
+      sources: {
+        antigravity: { history: async (id) => wholeChat(antigravitySessions, id) },
+        api: { history: async (id) => wholeChat(apiChats, id) },
+      },
     });
   const chatProviders =
     overrides.chatProviders ||
@@ -595,8 +601,10 @@ export async function createReach(overrides = {}) {
       dataDir: config.dataDir,
       ...(overrides.chatProviderFetch ? { fetchImpl: overrides.chatProviderFetch } : {}),
     });
+  // Tests never read (or run) the owner's own Antigravity chats.
   const antigravitySessions =
-    overrides.antigravitySessions || createAntigravitySessions();
+    overrides.antigravitySessions ||
+    createAntigravitySessions(process.env.NODE_TEST_CONTEXT ? { home: path.join(os.tmpdir(), "reach-no-antigravity"), agyBin: "" } : {});
   const apiChats =
     overrides.apiChats ||
     createApiChats({
@@ -5090,16 +5098,26 @@ export async function createReach(overrides = {}) {
     const { agent, id } = req.params;
     const to = String(req.body?.to || "");
     const resume = req.body?.resume === true;
+    // Into Antigravity or an API chat: a new chat there with the history.
+    // From them into Codex, Claude Code or OpenClaw: the native fork below
+    // (agentSessions' sources), like any other chat.
     const isDirectTarget = to === "api" || to.startsWith("api:") || to === "antigravity";
-    const isDirectSource = agent === "api" || agent === "antigravity";
 
-    if (isDirectTarget || isDirectSource) {
+    if (isDirectTarget) {
       const sourcePage =
         agent === "api"
-          ? apiChats.read(id, { limit: 200 })
+          ? apiChats.read(id, { limit: 500 })
           : agent === "antigravity"
-            ? antigravitySessions.read(id, { limit: 200 })
-            : await agentSessions.read(agent, id, { limit: 200 });
+            ? antigravitySessions.read(id, { limit: 500 })
+            : await agentSessions.read(agent, id, { limit: 500 });
+      // "Fork from this message": the chat up to it, not its latest.
+      const through = req.body?.through;
+      if (through != null) {
+        if (typeof through !== "string" || !through || through.length > 500) throw fail(400, "Choose a message to fork from.");
+        const point = (sourcePage.items || []).findIndex((i) => i.id === through);
+        if (point < 0) throw fail(404, "That message isn't in this chat.");
+        sourcePage.items = sourcePage.items.slice(0, point + 1);
+      }
 
       if (to === "antigravity") {
         const transcript = (sourcePage.items || [])
@@ -5156,23 +5174,6 @@ export async function createReach(overrides = {}) {
         record("session", `${fork ? "Forked" : "Continued"} a chat in ${moved.session.providerName || "API"}`);
         return moved;
       }
-
-      // Source is api or antigravity -> destination is codex or claude.
-      if (!["codex", "claude"].includes(to))
-        throw fail(400, "Choose Codex, Claude Code, or an API/Local provider.");
-      const transcript = (sourcePage.items || [])
-        .filter((i) => (i.role === "user" || i.role === "assistant") && i.kind === "text" && i.text)
-        .slice(-24)
-        .map((i) => `${i.role === "user" ? "User" : "Assistant"}: ${String(i.text).slice(0, 1500)}`)
-        .join("\n\n");
-      const prompt = `Continued from ${sourcePage.session?.providerName || agent} ("${sourcePage.session?.title || "Chat"}"):\n\n${transcript}\n\nPlease review the context above and continue helping from where we left off.`;
-      const started = await agentSessions.start(to, {
-        text: prompt,
-        cwd: sessionFolder(req.body?.cwd),
-        name: sourcePage.session?.title ? String(sourcePage.session.title).slice(0, 120) : undefined,
-      });
-      record("session", `${fork ? "Forked" : "Continued"} a chat in ${agentName(to)}`);
-      return { agent: to, id: started.threadId, resumed: true };
     }
     return null;
   };
