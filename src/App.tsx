@@ -560,6 +560,18 @@ function ReachWorkspace() {
     [peer?.id, peer?.url, peer?.token],
   );
   refreshDeviceRef.current = loadDevice;
+  // The live connection is back (Reach restarted, the network returned):
+  // the computer answers again now, so a failed status check is retried at
+  // once instead of after its backoff (up to 30 s of "Reconnecting…" or the
+  // can't-reach page while everything already worked, Nov 29).
+  const liveState = peer ? connections[peer.id]?.state : undefined;
+  const liveWas = useRef(liveState);
+  useEffect(() => {
+    const was = liveWas.current;
+    liveWas.current = liveState;
+    if (liveState !== "connected" || was === "connected") return;
+    if (deviceRetry.current.waiting()) deviceRetry.current.wake();
+  }, [liveState]);
   const refreshDevice = useCallback(() => {
     deviceRetry.current.cancel();
     setCodexRevision((n) => n + 1);

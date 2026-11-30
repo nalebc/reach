@@ -25,7 +25,7 @@ export function cleanStall(value, receivedAt) {
     pinned: value.pinned === true, focused: word(value.focused, 120), build: word(value.build, 64),
   };
   for (const key of ["target", "under"]) if (word(value[key], 120)) entry[key] = value[key];
-  if (typeof value.interactive === "boolean") entry.interactive = value.interactive;
+  for (const key of ["interactive", "disabled", "pressed"]) if (typeof value[key] === "boolean") entry[key] = value[key];
   return entry;
 }
 

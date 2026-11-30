@@ -27,11 +27,20 @@ export type StallReport = {
   target?: string;
   under?: string;
   interactive?: boolean;
+  // The control under the finger was disabled, or switched on (aria-pressed):
+  // whether repeated taps hit a control that couldn't answer (Nov 29).
+  disabled?: boolean;
+  pressed?: boolean;
   build: string;
 };
 type Context = { page: () => string; route: () => string };
 
 const STALL_MS = 1000;
+// A gap this long is the phone asleep or locked without the page being told
+// (an iPhone's Home Screen app): every "stall" of 35 s to 30 min on Screen came
+// with no late tap at all (Nov 29). A real freeze while it's used shows as
+// slow-input: taps reaching the page late.
+const ASLEEP_MS = 30_000;
 const SLOW_INPUT_MS = 500;
 const NO_CLICK_MS = 700;
 const REPEAT_TAPS = 3, REPEAT_WINDOW_MS = 4000;
@@ -135,7 +144,7 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
     const steady = seenEpoch === shownEpoch;
     seenEpoch = shownEpoch;
     if (!steady || document.visibilityState !== "visible") return;
-    if (gap >= STALL_MS) report(snapshot("stall", gap, context));
+    if (gap >= STALL_MS && gap < ASLEEP_MS) report(snapshot("stall", gap, context));
     if (++beats % 5 === 0) beat("visible");
   };
   const timer = setInterval(tick, TICK_MS);
@@ -162,7 +171,15 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
     const at = start.at;
     taps = [...taps.filter((time) => at - time < REPEAT_WINDOW_MS), at];
     const under = document.elementFromPoint(event.clientX, event.clientY);
-    const facts = () => ({ target: describe(start.target), under: describe(under), interactive: !!under?.closest(INTERACTIVE) });
+    const facts = () => {
+      const control = under?.closest(INTERACTIVE);
+      const pressed = control?.getAttribute("aria-pressed");
+      return {
+        target: describe(start.target), under: describe(under), interactive: !!control,
+        ...(control ? { disabled: control.matches(":disabled, [aria-disabled=true]") } : {}),
+        ...(pressed === "true" || pressed === "false" ? { pressed: pressed === "true" } : {}),
+      };
+    };
     if (taps.length >= REPEAT_TAPS) {
       taps = [];
       report(snapshot("repeat-taps", REPEAT_WINDOW_MS, context, facts()));

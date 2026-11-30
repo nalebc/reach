@@ -29,6 +29,9 @@ export const forgetStepDowns = () => steppedDown.clear();
 // phone shows about 2000 px across even on its side, so 1920 loses little.
 // Tablets and computers keep their full width.
 export const PHONE_START_WIDTH = 1920;
+// At 60 frames a second an iPhone's decoder failed about once a minute and
+// the page was ended by iOS while on Screen (Nov 29): phones ask for 30.
+export const PHONE_MAX_FPS = 30;
 const phoneScreen = () =>
   Math.min(window.screen?.width || 0, window.screen?.height || 0) > 0 &&
   Math.min(window.screen.width, window.screen.height) <= 500;
@@ -459,6 +462,7 @@ export function useRemoteScreen(
           quality,
           format,
           ...(maxWidth >= 640 && { maxWidth: Math.min(3840, maxWidth) }),
+          ...(phoneScreen() && { maxFps: PHONE_MAX_FPS }),
           ...(thread && { thread }),
         }),
       );
