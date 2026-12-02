@@ -8,6 +8,11 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.5.4] — 2026-12-02
+
+- Invited agents show their latest Mac activity on the agent detail page. Earlier
+  activity, batch steps and command output expand on demand.
+
 ## [0.5.3] — 2026-11-26
 
 Unified Anything Chat (subscriptions, API keys, and local inference servers),

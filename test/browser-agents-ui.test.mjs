@@ -146,15 +146,13 @@ test("successful activity responses show the agent's actions without a load warn
     actions: [{ id: "action-one", at: Date.now(), kind: "open", text: "Opened Google Chrome", app: "Google Chrome", ok: true }],
   });
   const view = await render(element({ focus: "one" }));
-  await dom.waitFor(() => view.container.querySelector(".ba-did"));
+  await dom.waitFor(() => view.container.querySelector(".ba-trace"));
   assert.match(view.container.textContent, /Opened Google Chrome/);
-  assert.equal(view.container.querySelector(".ag-fold-count").textContent, "1");
+  assert.equal(view.container.querySelector(".ba-earlier"), null);
   assert.doesNotMatch(view.container.textContent, historyWarning);
 });
 
-// Oct 12: where an agent's time goes. One quiet line per stretch of work,
-// where it ended among what it did: Reach's time per call, and the agent's.
-test("each stretch's pace is one quiet line among what the agent did", async () => {
+test("latest activity is visible and earlier activity and timing expand on demand", async () => {
   const now = Date.now();
   mock({
     agents: [session("one")],
@@ -170,10 +168,15 @@ test("each stretch's pace is one quiet line among what the agent did", async () 
   });
   const view = await render(element({ focus: "one" }));
   await dom.waitFor(() => view.container.querySelector(".ba-pace"));
-  const lines = [...view.container.querySelectorAll(".ba-did > li")].map((item) => (item.querySelector("strong") || item).textContent.trim());
-  assert.deepEqual(lines, ["Reach 0.4 s · agent 28 s", "Typed “diapers”", "Reach 13 s · agent 2 min", "Opened Google Chrome"]);
-  assert.equal(view.container.querySelectorAll(".ba-pace time").length, 0, "quiet: no time of its own");
-  assert.doesNotMatch(view.container.textContent, /Nothing yet/);
+  const activity = view.container.querySelector('[aria-label="Activity"]');
+  assert.equal(activity.querySelector(".ba-trace > li strong").textContent, "Typed “diapers”");
+  const earlier = activity.querySelector("details.ba-earlier");
+  assert.equal(earlier.open, false);
+  assert.match(earlier.textContent, /Opened Google Chrome/);
+  const timing = activity.querySelector("details:has(.ba-pace)");
+  assert.equal(timing.open, false);
+  assert.match(timing.textContent, /Reach 0.4 s · agent 28 s/);
+  assert.match(timing.textContent, /Reach 13 s · agent 2 min/);
 });
 
 test("empty activity and an older computer without an action log show no load warning", async () => {
@@ -181,7 +184,7 @@ test("empty activity and an older computer without an action log show no load wa
     mock({ agents: [session("one")], responses });
     const view = await render(element({ focus: "one" }));
     await dom.waitFor(() => view.container.querySelector(".ag-facts"));
-    assert.match(view.container.textContent, /Nothing yet/);
+    assert.match(view.container.textContent, /No activity recorded yet/);
     assert.doesNotMatch(view.container.textContent, historyWarning);
     await view.unmount();
     views.delete(view);
@@ -476,7 +479,7 @@ test("an ended agent's page shows who it was, what it could use and did, and no 
   assert.equal(c.querySelector(".ppl-hero h1").textContent, "Researcher");
   assert.match(c.querySelector(".ppl-hero small").textContent, /^Expired · /);
   assert.match(c.querySelector(".ag-facts").textContent, /\/Users\/me\/Notes/);
-  assert.match(c.textContent, /No activity recorded\./);
+  assert.match(c.textContent, /No activity recorded yet/);
   assert.equal(c.querySelector("details.ba-history"), null, "activity shows open, no fold");
   assert.equal(button(c, "Pause"), undefined);
   assert.ok(c.querySelector('[aria-label="Back to Ended"]'));
@@ -554,3 +557,26 @@ test("an empty Ended page says so, without Clear all", async () => {
 
 test("agent session UI emits no React warnings", () =>
   assert.deepEqual(dom.errors, []));
+
+test("desktop actions and command batches share one newest-first activity feed", async () => {
+  const now = Date.now();
+  const command = { type: "terminal", command: "ls", root: 0 };
+  mock({
+    agents: [session("one")],
+    actions: [{ id: "desktop", at: now - 1000, kind: "click", text: "Clicked Finder", ok: true }],
+    history: [approval("one", "batch", {
+      createdAt: now,
+      status: "executed",
+      action: { type: "batch", actions: [command] },
+      steps: [{ action: command, status: "executed", output: "README.md" }],
+      completedCount: 1,
+    })],
+  });
+  const view = await render(element({ focus: "one" }));
+  const activity = await dom.waitFor(() => view.container.querySelector('[aria-label="Activity"]'));
+  assert.match(activity.querySelector(":scope > .ba-trace").textContent, /Batch of 1 action/);
+  const steps = activity.querySelector(".ba-trace-details");
+  assert.equal(steps.open, false);
+  assert.match(steps.textContent, /README\.md/);
+  assert.match(activity.querySelector(".ba-earlier").textContent, /Clicked Finder/);
+});

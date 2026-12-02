@@ -28,53 +28,85 @@
   unicode-bidi: plaintext;
 }
 .ba-history {
-  margin-top: 15px;
-  border-top: 1px solid var(--group-edge, var(--border));
-  padding-top: 13px;
-  font-size: 12px;
-}
-.ba-history > summary {
-  cursor: pointer;
-  color: var(--muted, #93a096);
-}
-.ba-history > summary > span {
-  padding-left: 5px;
-}
-.ba-history > ol {
-  padding: 0;
   margin: 12px 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--group-edge, var(--border));
+  font-size: 13px;
+}
+.ba-history h2:not(.gs-title) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  font-size: inherit;
+  font-weight: 600;
+}
+.ba-trace {
+  padding: 0;
+  margin: 0;
   list-style: none;
 }
-.ba-history > ol > li {
-  padding: 11px 0;
-  border-bottom: 1px solid var(--group-edge, var(--border));
+.ba-trace-row {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px 0;
 }
-.ba-history li > div {
+.ba-trace-row > svg {
+  margin-top: 2px;
+  color: var(--ag-muted);
+}
+.ba-trace-heading,
+.ba-trace-meta {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 5px;
-  margin-bottom: 7px;
+  gap: 3px 8px;
 }
-.ba-history time {
-  color: var(--muted, #93a096);
-  font-size: 11px;
+.ba-trace-heading {
+  justify-content: space-between;
+}
+.ba-trace-heading strong {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  font-weight: 500;
+}
+.ba-history time,
+.ba-trace-meta {
+  color: var(--ag-muted);
+  font-size: 11.5px;
+}
+.ba-trace-meta {
+  margin-top: 3px;
 }
 .ba-history code {
   display: block;
+  margin: 3px 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   unicode-bidi: plaintext;
   font-size: 12px;
-  line-height: 1.5;
 }
-.ba-history li > small {
-  display: block;
-  color: var(--muted, #93a096);
-  margin-top: 6px;
+.ba-trace-row.is-executing .ba-trace-state {
+  color: var(--lime);
 }
-.ba-history li > details {
-  margin-top: 8px;
+.ba-trace-row.is-pending .ba-trace-state {
+  color: var(--ag-amber);
+}
+.ba-trace-row:is(.is-failed, .is-denied, .is-blocked) .ba-trace-state {
+  color: var(--ag-danger);
+}
+.ba-trace-details > summary {
+  padding: 6px 0;
+  color: var(--ag-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ba-earlier > .ba-trace {
+  margin-inline-start: 7px;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--group-edge, var(--border));
 }
 .ba-history pre {
   white-space: pre-wrap;

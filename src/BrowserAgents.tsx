@@ -2,7 +2,10 @@ import { activeSession } from "./access-list";
 import { useEffect, useRef, useState } from "react";
 import { usePageVisible } from "./page-visible";
 import {
+  Activity,
   AppWindow,
+  ListChecks,
+  MousePointer2,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -19,6 +22,7 @@ import { computerWord } from "./pause";
 import { requestDeadline } from "./request-deadline";
 import { AgentAdmissionReview, type AgentAdmission } from "./agent-admissions";
 import {
+  BatchSteps,
   BrowserApprovalReview,
   browserActionWords,
   type BrowserRequest,
@@ -98,6 +102,7 @@ const statusWords = (status: string) =>
     executing: "Running",
     pending: "Needs approval",
     denied: "Denied",
+    blocked: "Blocked",
     cancelled: "Cancelled",
     expired: "Expired",
     interrupted: "Interrupted",
@@ -105,6 +110,42 @@ const statusWords = (status: string) =>
   })[status] || status;
 
 // Replacing the computer or agent also replaces its activity and open reviews.
+function RecordedAction({ record }: { record: BrowserRequest }) {
+  const type = record.action.type;
+  const batch = record.action.type === "batch" ? record.action : null;
+  const command = type === "command" || type.startsWith("terminal");
+  const Icon = batch ? ListChecks : command ? SquareTerminal : type === "app-access" ? AppWindow : MousePointer2;
+  return (
+    <li className={`ba-trace-row is-${record.status}`}>
+      <Icon size={15} aria-hidden="true" />
+      <div>
+        <div className="ba-trace-heading">
+          <strong>{batch ? `Batch of ${batch.actions.length} actions` : command ? "Command" : browserActionWords(record.action)}</strong>
+          <time dateTime={new Date(record.createdAt).toISOString()}>{time(record.createdAt)}</time>
+        </div>
+        {command && <code>{browserActionWords(record.action)}</code>}
+        <div className="ba-trace-meta">
+          <span className="ba-trace-state">{statusWords(record.status)}</span>
+          {batch && record.completedCount !== undefined && (
+            <span>{record.completedCount} of {batch.actions.length} completed</span>
+          )}
+          {record.folder && (
+            <span className="ba-path">{record.folder}{record.directory ? ` / ${record.directory}` : ""}</span>
+          )}
+        </div>
+        {record.error && <p className="ba-log-error">{record.error}</p>}
+        {(batch || record.output) && (
+          <details className="ba-trace-details">
+            <summary>{batch ? "Steps" : "Output"}</summary>
+            {batch && <BatchSteps item={record} progress={!!record.steps?.length} />}
+            {record.output && <pre>{record.output}</pre>}
+          </details>
+        )}
+      </div>
+    </li>
+  );
+}
+
 export default function BrowserAgents(props: Props) {
   return (
     <BrowserAgentList
@@ -277,30 +318,29 @@ function BrowserAgentList({ peer, toast, focus, ended: pastPage, onOpen, onBack,
     const agentRecords = records.filter((record) => record.clientId === agent.id);
     // What it did, newest first, with one quiet line on each stretch's pace
     // where that stretch ended.
-    const did: { at: number; item?: AgentAction; stretch?: AgentPace }[] = [
-      ...actions.map((item) => ({ at: item.at, item })),
-      ...pace.map((stretch) => ({ at: stretch.to, stretch })),
-    ].sort((a, b) => b.at - a.at);
-    const didList = did.length > 0 && (
-      <ol className="ag-log ba-did" aria-label="What it did">
-        {did.map(({ item, stretch }) =>
-          item ? (
-            <li key={item.id} className={item.ok ? "" : "is-refused"}>
-              <div>
+    const activity = [
+      ...actions.map((item) => ({
+        at: item.at,
+        row: (
+          <li key={`desktop-${item.id}`} className={`ba-trace-row${item.ok ? "" : " is-failed"}`}>
+            <MousePointer2 size={15} aria-hidden="true" />
+            <div>
+              <div className="ba-trace-heading">
                 <strong>{item.text}</strong>
                 <time dateTime={new Date(item.at).toISOString()}>{time(item.at)}</time>
               </div>
-              {item.app && <small>{item.app}</small>}
-              {!item.ok && <p className="ba-log-error">{item.reason ? `Refused: ${item.reason}` : "Refused"}</p>}
-            </li>
-          ) : stretch ? (
-            <li key={`pace-${stretch.from}`} className="ba-pace">
-              <small>{`Reach ${seconds(stretch.reachMs)} · agent ${seconds(stretch.agentMs)}`}</small>
-            </li>
-          ) : null,
-        )}
-      </ol>
-    );
+              {item.app && <div className="ba-trace-meta">{item.app}</div>}
+              {!item.ok && <p className="ba-log-error">{item.reason ? `Refused · ${item.reason}` : "Refused"}</p>}
+            </div>
+          </li>
+        ),
+      })),
+      ...agentRecords.map((record) => ({
+        at: record.createdAt,
+        row: <RecordedAction key={`request-${record.id}`} record={record} />,
+      })),
+    ].sort((a, b) => b.at - a.at);
+    const [latest, ...earlier] = activity;
     const pending = active
       ? currentRequests.filter((record) => record.clientId === agent.id && pendingRecord(record, now))
       : [];
@@ -477,91 +517,32 @@ function BrowserAgentList({ peer, toast, focus, ended: pastPage, onOpen, onBack,
             </div>
           )}
 
-          {pastPage ? (
-            <>
-              <h2 className="gs-title">Activity</h2>
-            {didList}
-            {agentRecords.length ? (
-              <ol className="ag-log">
-                {agentRecords.map((record) => (
-                  <li key={record.id} className={`is-${record.status}`}>
-                    <div>
-                      <strong>{statusWords(record.status)}</strong>
-                      <time dateTime={new Date(record.createdAt).toISOString()}>
-                        {time(record.createdAt)}
-                      </time>
-                    </div>
-                    <code>{browserActionWords(record.action)}</code>
-                    {record.folder && (
-                      <small className="ba-path">
-                        {record.folder}
-                        {record.directory ? ` / ${record.directory}` : ""}
-                      </small>
-                    )}
-                    {record.output && (
-                      <details>
-                        <summary>Output</summary>
-                        <pre>{record.output}</pre>
-                      </details>
-                    )}
-                    {record.error && <p className="ba-log-error">{record.error}</p>}
-                  </li>
-                ))}
-              </ol>
-            ) : !did.length ? (
-              <p className="ag-quiet">
-                {pastPage
-                  ? "No activity recorded."
-                  : `Nothing yet. Every click, key, menu, file and command it does on this ${computerWord(peer.platform)} will be listed here.`}
-              </p>
-            ) : null}
-            </>
-          ) : (
-          <details className="ag-fold ba-history">
-            <summary>
-              Activity <span className="ag-fold-count">{actions.length + agentRecords.length}</span>
-              <ChevronDown size={15} />
-            </summary>
-            {didList}
-            {agentRecords.length ? (
-              <ol className="ag-log">
-                {agentRecords.map((record) => (
-                  <li key={record.id} className={`is-${record.status}`}>
-                    <div>
-                      <strong>{statusWords(record.status)}</strong>
-                      <time dateTime={new Date(record.createdAt).toISOString()}>
-                        {time(record.createdAt)}
-                      </time>
-                    </div>
-                    <code>{browserActionWords(record.action)}</code>
-                    {record.folder && (
-                      <small className="ba-path">
-                        {record.folder}
-                        {record.directory ? ` / ${record.directory}` : ""}
-                      </small>
-                    )}
-                    {record.output && (
-                      <details>
-                        <summary>Output</summary>
-                        <pre>{record.output}</pre>
-                      </details>
-                    )}
-                    {record.error && <p className="ba-log-error">{record.error}</p>}
-                  </li>
-                ))}
-              </ol>
-            ) : !did.length ? (
-              <p className="ag-quiet">
-                {pastPage
-                  ? "No activity recorded."
-                  : `Nothing yet. Every click, key, menu, file and command it does on this ${computerWord(peer.platform)} will be listed here.`}
-              </p>
-            ) : null}
-            <p className="ag-quiet">
-              {actions.length ? "Its last 200 actions, kept across restarts. " : "Recent records are shown. "}Approvals apply only to this invitation.
-            </p>
-          </details>
-          )}
+          <section className="ba-history" aria-label="Activity">
+            <h2 className={pastPage ? "gs-title" : undefined}><Activity size={15} aria-hidden="true" /> Activity</h2>
+            {latest ? (
+              <ol className="ba-trace">{(pastPage ? activity : [latest]).map(({ row }) => row)}</ol>
+            ) : (
+              <p className="ag-quiet">No activity recorded yet.</p>
+            )}
+            {!pastPage && earlier.length > 0 && (
+              <details className="ag-fold ba-earlier">
+                <summary>Earlier activity <span className="ag-fold-count">{earlier.length}</span><ChevronDown size={15} /></summary>
+                <ol className="ba-trace">{earlier.map(({ row }) => row)}</ol>
+              </details>
+            )}
+            {pace.length > 0 && (
+              <details className="ag-fold">
+                <summary>Timing <ChevronDown size={15} /></summary>
+                <ol className="ag-log ba-did">
+                  {pace.map((stretch) => (
+                    <li key={stretch.from} className="ba-pace">
+                      <small>{`${time(stretch.to)} · Reach ${seconds(stretch.reachMs)} · agent ${seconds(stretch.agentMs)}`}</small>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </section>
       </>
     );
   };
