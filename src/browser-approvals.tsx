@@ -102,7 +102,7 @@ const commandAction = (action: BrowserAction | BrowserBatchAction | BrowserAppAc
   action.type === "command" || action.type === "terminal" || action.type === "terminal-change" || action.type === "terminal-script" ||
   (action.type === "batch" && action.actions.every((step) => step.type === "terminal"));
 
-function BatchSteps({ item, progress = false }: { item: BrowserRequest; progress?: boolean }) {
+export function BatchSteps({ item, progress = false }: { item: BrowserRequest; progress?: boolean }) {
   if (item.action.type !== "batch") return null;
   return (
     <ol className="browser-batch-steps" aria-label={progress ? "Batch action results" : "Exact action sequence"}>
