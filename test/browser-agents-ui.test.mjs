@@ -557,3 +557,26 @@ test("an empty Ended page says so, without Clear all", async () => {
 
 test("agent session UI emits no React warnings", () =>
   assert.deepEqual(dom.errors, []));
+
+test("desktop actions and command batches share one newest-first activity feed", async () => {
+  const now = Date.now();
+  const command = { type: "terminal", command: "ls", root: 0 };
+  mock({
+    agents: [session("one")],
+    actions: [{ id: "desktop", at: now - 1000, kind: "click", text: "Clicked Finder", ok: true }],
+    history: [approval("one", "batch", {
+      createdAt: now,
+      status: "executed",
+      action: { type: "batch", actions: [command] },
+      steps: [{ action: command, status: "executed", output: "README.md" }],
+      completedCount: 1,
+    })],
+  });
+  const view = await render(element({ focus: "one" }));
+  const activity = await dom.waitFor(() => view.container.querySelector('[aria-label="Activity"]'));
+  assert.match(activity.querySelector(":scope > .ba-trace").textContent, /Batch of 1 action/);
+  const steps = activity.querySelector(".ba-trace-details");
+  assert.equal(steps.open, false);
+  assert.match(steps.textContent, /README\.md/);
+  assert.match(activity.querySelector(".ba-earlier").textContent, /Clicked Finder/);
+});
