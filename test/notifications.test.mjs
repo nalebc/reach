@@ -16,7 +16,6 @@ const until = async (check, ms = 5000) => {
 };
 const sources = (extra = {}) => ({
   agentSessions: { list: async () => ({ sessions: [], errors: {} }) },
-  openClaw: { overview: async () => ({ connected: false }) },
   handoffs: () => [],
   browserRequests: () => [],
   admissions: () => [],
@@ -38,7 +37,7 @@ test("the bell collects actual pending requests across providers and drops resol
             },
             { agent: "claude", id: "a", status: "waiting", title: "Writing" },
             {
-              agent: "gemini",
+              agent: "antigravity",
               id: "g",
               status: "running",
               title: "Approval mentioned in old text",
@@ -46,13 +45,6 @@ test("the bell collects actual pending requests across providers and drops resol
             { agent: "codex", id: "old", status: "waiting", archived: true },
           ],
           macPrompts: [{ id: "dialog", kind: "password", lines: ["Private"] }],
-        }),
-      },
-      openClaw: {
-        overview: async () => ({
-          connected: true,
-          sessions: [{ key: "claw", title: "Research" }],
-          approvals: [{ id: "p", sessionKey: "claw", command: "secret" }],
         }),
       },
       handoffs: () => [
@@ -72,16 +64,11 @@ test("the bell collects actual pending requests across providers and drops resol
       "chat:codex:c:prompt:request-c",
       "chat:claude:a",
       "mac:dialog",
-      "openclaw:p",
       "handoff:h",
       "browser:b",
       "admission:a",
       "access:r",
     ],
-  );
-  assert.equal(
-    result.items.find((i) => i.source === "openclaw").target.id,
-    "claw",
   );
   assert.doesNotMatch(JSON.stringify(result.items), /Private/);
   assert.equal(result.items.find((i) => i.source === "handoff").push, false);

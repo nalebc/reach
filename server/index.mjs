@@ -96,7 +96,7 @@ import { createAgentShell } from "./agent-shell.mjs";
 import { Terminals } from "./terminal.mjs";
 import { installLock, installPlan, installTerminalCommand } from "./agent-install.mjs";
 import { createAgentUpdates } from "./agent-updates.mjs";
-import { agentSource, codexServiceSource, createKeepInSync, openClawSource } from "./keep-in-sync.mjs";
+import { agentSource, codexServiceSource, createKeepInSync } from "./keep-in-sync.mjs";
 import { DesktopTerminals } from "./desktop-terminals.mjs";
 import { createWindowsTray } from "./windows-tray.mjs";
 import {
@@ -118,7 +118,6 @@ import { AgentApps } from "./agent-apps.mjs";
 import { AgentInputHelper } from "./agent-input.mjs";
 import { createPush } from "./push.mjs";
 import { createNotifications, readAttention, createOutcomeJournal, isOutcomeTask } from "./notifications.mjs";
-import { createOpenClawWatch } from "./openclaw-watch.mjs";
 import { createNotificationActions, notificationPush, admissionNotification, pushLine, chatEventTitle } from "./notification-items.mjs";
 import { idleSeconds } from "./agent-sessions/claude-import.mjs";
 import { DesktopInput, desktopBinary, desktopDisplays, windowsBinary } from "./desktop-native.mjs";
@@ -144,7 +143,6 @@ import { createAntigravitySessions, wholeChat } from "./agent-sessions/antigravi
 import { createChatProviders } from "./chat-providers/registry.mjs";
 import { createApiChats } from "./chat-providers/sessions.mjs";
 import { SWITCHABLE_MODES } from "./agent-sessions/claude-host.mjs";
-import { createOpenClaw, openClawRoutes } from "./openclaw.mjs";
 import { createDoneWatch } from "./agent-sessions/done-watch.mjs";
 import { createUsageWatch } from "./agent-sessions/usage-watch.mjs";
 import { createTurnWatch, usageLimited } from "./agent-sessions/turn-watch.mjs";
@@ -554,8 +552,6 @@ export async function createReach(overrides = {}) {
       if (stopped) screenControl.retireInput(stopped);
   };
   // Every Codex and Claude Code session on this computer (Chat tab).
-  const openClaw = overrides.openClaw || createOpenClaw({ dataDir: config.dataDir });
-  // Chats move to and from OpenClaw too (agent-sessions/move.mjs).
   // Team chats (agent-sessions/teams.mjs, made below): their leads stay
   // Reach's and keep their tools on every launch and resume.
   let teams = null;
@@ -583,13 +579,12 @@ export async function createReach(overrides = {}) {
     overrides.agentSessions ||
     (overrides.agentSessionsFactory || createAgentSessions)({
       dataDir: config.dataDir,
-      openClaw,
       desktopAutomation,
       keepOut: (agent, id) => !!teams?.inTeam(agent, id) || codingTasks.ownsSession(agent, id),
       recoveryAllowed: (agent, id) => !codingTasks.ownsSession(agent, id),
       teamExtras: (agent, id) => teams?.leadExtras(agent, id) || null,
-      // Antigravity and API chats fork into Codex, Claude Code and OpenClaw
-      // natively (read when a fork runs, after both exist below).
+      // Antigravity and API chats fork into Codex and Claude Code natively
+      // (read when a fork runs, after both exist below).
       sources: {
         antigravity: { history: async (id) => wholeChat(antigravitySessions, id) },
         api: { history: async (id) => wholeChat(apiChats, id) },
@@ -873,7 +868,6 @@ export async function createReach(overrides = {}) {
     overrides.relays ||
     createRelays({
       sessions: agentSessions,
-      openClaw,
       file: process.env.NODE_TEST_CONTEXT && !overrides.relayFile ? null : overrides.relayFile || path.join(config.dataDir, "agent-relays.json"),
       authorized: (owner) =>
         paused ? "Reach is paused." : ownDevices().includes(owner) ? "" : "The phone that set this up no longer has access.",
@@ -945,13 +939,10 @@ export async function createReach(overrides = {}) {
     createWorkflows({
       sessions: agentSessions,
       outcomeRunner: overrides.outcomeRunner || null,
-      openClaw,
       relays,
       availableAgents: async () => {
-        const [health, claw] = await Promise.allSettled([agentSessions.health(), openClaw.overview()]);
-        const ready = health.status === "fulfilled" ? readyForTasks(health.value) : [];
-        if (claw.status === "fulfilled" && claw.value.connected) ready.push("openclaw");
-        return ready;
+        const health = await agentSessions.health().catch(() => null);
+        return health ? readyForTasks(health) : [];
       },
       models: async (agent) => (await agentSessions.models(agent)).models || [],
       file: process.env.NODE_TEST_CONTEXT && !overrides.workflowFile ? null : overrides.workflowFile || path.join(config.dataDir, "agent-workflows.json"),
@@ -2623,6 +2614,9 @@ export async function createReach(overrides = {}) {
         profile: req.client.policy?.profile,
         ...(req.client.kind === "guest" && req.client.fullControlVersion === 1 ? { fullControlVersion: 1 } : {}),
         ...(req.client.policy?.browser && { browser: true }),
+        // Always access, so the browser knows to keep (or stop keeping) its
+        // session when the owner changes it.
+        ...(req.client.policy?.standing && { standing: true }),
       },
       ...(config.tailscaleOwner && req.client.kind === "device" && req.client.scopes.includes("admin") && { ownerConnection: 1 }),
       capabilities: deviceCapabilities({
@@ -4001,44 +3995,6 @@ export async function createReach(overrides = {}) {
         : { ...payload, version },
     );
   };
-  openClawRoutes(app, openClaw, {
-    authorizeMaintenance: (req) => () => req.reauthorizeJob(),
-    runMaintenance: overrides.openClawMaintenance,
-    installRuntime: overrides.openClawRuntimeInstall,
-    dataDir: config.dataDir,
-    // Token optimizations OpenClaw reports usage for (openclaw-usage.mjs);
-    // read when an event comes, after the ledger below exists.
-    savings: { record: (entry) => savings.record(entry) },
-    // What Reach doesn't set up itself (a model's key, a bot's token) opens
-    // OpenClaw's own setup in a Reach terminal, typed into there.
-    openSetup: (section, req) => {
-      const current = req.reauthorize();
-      notPaused();
-      const terminal = terminals.create({
-        cwd: os.homedir(),
-        name: "OpenClaw setup",
-        clientId: current.id,
-        command: `openclaw configure --section ${section}`,
-      });
-      record("terminal", "Opened OpenClaw setup");
-      return terminal;
-    },
-    // A fixed OpenClaw command (each feature keeps its own list; never the
-    // phone's text) in a Reach terminal, e.g. `openclaw doctor`.
-    openCommand: (command, name, req) => {
-      const current = req.reauthorize();
-      notPaused();
-      if (!/^openclaw [a-z][a-z -]*$/.test(command)) throw Object.assign(new Error("Reach can't run that here."), { status: 400 });
-      const terminal = terminals.create({
-        cwd: os.homedir(),
-        name,
-        clientId: current.id,
-        command,
-      });
-      record("terminal", `Opened ${name}`);
-      return terminal;
-    },
-  });
   // Installing Claude Code or Codex from the phone (agent-install.mjs): its
   // maker's command first, to show; confirmed, run in a Reach terminal that
   // ends with it. The owner's own devices only (as every session route).
@@ -4129,7 +4085,7 @@ export async function createReach(overrides = {}) {
   });
   // Keeping what Reach drives in sync (keep-in-sync.mjs): Claude Code and
   // Codex (their own updates, above), Codex's service (`codex app-server
-  // daemon update`, run here), OpenClaw (its own update, on its page).
+  // daemon update`, run here).
   // Checked soon after Reach starts and hourly; updated only on the
   // owner's tap, from Needs you or Settings, on their own devices.
   const keepInSync = overrides.keepInSync || createKeepInSync({
@@ -4148,7 +4104,6 @@ export async function createReach(overrides = {}) {
       }),
       agentSource("claude", { updates: agentUpdates, update: (ctx) => startAgentUpdate("claude", ctx.authorize) }),
       agentSource("codex", { updates: agentUpdates, update: (ctx) => startAgentUpdate("codex", ctx.authorize) }),
-      openClawSource({ tooOld: () => openClaw.tooOld?.() }),
     ],
   });
   if (!process.env.NODE_TEST_CONTEXT) keepInSync.watch();
@@ -4272,7 +4227,7 @@ export async function createReach(overrides = {}) {
   // Ask (or stop asking) for one notification when an agent's limit is back.
   app.post("/api/sessions/usage-watch", async (req, res) => {
     const agent = req.body?.agent;
-    if (!["claude", "codex", "gemini"].includes(agent)) throw fail(400, "Choose an agent.");
+    if (!["claude", "codex"].includes(agent)) throw fail(400, "Choose an agent.");
     if (req.body?.on === false) {
       usageWatch.remove(agent);
       return res.json({ watching: false });
@@ -4407,10 +4362,6 @@ export async function createReach(overrides = {}) {
       priority: b.priority ?? null,
       now: b.now === true,
       item: typeof b.item === "string" && b.item.length <= 200 ? b.item : null,
-      // From an OpenClaw chat (no folder of its own): where the work happens.
-      ...(typeof b.cwd === "string" && b.cwd ? { cwd: b.cwd } : {}),
-      // The answer back to the WhatsApp or Telegram chat that asked (relays.mjs).
-      ...(b.postBack === true ? { postBack: true } : {}),
     });
     record("session", b.now === true ? "Started a second opinion or relay" : "Set up a relay for when a chat finishes");
     res.json(result);
@@ -4748,7 +4699,7 @@ export async function createReach(overrides = {}) {
       return res.json({ commands: [] });
     return res.json({
       commands: await agentSessions.commands(
-        ["claude", "gemini"].includes(req.query.agent) ? req.query.agent : "codex",
+        req.query.agent === "claude" ? "claude" : "codex",
         typeof req.query.id === "string" && /^[\w-]{1,80}$/.test(req.query.id) ? { id: req.query.id } : {},
       ),
     });
@@ -4764,7 +4715,7 @@ export async function createReach(overrides = {}) {
   // The agents' real logos from the apps on this Mac, sent once per version.
   // Only fixed brand icons; no paths, credentials or workspace content.
   app.get("/notification-icons/:name.png", async (req, res) => {
-    if (!["codex", "claude", "gemini", "openclaw", "agent", "mac"].includes(req.params.name))
+    if (!["codex", "claude", "agent", "mac"].includes(req.params.name))
       return res.sendStatus(404);
     const { logos = {} } = await agentSessions.logos().catch(() => ({}));
     const icon = logos[req.params.name === "mac" ? "macos" : req.params.name];
@@ -4813,7 +4764,7 @@ export async function createReach(overrides = {}) {
     }
     return res.json(
       await agentSessions.models(
-        ["claude", "gemini"].includes(req.query.agent) ? req.query.agent : "codex",
+        req.query.agent === "claude" ? "claude" : "codex",
       ),
     );
   });
@@ -4949,7 +4900,7 @@ export async function createReach(overrides = {}) {
     for (const chat of value) {
       const agent = String(chat?.agent || "");
       const id = String(chat?.id || "");
-      if (!["codex", "claude", "gemini", "api", "antigravity"].includes(agent) || !/^[\w-]{1,80}$/.test(id) || (agent === here.agent && id === here.id))
+      if (!["codex", "claude", "api", "antigravity"].includes(agent) || !/^[\w-]{1,80}$/.test(id) || (agent === here.agent && id === here.id))
         throw fail(400, "Unknown chat.");
       const page =
         agent === "api"
@@ -5093,13 +5044,13 @@ export async function createReach(overrides = {}) {
     return res.json(await agentSessions.stop(req.params.agent, req.params.id));
   });
   // Continue a chat with the other agent or any API/Local provider
-  // (codex, claude, openclaw, antigravity, venice, ollama, vllm, openai, etc.).
+  // (codex, claude, antigravity, venice, ollama, vllm, openai, etc.).
   const moveOrForkAny = async (req, { fork = false } = {}) => {
     const { agent, id } = req.params;
     const to = String(req.body?.to || "");
     const resume = req.body?.resume === true;
     // Into Antigravity or an API chat: a new chat there with the history.
-    // From them into Codex, Claude Code or OpenClaw: the native fork below
+    // From them into Codex or Claude Code: the native fork below
     // (agentSessions' sources), like any other chat.
     const isDirectTarget = to === "api" || to.startsWith("api:") || to === "antigravity";
 
@@ -5463,8 +5414,8 @@ export async function createReach(overrides = {}) {
     // A chat's folder, by its full path: it must be inside a shared folder,
     // then it meets the same checks as any other.
     let root = req.body?.root, relative = req.body?.path || "";
-    // A chat with no folder of its own (OpenClaw, a Gemini chat Reach can't
-    // place) runs it in the home folder, if that's shared.
+    // A chat with no folder of its own (an Antigravity chat started in its
+    // own app) runs it in the home folder, if that's shared.
     if (input !== undefined && req.body?.cwd === undefined && root === undefined)
       req.body.cwd = os.homedir();
     if (typeof req.body?.cwd === "string") {
@@ -5773,8 +5724,6 @@ export async function createReach(overrides = {}) {
   app.get("/api/handoffs", (req, res) => {
     res.set("Cache-Control", "no-store").json(agentApps.pending());
   });
-  // OpenClaw's schedules and sub-agents finishing, failing or gone quiet.
-  const openClawWatch = createOpenClawWatch({ client: openClaw });
   // Reach's own updates (reach-updates.mjs): offered on the phone once per
   // version, installed exactly as confirmed, then Reach starts again on it.
   const reachUpdates = overrides.reachUpdates || createReachUpdates({
@@ -5800,9 +5749,8 @@ export async function createReach(overrides = {}) {
   });
   if (!process.env.NODE_TEST_CONTEXT) reachUpdates.watch();
   const readNotificationState = () => readAttention({
-    agentSessions, openClaw,
+    agentSessions,
     workflows: () => workflows.list(),
-    background: () => openClawWatch.items(),
     handoffs: () => agentApps.pending(),
     browserRequests: () => browserApprovals.listOwner(),
     serviceRequests: () => agentServices.inspect(),
@@ -5875,8 +5823,6 @@ export async function createReach(overrides = {}) {
   // hears of on its live connection): they look then, not on a beat.
   agentSessions.onListChange?.(() => notifications.wake?.());
   presenceNudges.add(() => notifications.wake?.());
-  openClaw.onApprovalsChange?.(() => notifications.wake?.());
-  openClawWatch.onChange(() => notifications.wake?.());
   app.get("/api/notifications", async (req, res) => {
     res.set("Cache-Control", "no-store").json(await notifications.refresh());
   });
@@ -7300,7 +7246,6 @@ export async function createReach(overrides = {}) {
       windowsTray?.stop();
       reachUpdates.close?.();
       notifications.close();
-      openClawWatch.close();
       clearInterval(snapshotSweep);
       usageWatch.stop?.();
       browserOperations.close();
@@ -7344,7 +7289,6 @@ export async function createReach(overrides = {}) {
       await codingTasks.close();
       const sessionsExit = Promise.resolve(agentSessions.close?.()).catch(() => {});
       apiChats.close?.();
-      openClaw.close?.();
       doneWatch.stop();
       turnWatch.stop();
       relays.stop?.();

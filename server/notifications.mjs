@@ -13,8 +13,6 @@ import {
 import { updateNotification } from "./reach-updates.mjs";
 import { syncNotification } from "./keep-in-sync.mjs";
 
-const HIDDEN =
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
 const digest = (value) =>
   crypto.createHash("sha256").update(value).digest("hex");
 
@@ -22,7 +20,6 @@ const digest = (value) =>
 // or synthetic requests: a notification never creates or answers an approval.
 export async function readAttention({
   agentSessions,
-  openClaw,
   handoffs,
   browserRequests,
   serviceRequests = () => [],
@@ -35,12 +32,9 @@ export async function readAttention({
   syncOffers = () => [],
   terminalCount = () => 0,
   workflows = () => [],
-  // OpenClaw's background work (openclaw-watch.mjs): pushed, not listed.
-  background = () => [],
 }) {
-  const [agents, claw] = await Promise.allSettled([
+  const [agents] = await Promise.allSettled([
     Promise.resolve().then(() => agentSessions.list()),
-    Promise.resolve().then(() => openClaw.overview()),
   ]);
   const items = [];
   let outcomeUnavailable = false, workflowList = [];
@@ -72,36 +66,8 @@ export async function readAttention({
         target: { page: "overview", needs: `mac:${p.id}` },
       });
   } else
-    for (const source of ["codex", "claude", "gemini", "mac"])
+    for (const source of ["codex", "claude", "mac"])
       unavailable.add(source);
-  if (claw.status === "fulfilled" && claw.value.connected) {
-    for (const p of claw.value.approvals || [])
-      items.push({
-        id: `openclaw:${p.id}`,
-        source: "openclaw",
-        sender: "OpenClaw",
-        icon: "openclaw",
-        kind: "permission",
-        signature: String(p.id),
-        title: "OpenClaw needs your approval",
-        chatTitle:
-          claw.value.sessions?.find((s) => s.key === p.sessionKey)?.title || "",
-        // Shown only when nothing in it hides what it does (as for chats).
-        ...(typeof p.command === "string" &&
-          p.command.length <= 8000 &&
-          !HIDDEN.test(p.command) && {
-            prompt: { command: p.command, cwd: String(p.cwd || "") },
-          }),
-        detail:
-          claw.value.sessions?.find((s) => s.key === p.sessionKey)?.title ||
-          "Open OpenClaw to review",
-        target: {
-          page: "sessions",
-          agent: "openclaw",
-          ...(p.sessionKey && { id: p.sessionKey }),
-        },
-      });
-  } else unavailable.add("openclaw");
   // These already send push from the event that creates them. Include their
   // current requests in the bell without sending them a second time.
   for (const h of handoffs())
@@ -157,9 +123,6 @@ export async function readAttention({
   } catch {}
   try {
     for (const item of syncOffers()) items.push(syncNotification(item, sealNotification));
-  } catch {}
-  try {
-    items.push(...background());
   } catch {}
   return { items, unavailable: [...unavailable] };
 }

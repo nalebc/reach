@@ -5,8 +5,6 @@ export const sourceName = (source) =>
   ({
     codex: "Codex",
     claude: "Claude Code",
-    gemini: "Gemini CLI",
-    openclaw: "OpenClaw",
     mac: "Your computer",
     update: "Reach",
     browser: "Agent",
@@ -22,7 +20,7 @@ const clean = (value, limit = 240) =>
     .slice(0, limit);
 export const sourceIcon = (source) =>
   source === "update" ? "mac"
-    : ["codex", "claude", "gemini", "openclaw", "mac"].includes(source)
+    : ["codex", "claude", "mac"].includes(source)
       ? source
       : "agent";
 const hash = (value) =>
@@ -450,18 +448,7 @@ function otherPush(item) {
     body: pushLine(item.title, 180) || "A system dialog needs your response on the live screen.",
   };
 }
-// OpenClaw's background work (openclaw-watch.mjs): its own fixed words.
-function backgroundPush(item) {
-  return {
-    title: pushLine(item.title, 100) || "OpenClaw",
-    body: pushLine(item.detail, 200),
-    icon: "openclaw",
-    url: targetUrl(item.target),
-    actions: [{ action: "open", title: "Open" }],
-  };
-}
 export function notificationPush(item) {
-  if (item.source === "openclaw-watch") return backgroundPush(item);
   if (item.privateOutcome) return {
     title: "Outcome task needs you", body: "Open Reach to review the current task request.",
     icon: sourceIcon(item.source), url: targetUrl(item.target),

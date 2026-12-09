@@ -1027,6 +1027,19 @@ final class Input: @unchecked Sendable {
         ]
       ]
     }
+    // Is text selected? Read only, never ⌘C: asked after every drag.
+    // "unknown" when the app doesn't say (a Chrome page answers a line break).
+    if type == "selection-peek" {
+      guard let element = focusedInFront() else { return ["state": "unknown"] }
+      if attribute(element, kAXSubroleAttribute) as? String == "AXSecureTextField" {
+        return ["state": "secure"]
+      }
+      guard let text = attribute(element, kAXSelectedTextAttribute) as? String else {
+        return ["state": "unknown"]
+      }
+      if text.isEmpty { return ["state": "none"] }
+      return ["state": text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "unknown" : "text"]
+    }
     if type == "selection-read" {
       let element = focusedInFront()
       if let element, attribute(element, kAXSubroleAttribute) as? String == "AXSecureTextField" {

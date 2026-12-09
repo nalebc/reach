@@ -190,7 +190,7 @@ test("out of usage, the line opens Auto-continue: continue here first, or the pr
   assert.equal($(".continue-priority"), null, "the order shows only for switching");
   await click(choice("Switch provider"));
   await dom.waitFor(() => $(".continue-priority"));
-  assert.deepEqual($$(".continue-priority strong").map((n) => n.textContent), ["Codex", "Claude Code", "Gemini CLI", "OpenClaw"]);
+  assert.deepEqual($$(".continue-priority strong").map((n) => n.textContent), ["Codex", "Claude Code"]);
   assert.deepEqual(mac.sent, []);
   assert.deepEqual(dom.errors, []);
 });
@@ -572,6 +572,7 @@ test("the All page groups every agent's chats by project, warns of files two cha
   });
   const hub = await dom.waitFor(() => $(".chat-hub"));
   assert.equal(hub.querySelector(".chat-current-name").textContent, "All");
+  await click([...hub.querySelectorAll(".hub-view-switch button")].find((button) => button.textContent === "Projects"));
   // Projects across agents: the Claude worktree belongs to its project.
   const projects = await dom.waitFor(() => ($$(".hub-project").length === 2 ? $$(".hub-project") : null));
   assert.deepEqual(projects.map((p) => p.querySelector(".chat-project-name").textContent), ["app", "api"]);
@@ -1060,7 +1061,7 @@ test("Chat starts on All until you pick an app, then keeps the one you picked", 
   assert.equal(shownApp(), "Claude");
   await views.splice(0)[0].unmount();
   // The app picked isn't here anymore: back to All.
-  dom.window.localStorage.setItem("reach.chatAgent", "gemini");
+  dom.window.localStorage.setItem("reach.chatAgent", "cursor");
   await home([codexSession(), claudeSession()]);
   await dom.waitFor(() => $(".chat-hub"));
   assert.equal(dom.window.localStorage.getItem("reach.chatAgent"), "all");
@@ -1132,7 +1133,7 @@ test("auto-continue can be enabled from the chat menu and cancelled", async t =>
     delete routes["/api/sessions/relays"];
     delete routes["/api/sessions/relays/r1/cancel"];
   });
-  mac.answers["/api/sessions/relays"] = { relay: relayOf({ trigger: "usage", priority: ["codex", "claude", "gemini", "openclaw"] }) };
+  mac.answers["/api/sessions/relays"] = { relay: relayOf({ trigger: "usage", priority: ["codex", "claude"] }) };
   mac.answers["/api/sessions/relays/r1/cancel"] = { cancelled: true };
   await open(codexSession(), both());
   await click(await dom.waitFor(() => button("More")));
@@ -1150,7 +1151,6 @@ test("auto-continue can be enabled from the chat menu and cancelled", async t =>
   assert.deepEqual($$(".continue-choice strong").map(n => n.textContent), ["Continue here", "Switch provider"]);
   await click(choice("Switch provider"));
   assert.match(sheet.textContent, /This chat · when it's back/);
-  assert.match(sheet.textContent, /Read-only in Reach · skipped/);
   assert.equal(mac.sent.length, 0);
   await click(button("Move Claude Code up"));
   await click(button("Turn on"));
@@ -1158,9 +1158,9 @@ test("auto-continue can be enabled from the chat menu and cancelled", async t =>
   await dom.waitFor(() => $(".as-auto-on"));
   assert.equal($(".relay-strip"), null);
   assert.deepEqual(mac.sent[0], { route: "/api/sessions/relays", body: {
-    from: { agent: "codex", id: CODEX }, priority: ["claude", "codex", "gemini", "openclaw"], trigger: "usage",
+    from: { agent: "codex", id: CODEX }, priority: ["claude", "codex"], trigger: "usage",
   } });
-  assert.deepEqual(JSON.parse(dom.window.localStorage.getItem("reach-continue-priority:mac")), ["claude", "codex", "gemini", "openclaw"]);
+  assert.deepEqual(JSON.parse(dom.window.localStorage.getItem("reach-continue-priority:mac")), ["claude", "codex"]);
   assert.equal(dom.window.localStorage.getItem("reach-continue-mode:mac"), "switch");
   // The menu says On; its sheet says where it goes and turns it off.
   await click(button("More"));
@@ -1171,7 +1171,7 @@ test("auto-continue can be enabled from the chat menu and cancelled", async t =>
   const on = await dom.waitFor(() => $(".continue-on"));
   assert.match(on.textContent, /^OnUntil /);
   // Its own order, not the one this device remembers; nothing to save yet.
-  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Codex", "Claude Code", "Gemini CLI", "OpenClaw"]);
+  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Codex", "Claude Code"]);
   assert.equal(button("Save order"), undefined);
   await click(button("Turn off"));
   await dom.waitFor(() => !$(".as-auto-on"));
@@ -1196,7 +1196,7 @@ test("auto-continue's order changes while it's on: Save order puts a new one in 
   await click(button("Automation"));
   await click(await dom.waitFor(() => $$(".relay-menu-item").find(b => b.textContent.includes("If usage runs out"))));
   await dom.waitFor(() => $(".continue-on"));
-  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Codex", "Claude Code", "Gemini CLI", "OpenClaw"]);
+  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Codex", "Claude Code"]);
   await click(button("Move Claude Code up"));
   await click(button("Save order"));
   await dom.waitFor(() => !$(".relay-sheet"));
@@ -1291,6 +1291,38 @@ test("a chat that is already a continuation offers no auto-continue", async () =
   assert.deepEqual(dom.errors, []);
 });
 
+// An auto-continue the computer still holds from an older Reach can name
+// OpenClaw or Gemini CLI, which Reach no longer continues in (Dec 7). Shown,
+// they were rows nothing could do; saved again, the computer refused the whole
+// order ("Choose this chat, or providers in priority order."). They are
+// dropped on the way in instead.
+test("an order held for an app Reach no longer continues in is dropped, not shown or saved", async t => {
+  routes["/api/sessions/relays"] = record("/api/sessions/relays");
+  routes["/api/sessions/relays/r1/cancel"] = record("/api/sessions/relays/r1/cancel");
+  t.after(() => {
+    delete routes["/api/sessions/relays"];
+    delete routes["/api/sessions/relays/r1/cancel"];
+  });
+  const stale = relayOf({ trigger: "usage", priority: ["claude", "openclaw", "codex", "gemini"] });
+  mac.answers["/api/sessions/relays"] = { relay: relayOf({ id: "r2", trigger: "usage", priority: ["codex", "claude"] }) };
+  mac.answers["/api/sessions/relays/r1/cancel"] = { cancelled: true };
+  await open(codexSession(), both(), { relays: [stale] });
+  await dom.waitFor(() => $(".as-auto-on"));
+  await click(button("More"));
+  await click(button("Automation"));
+  await click(await dom.waitFor(() => $$(".relay-menu-item").find(b => b.textContent.includes("If usage runs out"))));
+  await dom.waitFor(() => $(".continue-priority"));
+  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Claude Code", "Codex"]);
+  assert.equal(button("Use OpenClaw"), undefined);
+  assert.equal(button("Use Gemini CLI"), undefined);
+  await click(button("Move Codex up"));
+  await click(button("Save order"));
+  await dom.waitFor(() => mac.sent.some(m => m.route === "/api/sessions/relays"));
+  assert.deepEqual(mac.sent.find(m => m.route === "/api/sessions/relays").body.priority, ["codex", "claude"],
+    "nothing gone goes back to the computer");
+  assert.deepEqual(dom.errors, []);
+});
+
 test("auto-continue remembers the selected priority and requires another available provider", async () => {
   dom.window.localStorage.setItem("reach-continue-priority:mac", JSON.stringify(["claude", "codex"]));
   await open(codexSession(), both());
@@ -1298,8 +1330,7 @@ test("auto-continue remembers the selected priority and requires another availab
   await click(button("Automation"));
   await click($$(".relay-menu-item").find(b => b.textContent.includes("If usage runs out")));
   await dom.waitFor(() => $(".continue-priority"));
-  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Claude Code", "Codex", "Gemini CLI", "OpenClaw"]);
-  assert.equal($("input[aria-label='Use OpenClaw']").checked, false);
+  assert.deepEqual($$(".continue-priority strong").map(n => n.textContent), ["Claude Code", "Codex"]);
   assert.equal(button("Turn on").disabled, false);
   await click($("input[aria-label='Use Claude Code']"));
   assert.equal(button("Turn on").disabled, true);

@@ -326,7 +326,7 @@ button.chat-new-context:hover,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-home :is(.chat-new, .chat-new-claw) .as-box {
+.chat-home .chat-new .as-box {
   --as-text: var(--text-strong);
   --as-muted: var(--muted);
   --as-faint: var(--muted);
@@ -337,11 +337,11 @@ button.chat-new-context:hover,
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--border);
 }
-.chat-home :is(.chat-new, .chat-new-claw) .as-box:focus-within {
+.chat-home .chat-new .as-box:focus-within {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lime) 35%, var(--border));
 }
 /* The writing area gives way first when the keyboard opens. */
-.chat-home :is(.chat-new, .chat-new-claw) .as-field textarea {
+.chat-home .chat-new .as-field textarea {
   min-height: min(112px, max(48px, calc(var(--sheet-height, 100dvh) - 350px)));
   padding: 8px 8px 4px;
   font-family: var(--as-user-font);
@@ -886,51 +886,6 @@ button.chat-new-context:hover,
 
 /* Keep Latest outside the composer scroll clipping. */
 .chat-redesign .as-latest-anchor { position: relative; flex: 0 0 0; height: 0; z-index: 2; }
-/* A new OpenClaw chat (EverythingChat.tsx NewClawChat). */
-.chat-new-claw {
-  display: grid;
-  gap: 0;
-}
-.chat-new-claw .claw-new-agent select {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  appearance: none;
-  background: transparent;
-  color: var(--text-strong);
-  font: inherit;
-  font-size: 16px;
-  cursor: pointer;
-}
-.chat-new-claw > .claw-note {
-  margin: 10px 8px 0;
-  font-size: 11px;
-}
-.chat-new-settings {
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--panel);
-}
-.chat-new-settings-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-}
-.chat-new-settings-heading .as-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-}
-.chat-new-settings .claw-settings-fields {
-  margin: 6px 0 2px;
-}
-
 /* Install on Mac: the command shown before it runs, then its progress. */
 .chat-setup-command {
   margin: 6px 0 10px;

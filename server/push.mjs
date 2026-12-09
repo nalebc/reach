@@ -13,9 +13,8 @@ const unb64 = (text) => Buffer.from(String(text), "base64url");
 const RECORD_SIZE = 4096;
 const MAX_PER_CLIENT = 5;
 // "done": a chat finished its work (agent-sessions/done-watch.mjs).
-// "openclaw": OpenClaw's background work ended (openclaw-watch.mjs).
 // A switch missing from saved preferences is on.
-const categories = ["chat", "done", "openclaw", "computer", "handoffs", "access"];
+const categories = ["chat", "done", "computer", "handoffs", "access"];
 const preferences = (s) => ({
   ...Object.fromEntries(
     categories.map((key) => [key, s?.preferences?.[key] !== false]),
@@ -312,7 +311,7 @@ export function createPush({
         ...(message.tag && { tag: String(message.tag).slice(0, 64) }),
         ...(message.url && { url: String(message.url).length <= 2000 ? String(message.url) : "/" }),
         ...(message.body && { body: String(message.body).slice(0, 240) }),
-        ...(["codex", "claude", "gemini", "openclaw", "agent", "mac"].includes(message.icon) && { icon: message.icon }),
+        ...(["codex", "claude", "agent", "mac"].includes(message.icon) && { icon: message.icon }),
         ...(Array.isArray(message.actions) && { actions: message.actions.filter((item) => ["open", "deny"].includes(item?.action) && typeof item.title === "string").slice(0, 2).map((item) => ({ action: item.action, title: item.title.slice(0, 40) })) }),
         ...(typeof message.notification?.id === "string" && message.notification.id.length <= 1500 && /^[a-f0-9]{64}$/.test(message.notification.revision) && { notification: { id: message.notification.id, revision: message.notification.revision } }),
       });

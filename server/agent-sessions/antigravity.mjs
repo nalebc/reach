@@ -81,12 +81,106 @@ function readCachedTranscript(file) {
   }
 }
 
+// Antigravity writes each tool call's arguments as JSON inside a JSON string
+// ("Path": "\"/a/b.ts\""), so a string argument carries its own quotes.
+const argText = (value) => {
+  const raw = typeof value === "string" ? value : value == null ? "" : String(value);
+  if (raw.startsWith('"') && raw.endsWith('"') && raw.length > 1) {
+    try { return String(JSON.parse(raw)); } catch { /* not a quoted string */ }
+  }
+  return raw;
+};
+// A tool argument that holds its own JSON (a plan, a list of questions).
+const jsonArg = (value) => {
+  try {
+    const parsed = JSON.parse(argText(value));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+const clipText = (value, max) => {
+  const text = String(value ?? "");
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+};
+// A path as the chat shows it: its folder and name, never the whole home path.
+const shortPath = (value) => {
+  const path = argText(value).replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!path) return "";
+  const parts = path.split("/").filter(Boolean);
+  return parts.slice(-2).join("/") || path;
+};
+const lineRange = (args) => {
+  const from = argText(args?.StartLine), to = argText(args?.EndLine);
+  return from && to ? ` (lines ${from}–${to})` : "";
+};
+
+// One tool call as the conversation shows it, in the same shapes as the other
+// agents' (claude-transcript.mjs toolItem): a command, a file change, a web
+// look, or a plain tool line. Its output arrives in the step after it.
+export function antigravityToolItem(call, id, at) {
+  const name = String(call?.name || "tool");
+  const args = call?.args && typeof call.args === "object" ? call.args : {};
+  const base = { id, role: "tool", status: "done", ...(at ? { at } : {}) };
+  if (name === "run_command")
+    return { ...base, kind: "command", text: argText(args.CommandLine), detail: "", outputTruncated: null, exitCode: null };
+  if (name === "edit_file")
+    return {
+      ...base,
+      kind: "file-change",
+      text: shortPath(args.Path),
+      detail: clipText([argText(args.Target) && `- ${argText(args.Target)}`, argText(args.Replacement) && `+ ${argText(args.Replacement)}`].filter(Boolean).join("\n"), 4000) || "Edited file",
+    };
+  if (name === "write_file")
+    return { ...base, kind: "file-change", text: shortPath(args.Path), detail: argText(args.Append) === "true" ? "Added to file" : "Wrote file" };
+  if (name === "read_file")
+    return { ...base, kind: "tool", text: `Read ${shortPath(args.Path)}${lineRange(args)}`.trim() };
+  if (name === "grep_search")
+    return { ...base, kind: "tool", text: `Searched for ${argText(args.Query)}`.trim() };
+  if (name === "search_web")
+    return { ...base, kind: "web", text: argText(args.query) || "Searched the web", detail: "" };
+  if (name === "ask_question") {
+    // What it asked, with the answers it offered: the point of the line.
+    const asked = jsonArg(args.questions);
+    const lines = asked
+      .map((q) => [`**${String(q?.question || "").trim()}**`, ...(Array.isArray(q?.options) ? q.options.map((o) => `- ${String(o).trim()}`) : [])].join("\n"))
+      .filter((block) => block.trim() && block.trim() !== "****");
+    return {
+      ...base,
+      kind: "tool",
+      text: asked.length > 1 ? `Asked ${asked.length} questions` : String(asked[0]?.question || "Asked a question").trim() || "Asked a question",
+      detail: clipText(lines.join("\n\n"), 4000),
+    };
+  }
+  if (name === "update_steps") {
+    // Its plan as it stands, each step with where it got to, as the Claude
+    // app shows a to-do list.
+    const steps = jsonArg(args.steps);
+    const open = steps.find((s) => s?.status === "in_progress");
+    const line = (s) =>
+      `- [${s?.status === "done" ? "x" : " "}] ${String(s?.title || "").trim()}${s?.status === "in_progress" ? " — now" : ""}`;
+    return {
+      ...base,
+      kind: "tool",
+      text: open?.title ? String(open.title).trim() : "Updated the plan",
+      detail: clipText(steps.map(line).join("\n"), 4000),
+    };
+  }
+  if (name === "manage_task") return { ...base, kind: "tool", text: `Task ${argText(args.Action) || "updated"}`.trim() };
+  const summary = argText(args.toolSummary);
+  return { ...base, kind: "tool", text: summary || name, ...(summary ? {} : { detail: clipText(JSON.stringify(args), 600) }) };
+}
+
 export function parseAntigravityTranscript(source) {
   const items = [];
   let model = null;
   let createdAt = 0;
   let updatedAt = 0;
   let firstUser = "";
+  // The calls of the step just planned: Antigravity writes their combined
+  // output as the one GENERIC entry that follows (one per step, however many
+  // calls it made).
+  let awaiting = [];
 
   for (const line of String(source || "").split("\n")) {
     if (!line.trim()) continue;
@@ -137,6 +231,43 @@ export function parseAntigravityTranscript(source) {
           ...(at ? { at } : {}),
         });
       }
+      // What it did, each call its own line, before its output arrives.
+      const calls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
+      awaiting = calls.map((call, n) => {
+        const item = antigravityToolItem(call, `ag-c-${entry.step_index ?? items.length}-${n}`, at);
+        items.push(item);
+        return item;
+      });
+    } else if (entry.type === "GENERIC" && typeof entry.content === "string" && entry.content.trim()) {
+      // The step's tool output. One call: it belongs to that line. Several:
+      // one output line of its own, so no call claims another's result.
+      const truncated = Array.isArray(entry.truncated_fields) && entry.truncated_fields.includes("content");
+      const text = entry.content.trim();
+      if (awaiting.length === 1) {
+        awaiting[0].detail = clipText(text, 20_000);
+        if (awaiting[0].kind === "command") awaiting[0].outputTruncated = truncated;
+      } else if (awaiting.length > 1) {
+        items.push({
+          id: `ag-o-${entry.step_index ?? items.length}`,
+          role: "tool",
+          kind: "tool",
+          status: "done",
+          text: `Output of ${awaiting.length} tools`,
+          detail: clipText(text, 20_000),
+          ...(at ? { at } : {}),
+        });
+      }
+      awaiting = [];
+    } else if (entry.type === "CHECKPOINT") {
+      // Antigravity summarized the conversation and carried on from there.
+      items.push({
+        id: `ag-k-${entry.step_index ?? items.length}`,
+        role: "system",
+        kind: "notice",
+        text: "Earlier messages were summarized",
+        ...(at ? { at } : {}),
+      });
+      awaiting = [];
     }
   }
 

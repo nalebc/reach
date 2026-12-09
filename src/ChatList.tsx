@@ -53,7 +53,7 @@ const supportedApps: ChatAppChoice[] = [
 const pendingLabel = (count: number) => `${count} ${count === 1 ? "request needs" : "requests need"} you`;
 const pendingCount = (count: number) => count > 9 ? "9+" : count;
 
-// Every app uses this header, including OpenClaw. The desktop app rail is
+// Every app uses this header. The desktop app rail is
 // hidden on phones, so its replacement must always travel with the header.
 // The Workflows icon at the top of Chat (Workflows.tsx): how many run or
 // wait on you, and its page.
@@ -417,7 +417,7 @@ export function ChatAppSwitch({
   logos: AgentLogos;
   pending?: Record<string, number>;
   health?: AgentHealth[];
-  // A word under an app's name (Gemini: "Read only").
+  // A word under an app's name (read-only apps say so).
   notes?: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
@@ -580,7 +580,7 @@ export function ChatAppPicker({
 
 // A line of a chat as plain words for the list: the markdown an agent
 // writes (**bold**, `code`, # headings, - lists, [links](…)) without its
-// marks, and no prompt sign ahead of it (Gemini CLI's "›").
+// marks, and no prompt sign ahead of it (a CLI's "›").
 export function plainLine(text: string) {
   return text
     .replace(/^\s*(?:[›❯>$]\s+)+/, "")

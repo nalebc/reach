@@ -840,3 +840,34 @@ test("without Web Locks, simultaneous requests in one tab share their renewal", 
   assert.equal(renewals, 1);
   assert.equal(dispatched, 2, "each requested action lands exactly once");
 });
+
+// The owner can turn Always on or off long after the agent joined. The browser
+// follows: an Always session is kept past the tab, a timed one never is.
+test("an owner's switch to Always, and back, moves where the session is kept", async () => {
+  const keep = storage();
+  let standing = true;
+  const f = fixture((payload) =>
+    reply(
+      payload.operation === "claim" ? receipt()
+        : payload.operation === "status" ? approved()
+          : { access: { expiresAt: Date.now() + 7200000, ...(standing ? { standing: true } : {}) } },
+    ),
+  );
+  const client = createFunnelAgent({ ...f.options, keep });
+  let state = await client.status(await client.claim(await client.prepare(invitation)));
+  assert.equal(state.standing, undefined);
+  assert.equal(keep.getItem(funnelStorageKey), null);
+
+  // Edit access → Always: the session moves out of the tab and survives it.
+  await client.request(state.session.peer, "/api/device");
+  assert.equal(JSON.parse(keep.getItem(funnelStorageKey)).standing, true);
+  assert.equal(f.state.getItem(funnelStorageKey), null, "no stale copy left in the tab");
+  assert.equal((await createFunnelAgent({ ...f.options, storage: storage(), keep }).prepare()).standing, true);
+
+  // Edit access → an end time: it goes back to the tab and leaves nothing behind.
+  standing = false;
+  state = await client.prepare();
+  await client.request(state.session.peer, "/api/device");
+  assert.equal(keep.getItem(funnelStorageKey), null, "a timed session never outlives the tab");
+  assert.equal(JSON.parse(f.state.getItem(funnelStorageKey)).standing, undefined);
+});

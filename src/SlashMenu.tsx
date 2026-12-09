@@ -97,7 +97,6 @@ export function useSlashMenu({
   onDone: () => void;
 }) {
   const { agent, id } = session;
-  // Gemini CLI chats are read-only here: nothing to run.
   const enabled = agent === "codex" || agent === "claude";
   const [commands, setCommands] = useState<SlashCommand[] | null>(null);
   const [active, setActive] = useState(0);

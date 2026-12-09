@@ -56,7 +56,7 @@ test("a message whose chat was deleted says so and goes to another chat picked r
   const view = await dom.render(
     React.createElement(StrandedMessages, {
       peer,
-      sessions: [chat("codex", OTHER, "Fix login"), chat("gemini", "g1", "Read only")],
+      sessions: [chat("codex", OTHER, "Fix login"), chat("antigravity", "g1", "Read only")],
       logos: {},
       onChanged: () => changed++,
     }),
@@ -65,7 +65,7 @@ test("a message whose chat was deleted says so and goes to another chat picked r
   assert.match($(".stranded-text").textContent, /In reach project/);
   assert.match($(".stranded-text small").textContent, /From your phone · its chat was deleted/);
   await click(button("Send to…"));
-  // Recent chats it can go to (not Gemini's read-only ones).
+  // Recent chats it can go to (never one Reach only reads).
   assert.deepEqual($$(".stranded-pick-title").map((s) => s.textContent), ["Fix login"]);
   await click($(".stranded-pick button"));
   await dom.waitFor(() => !$(".stranded"));

@@ -56,7 +56,7 @@ export const suites = {
     "agent-compatibility", "reach-version", "agent-watch", "source-update-guidance",
     "coding-task-tools", "coding-tasks", "coding-tasks-api", "coding-task-sessions",
     // Outcome foundation: shared provenance, private persistence and owner APIs.
-    "result-evidence", "outcomes", "outcomes-routes", "workflow-result-evidence", "outcome-coordinator", "workflow-outcome-ui", "workflow-outcome-browser", "outcome-navigation-ui", "outcome-open-app-ui", "outcome-notifications", "workflows", "workflows-openclaw", "relays",
+    "result-evidence", "outcomes", "outcomes-routes", "workflow-result-evidence", "outcome-coordinator", "workflow-outcome-ui", "workflow-outcome-browser", "outcome-navigation-ui", "outcome-open-app-ui", "outcome-notifications", "workflows", "relays",
     // Synthetic app bytes/check subprocesses through workflow, owner HTTP and
     // real-browser decisions. Provider turns and isolation remain simulated.
     "workflow-app-repair", "outcome-app-repair-routes", "outcome-app-repair-browser", "outcome-scheduling", "browser-script-string",
@@ -159,13 +159,6 @@ export const suites = {
     "document-text", "file-kinds",
     // Voice memos as words through Windows' own recognizer (audit #35).
     "voice-messages",
-    // OpenClaw natively (audit #15, Oct 13): npm's OpenClaw started through
-    // Node with whole arguments, a key only in its variable or on stdin,
-    // Telegram's token file closed to others, a timeout ending the whole
-    // tree, and the install terminal's verdict. Beside OpenClaw's own
-    // Windows app, its Gateway in WSL (the WSL scripts run by bash only on
-    // Mac and Linux: WSL can't run on the runner).
-    "windows-openclaw", "windows-openclaw-hub",
     // The PC's own terminals, workstream T: Windows Terminal's tabs and
     // console windows listed, read, typed into, closed and opened from the
     // phone, the real helper driven on this runner; the shared list and its
@@ -174,8 +167,6 @@ export const suites = {
     "desktop-terminals", "terminal-titles", "terminal-list-ui", "terminal-scroll-and-homescreen-resume",
     // Hearing the computer beside its screen (Oct 13): the shared part.
     "screen-sound", "screen-sound-route", "screen-sound-ui", "sound-worklet", "sound-worklet-recovery", "sound-worklet-cadence", "sound-packet-batch", "tone-stability",
-    // OpenClaw's guided setup: its words whole, its progress, one page (Oct 13).
-    "openclaw-wizard",
     // Workstream C, the Windows sandbox (docs/parity/C-sandbox.md). The unit
     // tests run here on any host; the escape e2e are gated on a real runner
     // (REACH_TEST_WINDOWS_DESKTOP=1, CI=true) and skip in this lane, running in

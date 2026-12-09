@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Eye, Hammer, ListChecks, LoaderCircle, Pause, Plus, RotateCcw, Search, SkipForward, Trash, Workflow as WorkflowIcon, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Eye, Hammer, ListChecks, LoaderCircle, Pause, Plus, RotateCcw, SkipForward, Trash, Workflow as WorkflowIcon, Wrench } from "lucide-react";
 import { post, request, type Peer } from "./api";
 import ChatSheet from "./ChatSheet";
 import WorkflowOutcome from "./WorkflowOutcome";
@@ -212,26 +212,14 @@ const modelWords = (t: { model?: string; effort?: string }) => [t.model && t.mod
 const lockedCount = (w: Workflow) => (w.state === "draft" ? 0 : w.tasks.reduce((n, t, i) => (t.state !== "waiting" ? i + 1 : n), 0));
 
 // Starting points for a draft with no tasks yet: the agents placed, what to
-// build left for you to say. Codex and Claude Code take the code; OpenClaw,
-// when it's here, the cheap research first.
+// build left for you to say.
 function starters(agents: string[]) {
   if (!agents.length) return [];
-  const coders = agents.filter((x) => x !== "openclaw");
-  const a = coders[0] || agents[0] || "codex";
+  const coders = [...agents];
+  const a = coders[0] || "codex";
   const b = coders.find((x) => x !== a) || a;
   const task = (agent: string, kind: "build" | "review", title: string, words = "", together = false): TaskDraft => ({ title, agent, kind, task: words, together });
   return [
-    ...(agents.includes("openclaw")
-      ? [
-          {
-            key: "research",
-            icon: <Search size={18} />,
-            title: "Research, then build",
-            line: `${agentLabel("openclaw")} researches · ${agentLabel(a)} builds`,
-            tasks: [task("openclaw", "build", "Research"), task(a, "build", "Build", "Build it, using the research above.")],
-          },
-        ]
-      : []),
     {
       key: "review",
       icon: <Hammer size={18} />,
@@ -568,7 +556,7 @@ function Editor({
                   <ChevronDown size={16} aria-hidden="true" />
                 </span>
               </label>
-              {draft.agent !== "openclaw" && <ModelFields peer={peer} n={n} draft={draft} onChange={(patch) => change(i, patch)} />}
+              <ModelFields peer={peer} n={n} draft={draft} onChange={(patch) => change(i, patch)} />
               <fieldset className="wf-task-mode">
                 <legend>Agent should…</legend>
                 <div className="wf-mode-options">
@@ -585,7 +573,7 @@ function Editor({
                 </div>
                 <p className="wf-mode-help">{draft.kind === "review"
                   ? "Inspect and report. No changes requested."
-                  : draft.agent === "openclaw" ? "Carry out the task using its tools." : "Do the task and edit files as needed."}</p>
+                  : "Do the task and edit files as needed."}</p>
               </fieldset>
               {n > 1 && (
                 <label className="wf-parallel">

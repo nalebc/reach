@@ -6,19 +6,13 @@ import {
   Monitor,
   MousePointer2,
   Orbit,
-  Sparkle,
   Sparkles,
   Terminal,
   type LucideIcon,
 } from "lucide-react";
 import { request, type Peer } from "./api";
 import { agentLabel } from "./agent-sessions";
-// OpenClaw's official lobster mark (MIT, openclaw/openclaw).
-import openClawLogo from "./assets/openclaw.svg";
-// Gemini CLI ships no icon: its ✦ in its own default gradient (#4796E4,
-// #847ACE, #C3677F, read from the installed CLI's theme), as its replies show.
-import geminiLogo from "./assets/gemini.svg";
-const BUNDLED: Record<string, string> = { openclaw: openClawLogo, gemini: geminiLogo };
+const BUNDLED: Record<string, string> = {};
 
 // The agents' real logos, read from the apps on the Mac (server/agent-sessions/
 // logos.mjs). Fetched once per version and kept in this browser, so they show
@@ -90,7 +84,6 @@ export function useAgentLogos(peer: Peer | null): AgentLogos {
 const GLYPHS: Record<string, LucideIcon> = {
   codex: Sparkles,
   claude: Asterisk,
-  gemini: Sparkle,
   cursor: MousePointer2,
   antigravity: Orbit,
   terminal: Terminal,

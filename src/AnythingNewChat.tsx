@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
-  Check,
-  Cpu,
   Globe,
   KeyRound,
   LoaderCircle,
   Plus,
-  RefreshCw,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { Peer } from "./api";
 import { uploadImage, type AgentSession } from "./agent-sessions";
 import {
-  quickConnectProvider,
+  fetchChatProviderModels,
+  type ChatProviderModel,
   startApiChat,
   type ChatProvider,
 } from "./chat-providers";
@@ -31,7 +28,6 @@ export default function AnythingNewChat({
   providers,
   loading,
   preferredProviderId,
-  onReloadProviders,
   onOpenProviders,
   onStarted,
   autoFocus = false,
@@ -40,7 +36,6 @@ export default function AnythingNewChat({
   providers: ChatProvider[];
   loading: boolean;
   preferredProviderId?: string;
-  onReloadProviders?: (refresh?: boolean) => Promise<void> | void;
   onOpenProviders: () => void;
   onStarted: (session: AgentSession) => void;
   autoFocus?: boolean;
@@ -68,10 +63,8 @@ export default function AnythingNewChat({
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const [tuneOpen, setTuneOpen] = useState(false);
-  const [inlineKeyOpen, setInlineKeyOpen] = useState(false);
-  const [quickKey, setQuickKey] = useState("");
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [keyNotice, setKeyNotice] = useState("");
+  const [modelQuery, setModelQuery] = useState("");
+  const [catalog, setCatalog] = useState<{ id: string; models: ChatProviderModel[]; error: string } | null>(null);
   const [systemPrompt, setSystemPrompt] = useState("");
   const [veniceWebSearch, setVeniceWebSearch] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -81,32 +74,35 @@ export default function AnythingNewChat({
   const imgSeq = useRef(0);
 
   useEffect(() => {
-    if (preferredProviderId) {
-      const target = readyProviders.find((p) => p.id === preferredProviderId);
-      setProviderId(preferredProviderId);
-      if (target) setModel(target.defaultModel || target.models[0]?.id || "");
-    }
-  }, [preferredProviderId, readyProviders]);
-
-  useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
 
-  // Keep a valid provider & model selected automatically.
-  useEffect(() => {
-    if (!readyProviders.length) return;
-    const current = readyProviders.find((p) => p.id === providerId) || readyProviders[0];
-    if (current.id !== providerId) setProviderId(current.id);
-    const models = current.models || [];
-    if (models.length && !models.some((m) => m.id === model)) {
-      setModel(current.defaultModel || models[0].id);
-    } else if (!model && current.defaultModel) {
-      setModel(current.defaultModel);
-    }
-  }, [readyProviders, providerId, model]);
-
   const activeProvider = readyProviders.find((p) => p.id === providerId) || readyProviders[0] || null;
-  const models = activeProvider?.models || [];
+  const activeId = activeProvider?.id;
+  useEffect(() => {
+    if (!activeId) return;
+    const controller = new AbortController();
+    fetchChatProviderModels(peer, activeId, controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setCatalog({ id: activeId, models: result.models, error: result.error || "" });
+      },
+      (error) => {
+        if (!controller.signal.aborted) setCatalog({ id: activeId, models: [], error: error.message || "Could not load models." });
+      },
+    );
+    return () => controller.abort();
+  }, [peer.id, peer.url, peer.token, activeId]);
+
+  const activeCatalog = catalog?.id === activeId ? catalog : null;
+  const models = activeCatalog?.models.length ? activeCatalog.models : activeProvider?.models || [];
+  const selectedModel = models.length && !models.some((item) => item.id === model)
+    ? models.find((item) => item.id === activeProvider?.defaultModel)?.id || models[0].id
+    : model || activeProvider?.defaultModel || "";
+  const query = modelQuery.trim().toLowerCase();
+  const matches = models.filter((item) => `${item.name} ${item.id}`.toLowerCase().includes(query));
+  const options = matches.some((item) => item.id === selectedModel)
+    ? matches
+    : [...models.filter((item) => item.id === selectedModel), ...matches];
   const isVenice = activeProvider?.preset === "venice" || activeProvider?.id === "venice";
   const uploading = images.some((i) => !i.id && !i.error);
 
@@ -123,43 +119,20 @@ export default function AnythingNewChat({
     }
   };
 
-  const handleQuickKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = quickKey.trim();
-    if (!raw || keyBusy) return;
-    setKeyBusy(true);
-    setProblem("");
-    setKeyNotice("");
-    try {
-      const res = await quickConnectProvider(peer, { key: raw });
-      setQuickKey("");
-      setInlineKeyOpen(false);
-      setProviderId(res.provider.id);
-      setModel(res.provider.defaultModel || res.models[0]?.id || "");
-      setKeyNotice(`${res.provider.name} connected · ${res.modelCount} models ready`);
-      await onReloadProviders?.(true);
-      inputRef.current?.focus();
-    } catch (err) {
-      setProblem((err as Error).message || "Could not connect that key.");
-    } finally {
-      setKeyBusy(false);
-    }
-  };
-
   const handleStart = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const readyImgs = images.filter((i) => i.id).map((i) => i.id!);
-    if (!activeProvider || !model.trim() || (!text.trim() && !readyImgs.length) || busy || uploading) return;
+    if (!activeProvider || !selectedModel.trim() || (!text.trim() && !readyImgs.length) || busy || uploading) return;
     setBusy(true);
     setProblem("");
     try {
       try {
         localStorage.setItem(LAST_PROVIDER_KEY, activeProvider.id);
-        localStorage.setItem(LAST_MODEL_KEY, model.trim());
+        localStorage.setItem(LAST_MODEL_KEY, selectedModel.trim());
       } catch {}
       const res = await startApiChat(peer, {
         providerId: activeProvider.id,
-        model: model.trim(),
+        model: selectedModel.trim(),
         text: text.trim(),
         ...(readyImgs.length ? { images: readyImgs } : {}),
         ...(systemPrompt.trim() ? { systemPrompt: systemPrompt.trim() } : {}),
@@ -172,43 +145,13 @@ export default function AnythingNewChat({
     }
   };
 
-  if (!loading && !readyProviders.length) {
+  if (!activeProvider) {
     return (
       <div className="ac-setup">
-        <div className="ac-setup-icon">
-          <Sparkles size={22} />
-        </div>
-        <h3>1-Click API Key or Local Model</h3>
-        <p>
-          Paste any API key (Venice, OpenAI, Claude, DeepSeek, Groq, OpenRouter, Hugging Face) or local URL — Reach detects the provider and loads your models automatically.
-        </p>
-        <form className="ac-inline-key" onSubmit={(e) => void handleQuickKey(e)}>
-          <input
-            type="password"
-            autoComplete="off"
-            aria-label="Paste API key or local URL"
-            placeholder="Paste API key or http://127.0.0.1:11434…"
-            value={quickKey}
-            onChange={(e) => setQuickKey(e.target.value)}
-          />
-          <button type="submit" className="cp-primary" disabled={keyBusy || !quickKey.trim()}>
-            {keyBusy ? <LoaderCircle size={14} className="spin" /> : <><Check size={14} /> Connect</>}
-          </button>
-        </form>
-        <div className="ac-setup-actions">
-          {onReloadProviders && (
-            <button type="button" className="ac-pill" onClick={() => void onReloadProviders(true)}>
-              <RefreshCw size={13} /> Scan local Ollama / vLLM
-            </button>
-          )}
-          <button type="button" className="ac-pill" onClick={onOpenProviders}>
-            <KeyRound size={13} /> All provider presets
-          </button>
-        </div>
-        {problem && (
-          <p className="cp-error" role="alert">
-            {problem}
-          </p>
+        <KeyRound size={22} aria-hidden="true" />
+        <h3>{loading ? "Loading providers…" : "Connect a provider to start"}</h3>
+        {!loading && (
+          <button type="button" className="cp-primary" onClick={onOpenProviders}>Connect a provider</button>
         )}
       </div>
     );
@@ -216,100 +159,37 @@ export default function AnythingNewChat({
 
   return (
     <form className="ac-new" onSubmit={(e) => void handleStart(e)}>
-      <div className="ac-picker-row">
-        <div className="ac-chips" role="tablist" aria-label="Chat provider">
-          {readyProviders.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={p.id === activeProvider?.id}
-              className={`ac-chip ${p.id === activeProvider?.id ? "active" : ""}`}
-              onClick={() => {
-                setProviderId(p.id);
-                setModel(p.defaultModel || p.models[0]?.id || "");
-              }}
-            >
-              {p.kind === "local" ? <Cpu size={13} /> : <Sparkles size={13} />}
-              <span>{p.name}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`ac-chip add ${inlineKeyOpen ? "active" : ""}`}
-            onClick={() => setInlineKeyOpen((v) => !v)}
-          >
-            + Paste Key
-          </button>
-          <button
-            type="button"
-            className="ac-chip add"
-            onClick={onOpenProviders}
-          >
-            All Providers
-          </button>
-        </div>
+      <div className="ac-provider-controls">
+        <label className="ac-model-select">
+          <span>Provider</span>
+          <select value={activeId} disabled={busy} onChange={(e) => {
+            setProviderId(e.target.value);
+            setModel("");
+            setModelQuery("");
+          }}>
+            {readyProviders.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="ac-pill" onClick={onOpenProviders}><KeyRound size={14} /> Providers</button>
       </div>
-
-      {inlineKeyOpen && (
-        <div className="ac-inline-key-box">
-          <input
-            type="password"
-            autoComplete="off"
-            aria-label="Paste API key or local URL"
-            placeholder="Paste any API key (Venice, OpenAI, Claude, Groq…) or URL"
-            value={quickKey}
-            onChange={(e) => setQuickKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void handleQuickKey(e);
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="cp-primary"
-            disabled={keyBusy || !quickKey.trim()}
-            onClick={(e) => void handleQuickKey(e)}
-          >
-            {keyBusy ? <LoaderCircle size={14} className="spin" /> : "Connect"}
-          </button>
-        </div>
+      {activeCatalog?.error && <p className="cp-error" role="status">{activeCatalog.error}</p>}
+      {models.length > 12 && (
+        <label className="ac-model-select">
+          <span>Find a model</span>
+          <input type="search" placeholder="Search by name or model ID" value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} />
+        </label>
       )}
-
-      {keyNotice && (
-        <p className="cp-status" role="status">
-          {keyNotice}
-        </p>
-      )}
-
+      {query && !matches.length && <p className="cp-status" role="status">No models match your search.</p>}
       {activeProvider && (
         <div className="ac-model-row">
           <label className="ac-model-select">
             <span>Model</span>
-            {models.length > 0 ? (
-              <select
-                aria-label="Model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                disabled={busy}
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
+            {models.length ? (
+              <select value={selectedModel} disabled={busy} onChange={(e) => setModel(e.target.value)}>
+                {options.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             ) : (
-              <input
-                type="text"
-                aria-label="Model"
-                value={model}
-                placeholder="Model name (e.g. llama-3.3-70b)"
-                onChange={(e) => setModel(e.target.value)}
-                disabled={busy}
-              />
+              <input type="text" value={selectedModel} placeholder="Enter a model ID" disabled={busy} onChange={(e) => setModel(e.target.value)} />
             )}
           </label>
           {isVenice && (
@@ -383,7 +263,7 @@ export default function AnythingNewChat({
             aria-label="Message"
             placeholder={
               activeProvider
-                ? `Message ${activeProvider.name} (${model || "model"})…`
+                ? `Message ${activeProvider.name} (${selectedModel || "model"})…`
                 : "Message any model…"
             }
             rows={3}
@@ -428,15 +308,15 @@ export default function AnythingNewChat({
           />
           <span className="ac-hint">
             {activeProvider
-              ? `${activeProvider.kind === "local" ? "Local" : "API"} · ${activeProvider.name} · ${model || "Select model"}`
+              ? `${activeProvider.kind === "local" ? "Local" : "API"} · ${activeProvider.name} · ${selectedModel || "Select model"}`
               : "Loading providers…"}
           </span>
           <span className="as-spacer" />
           <button
             type="submit"
-            className={`as-send ${(text.trim() || images.some((i) => i.id)) && model.trim() && !busy && !uploading ? "ready" : ""}`}
+            className={`as-send ${(text.trim() || images.some((i) => i.id)) && selectedModel.trim() && !busy && !uploading ? "ready" : ""}`}
             aria-label="Start"
-            disabled={(!text.trim() && !images.some((i) => i.id)) || !model.trim() || busy || uploading}
+            disabled={(!text.trim() && !images.some((i) => i.id)) || !selectedModel.trim() || busy || uploading}
           >
             {busy ? <LoaderCircle size={16} className="spin" /> : <ArrowUp size={21} />}
           </button>

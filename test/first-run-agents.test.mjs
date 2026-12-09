@@ -149,29 +149,6 @@ test("Claude Code missing says it isn't installed, not that it's signed out", as
   }
 });
 
-// A7: OpenClaw's command is here but it was never set up (no config yet):
-// Chat offers to set it up, without saying it wasn't found.
-test("OpenClaw installed but not set up isn't reported as missing", async (t) => {
-  const fs = await import("node:fs/promises");
-  const os = await import("node:os");
-  const path = await import("node:path");
-  const { createOpenClaw, localOpenClawConfig } =
-    await import("../server/openclaw.mjs");
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "reach-claw-new-"));
-  const claw = createOpenClaw({
-    dataDir: home,
-    configuration: () => localOpenClawConfig({ env: {}, home }),
-  });
-  t.after(async () => {
-    claw.close();
-    await fs.rm(home, { recursive: true, force: true });
-  });
-  const overview = await claw.overview();
-  assert.equal(overview.connected, false);
-  assert.equal(overview.notSetUp, true, "the phone shows setup, not an error");
-  assert.doesNotMatch(overview.error || "", /not found/i);
-});
-
 // D1: Command Line Tools installed after Reach started: the Mac's own
 // prompts reach the phone without a restart.
 test("Mac prompts look again for Command Line Tools instead of giving up", async () => {

@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Settings2,
   Trash2,
 } from "lucide-react";
 import type { Peer } from "./api";
@@ -44,21 +45,6 @@ const emptyCustom = (): Draft => ({
   keyHint: "",
 });
 
-function detectPresetFromKey(raw: string): string | null {
-  const k = raw.trim();
-  if (!k) return null;
-  if (k.startsWith("sk-ant-")) return "anthropic";
-  if (k.startsWith("sk-or-")) return "openrouter";
-  if (k.startsWith("gsk_")) return "groq";
-  if (k.startsWith("xai-")) return "xai";
-  if (k.startsWith("AIza")) return "gemini-api";
-  if (k.startsWith("pplx-")) return "perplexity";
-  if (k.startsWith("fw_")) return "fireworks";
-  if (/^(VENICE-|vn_)/i.test(k)) return "venice";
-  if (k.startsWith("sk-")) return "openai";
-  return null;
-}
-
 export default function ChatProvidersSheet({
   peer,
   providers,
@@ -66,6 +52,7 @@ export default function ChatProvidersSheet({
   loading,
   onReload,
   onClose,
+  onConnected,
 }: {
   peer: Peer;
   providers: ChatProvider[];
@@ -73,9 +60,11 @@ export default function ChatProvidersSheet({
   loading: boolean;
   onReload: (refresh?: boolean) => Promise<void> | void;
   onClose: () => void;
+  onConnected?: (id: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [quickKey, setQuickKey] = useState("");
+  const [quickPreset, setQuickPreset] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -85,21 +74,20 @@ export default function ChatProvidersSheet({
     e.preventDefault();
     const key = quickKey.trim();
     if (!key || busy) return;
-    const hint = detectPresetFromKey(key);
-    const hintName = presets.find((p) => p.id === hint)?.name;
     setBusy(true);
     setProblem("");
-    setStatus(hintName ? `Connecting ${hintName}…` : "Auto-detecting provider & loading models…");
+    setStatus("Checking connection…");
     try {
       const res = await quickConnectProvider(peer, {
         key,
-        ...(hint ? { preferredPreset: hint } : {}),
+        ...(quickPreset ? { preferredPreset: quickPreset } : {}),
       });
       setQuickKey("");
       setStatus(
         `${res.provider.name} connected · ${res.modelCount} ${res.modelCount === 1 ? "model" : "models"} ready`,
       );
-      await onReload(true);
+      await onReload();
+      onConnected?.(res.provider.id);
     } catch (err) {
       setProblem((err as Error).message || "Could not connect that key.");
       setStatus("");
@@ -201,12 +189,6 @@ export default function ChatProvidersSheet({
       className="cp-sheet"
       onClose={onClose}
     >
-      <p className="cp-intro">
-        Use any API key (Venice, OpenAI, Anthropic, OpenRouter) or local model
-        server (Ollama, vLLM, LM Studio) in the same chat interface. Keys stay
-        encrypted on this computer only.
-      </p>
-
       {draft ? (
         <form className="cp-form" onSubmit={(e) => void handleSave(e)}>
           <div className="cp-form-head">
@@ -337,20 +319,31 @@ export default function ChatProvidersSheet({
       ) : (
         <>
           <form className="cp-quick" onSubmit={(e) => void handleQuickConnect(e)}>
-            <input
-              type="password"
-              autoComplete="off"
-              aria-label="Paste any API key"
-              placeholder="Paste any API key or local URL — auto-detected in 1 click"
-              value={quickKey}
-              onChange={(e) => setQuickKey(e.target.value)}
-            />
-            <button type="submit" className="cp-primary" disabled={busy || !quickKey.trim()}>
-              {busy ? <LoaderCircle size={14} className="spin" /> : "Connect"}
-            </button>
+            <label className="cp-field">
+              <span>Provider</span>
+              <select value={quickPreset} onChange={(e) => setQuickPreset(e.target.value)} disabled={busy}>
+                <option value="">Detect from key or server URL</option>
+                {presets.filter((p) => p.kind === "api").map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <div className="cp-key-entry">
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label={quickPreset ? "API key" : "API key or server URL"}
+                placeholder={quickPreset ? "Paste API key" : "Paste API key or server URL"}
+                value={quickKey}
+                onChange={(e) => setQuickKey(e.target.value)}
+              />
+              <button type="submit" className="cp-primary" disabled={busy || !quickKey.trim()}>
+                {busy ? <LoaderCircle size={14} className="spin" /> : "Connect"}
+              </button>
+            </div>
           </form>
           <div className="cp-section-head">
-            <span>Connected &amp; Detected</span>
+            <span>Connected providers</span>
             <button
               type="button"
               className="cp-icon-btn"
@@ -368,7 +361,7 @@ export default function ChatProvidersSheet({
                   <button
                     type="button"
                     className="cp-item-main"
-                    onClick={() => openProvider(p)}
+                    onClick={() => onConnected ? onConnected(p.id) : openProvider(p)}
                   >
                     <span className={`cp-dot ${p.reachable === false ? "warn" : "ok"}`} />
                     <span className="cp-item-copy">
@@ -381,6 +374,9 @@ export default function ChatProvidersSheet({
                         {p.keyHint ? ` · ${p.keyHint}` : ""}
                       </small>
                     </span>
+                  </button>
+                  <button type="button" className="cp-icon-btn" aria-label={`Edit ${p.name}`} onClick={() => openProvider(p)}>
+                    <Settings2 size={14} />
                   </button>
                   {!p.autoDetected && !p.fromEnv && (
                     <button
@@ -397,8 +393,7 @@ export default function ChatProvidersSheet({
             </div>
           ) : (
             <p className="cp-empty">
-              No API keys or local servers connected yet. Pick one below to get
-              started in seconds.
+              No providers connected yet.
             </p>
           )}
 
@@ -413,48 +408,48 @@ export default function ChatProvidersSheet({
             </p>
           )}
 
-          <div className="cp-section-head">
-            <span>Add or Configure</span>
-          </div>
-          <div className="cp-grid">
-            {presets.map((preset) => {
-              const active = providers.find(
-                (p) => p.id === preset.id && (p.configured || p.reachable),
-              );
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`cp-card ${active ? "connected" : ""}`}
-                  onClick={() => openPreset(preset)}
-                >
-                  <span className="cp-card-top">
-                    {preset.kind === "local" ? (
-                      <Cpu size={15} />
-                    ) : preset.id === "venice" ? (
-                      <Sparkles size={15} />
-                    ) : (
-                      <KeyRound size={15} />
-                    )}
-                    <strong>{preset.name}</strong>
-                    {active && <Check size={14} className="cp-check" />}
-                  </span>
-                  <small>{preset.description}</small>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className="cp-card"
-              onClick={() => setDraft(emptyCustom())}
-            >
-              <span className="cp-card-top">
-                <Plus size={15} />
-                <strong>Custom URL</strong>
-              </span>
-              <small>Any OpenAI or Anthropic compatible endpoint</small>
-            </button>
-          </div>
+          <details className="cp-manual">
+            <summary>Manual setup</summary>
+            <div className="cp-grid">
+              {presets.map((preset) => {
+                const active = providers.find(
+                  (p) => p.id === preset.id && (p.configured || p.reachable),
+                );
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`cp-card ${active ? "connected" : ""}`}
+                    onClick={() => openPreset(preset)}
+                  >
+                    <span className="cp-card-top">
+                      {preset.kind === "local" ? (
+                        <Cpu size={15} />
+                      ) : preset.id === "venice" ? (
+                        <Sparkles size={15} />
+                      ) : (
+                        <KeyRound size={15} />
+                      )}
+                      <strong>{preset.name}</strong>
+                      {active && <Check size={14} className="cp-check" />}
+                    </span>
+                    <small>{preset.description}</small>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="cp-card"
+                onClick={() => setDraft(emptyCustom())}
+              >
+                <span className="cp-card-top">
+                  <Plus size={15} />
+                  <strong>Custom URL</strong>
+                </span>
+                <small>Any OpenAI or Anthropic compatible endpoint</small>
+              </button>
+            </div>
+          </details>
         </>
       )}
     </ChatSheet>

@@ -434,7 +434,7 @@ test("the merged list sorts, marks live sessions and survives one agent failing"
       health: async () => ({ agent: "claude", signedIn: false }),
     },
     live: async () => new Map([["a", { where: "terminal", pid: 9 }]]),
-    detect: async () => [{ agent: "gemini", name: "Gemini CLI", installed: true, signedIn: false, supported: false }],
+    detect: async () => [{ agent: "cursor", name: "Cursor", installed: true, signedIn: false, supported: false }],
   });
   const { sessions: list, errors } = await sessions.list();
   assert.deepEqual(list.map((s) => s.id), ["b", "a"]);
@@ -446,7 +446,7 @@ test("the merged list sorts, marks live sessions and survives one agent failing"
     [
       ["codex", "Codex", true],
       ["claude", "Claude Code", true],
-      ["gemini", "Gemini CLI", false],
+      ["cursor", "Cursor", false],
     ],
   );
 });
@@ -477,13 +477,11 @@ test("an agent too old for Reach is said so in health and left out of new work",
       health: async () => ({ agent: "claude", installed: true, signedIn: true, usable: true }),
     },
     claudeCompatibility: async () => claudeReport,
-    // A Gateway that refused Reach's v3 device signature (no version said).
-    openClaw: { tooOld: () => ({ to: "2026.2.26" }), canMove: () => false, connected: () => false },
     live: async () => new Map(),
-    detect: async () => [{ agent: "openclaw", name: "OpenClaw", installed: true, signedIn: false, supported: true }],
+    detect: async () => [],
   });
   const health = await sessions.health();
-  const [codex, claude, openclaw] = ["codex", "claude", "openclaw"].map((a) => health.find((h) => h.agent === a));
+  const [codex, claude] = ["codex", "claude"].map((a) => health.find((h) => h.agent === a));
   assert.deepEqual(codex.tooOld, { version: "0.147.0", to: "0.148.0" });
   assert.equal(codex.installed, true);
   assert.equal(codex.error, undefined, "its line says it, not an error");
@@ -491,22 +489,16 @@ test("an agent too old for Reach is said so in health and left out of new work",
   assert.deepEqual(claude.tooOld, { version: "2.1.200", to: "2.1.259" });
   assert.equal(claude.signedIn, true, "what it said of itself stays");
   assert.deepEqual(claude.needs, ["update"]);
-  assert.deepEqual(openclaw.tooOld, { to: "2026.2.26" });
-  assert.deepEqual(openclaw.needs, ["update"]);
-  assert.equal(openclaw.canTakeMoves, false);
   // Its chats still list.
   assert.deepEqual((await sessions.list()).sessions.map((s) => s.id).sort(), [ID, "a"].sort());
   // Never a workflow's task, never continued in.
   assert.deepEqual(readyForTasks(health), []);
   assert.equal(continueUnavailable("claude", health), "Update needed");
-  assert.equal(continueUnavailable("openclaw", health), "Update needed");
+  assert.equal(continueUnavailable("codex", health), "Update needed");
   // Never moved into: said with the version, before anything is written.
   await assert.rejects(sessions.moveOnly("codex", ID, { to: "claude" }), (error) => {
     assert.equal(error.message, "Claude Code 2.1.200 is older than Reach works with. Update it to 2.1.259 or newer to use it here.");
     return true;
-  });
-  await assert.rejects(sessions.moveOnly("claude", "a", { to: "openclaw" }), {
-    message: "OpenClaw is older than Reach works with. Update it to 2026.2.26 or newer to use it here.",
   });
   // Updated: offered again.
   claudeReport = { status: "available", version: "2.1.296" };

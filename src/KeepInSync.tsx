@@ -4,7 +4,7 @@ import { post, request, type Peer } from "./api";
 import "./settings-list.css";
 
 // What Reach drives on the computer, behind or too old (server/keep-in-sync.mjs):
-// Codex's service, Claude Code, Codex, OpenClaw. A row each with Update;
+// Codex's service, Claude Code, Codex. A row each with Update;
 // the computer runs that piece's own fixed command. What a tap would stop
 // is said first, in one line, with Update anyway.
 export type SyncItem = {

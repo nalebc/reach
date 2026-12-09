@@ -7,6 +7,22 @@ import { exactBackgroundFunnel } from "./public-link.mjs";
 
 export const MAX_FUNNEL_LEASE_MS = 5000;
 const exec = promisify(execFile);
+// How many times the janitor tries to switch the route off, and how long it
+// waits between tries. Reach is gone by the time this runs, so a daemon that
+// is slow or restarting must not leave the public route on.
+const OFF_TRIES = 4;
+const OFF_WAITS = [500, 1500, 3500];
+
+// `tailscale serve status --json` answers with plain text when the daemon is
+// not up ("The Tailscale daemon…"). Parsing it raised an unreadable
+// "Unexpected token 'T'" and the route stayed on (tailscale.log, Dec 3-4).
+export function serveStatus(stdout) {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw Error("Tailscale did not answer with its serve configuration.");
+  }
+}
 
 // The public route is Tailscale daemon state (a background Funnel), so it
 // survives dropped CLI sessions, sleeps and restarts. This janitor is a
@@ -17,15 +33,16 @@ export class FunnelLeaseWorker {
   constructor({
     target,
     origin,
-    inspect = () => exec(tailscaleCli(), ["serve", "status", "--json"], { timeout: 5000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }).then(({ stdout }) => JSON.parse(stdout)),
+    inspect = () => exec(tailscaleCli(), ["serve", "status", "--json"], { timeout: 5000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }).then(({ stdout }) => serveStatus(stdout)),
     run = (args) => exec(tailscaleCli(), args, { timeout: 20000, maxBuffer: 1024 * 1024, windowsHide: true }),
     send = () => {},
     now = Date.now,
     monotonic = () => performance.now(),
     later = setTimeout,
     cancel = clearTimeout,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.()),
   }) {
-    Object.assign(this, { target, origin, inspect, run, send, now, monotonic, later, cancel });
+    Object.assign(this, { target, origin, inspect, run, send, now, monotonic, later, cancel, wait });
     this.stopped = false;
     this.leased = false;
     this.timer = null;
@@ -70,16 +87,24 @@ export class FunnelLeaseWorker {
     return this.closed;
   }
   async off() {
-    try {
-      const config = await this.inspect();
-      if (!exactBackgroundFunnel(config, this.origin, this.target)) { this.send({ type: "off", changed: false }); return false; }
-      await this.run(["funnel", "--https=443", "off"]);
-      this.send({ type: "off", changed: true });
-      return true;
-    } catch (error) {
-      this.send({ type: "error", message: `The public route could not be switched off: ${error.message}` });
-      return false;
+    let last = "";
+    for (let attempt = 0; attempt < OFF_TRIES; attempt++) {
+      if (attempt) await this.wait(OFF_WAITS[Math.min(attempt - 1, OFF_WAITS.length - 1)]);
+      try {
+        const config = await this.inspect();
+        if (!exactBackgroundFunnel(config, this.origin, this.target)) { this.send({ type: "off", changed: false }); return false; }
+        await this.run(["funnel", "--https=443", "off"]);
+        this.send({ type: "off", changed: true });
+        return true;
+      } catch (error) {
+        // A daemon that is slow, restarting or not up yet is asked again:
+        // giving up on the first refusal left Reach's route open to the
+        // internet with nothing behind it.
+        last = error.message;
+      }
     }
+    this.send({ type: "error", message: `The public route could not be switched off: ${last}` });
+    return false;
   }
 }
 

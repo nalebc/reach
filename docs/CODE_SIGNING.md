@@ -24,6 +24,6 @@ Reach collects no analytics or telemetry. It runs on your own computer and talks
 
 - your own devices, through [Tailscale](https://tailscale.com);
 - your phone's browser push service, to deliver the notifications you turn on;
-- update sources, to tell you when a newer version exists: the npm registry, GitHub, and the download pages of the agent CLIs you use (Claude Code, Codex, OpenClaw).
+- update sources, to tell you when a newer version exists: the npm registry, GitHub, and the download pages of the agent CLIs you use (Claude Code, Codex).
 
 Nothing is sent to the Reach project. Agents you invite act only within the access you give them, and you can pause or end that access at any time.

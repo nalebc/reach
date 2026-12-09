@@ -373,7 +373,9 @@ const routes = {
   "/api/sessions/models": (init, href) =>
     href?.searchParams.get("agent") === "claude" ? CLAUDE_OFFERS : CODEX_OFFERS,
   "/api/sessions/health": () => ({ agents: [] }),
-  "/api/sessions/logos": () => ({ version: "v1", logos: mac.logos }),
+  // The phone keeps logos per version, so a test that changes the Mac's set
+  // needs a version that changes with it, or it reads the one before.
+  "/api/sessions/logos": () => ({ version: Object.keys(mac.logos).sort().join(",") || "none", logos: mac.logos }),
   "/api/sessions/commands": () => ({
     commands: [
       {
@@ -2397,14 +2399,22 @@ test("changing the new-chat app preserves the draft and remembers the app", asyn
 });
 
 test("real app logos appear on conversations and in the app chooser", async () => {
-  await home([codexSession(), claudeSession()], [...signedIn, { agent: "openclaw", name: "OpenClaw", installed: true, signedIn: false, supported: true }]);
+  mac.logos = { codex: LOGO, claude: LOGO, antigravity: LOGO };
+  // Its own computer: the phone asks each Mac for its logos once a page load,
+  // so a shared one would hand this test the set an earlier one read.
+  await home(
+    [codexSession(), claudeSession()],
+    [...signedIn, { agent: "antigravity", name: "Antigravity", installed: true, signedIn: true, supported: true }],
+    {},
+    { ...peer, id: "mac-logos" },
+  );
   await dom.waitFor(() => $(".chat-card img.agent-logo"));
   assert.equal($(".chat-card img.agent-logo").getAttribute("src"), LOGO);
   await click(button("New chat"));
   assert.equal($$("[role=dialog] .chat-app-switch-current img.agent-logo").length, 1, "one app shown, the one it starts in");
   await click($("[role=dialog] .chat-app-switch-current"));
   assert.equal($$("[role=dialog] .chat-app-switch-menu img.agent-logo").length, 3);
-  assert.ok($('[role=dialog] img[alt="OpenClaw"]'), "OpenClaw has its bundled logo");
+  assert.ok($('[role=dialog] img[alt="Antigravity"]'), "the app Reach read from the Mac wears its own icon");
   assert.deepEqual(dom.errors, []);
 });
 
@@ -2418,22 +2428,22 @@ test("only discovered upcoming apps are visible and never start unsupported sess
   try {
     await home([codexSession()], [
       ...signedIn,
-      { agent: "gemini", name: "Gemini CLI", installed: true, signedIn: true, supported: false },
+      { agent: "cursor", name: "Cursor", installed: true, signedIn: true, supported: false },
       { agent: "future-agent", name: "Future app", installed: true, signedIn: false, supported: false },
     ]);
     const names = $$(".chat-app-rail button").map((b) => b.getAttribute("aria-label"));
-    for (const name of ["Gemini CLI", "Future app"])
+    for (const name of ["Cursor", "Future app"])
       assert.ok(names.includes(name), `${name} was discovered`);
-    for (const name of ["Cursor", "Antigravity", "OpenClaw"]) assert.ok(!names.includes(name), `${name} was not discovered`);
-    await chooseApp("Gemini CLI");
-    assert.match($("[role=status]").textContent, /Gemini CLI.*Coming soon/s);
+    for (const name of ["Antigravity", "Windsurf"]) assert.ok(!names.includes(name), `${name} was not discovered`);
+    await chooseApp("Cursor");
+    assert.match($("[role=status]").textContent, /Cursor.*Coming soon/s);
     assert.equal($("textarea"), null);
     assert.equal($$(".chat-card").length, 0);
     await chooseApp("Future app");
     assert.match($("[role=status]").textContent, /Future app.*Coming soon/s);
     assert.equal($("textarea"), null);
     assert.equal(mac.sent.length, 0);
-    assert.ok(!requests.some((url) => /agent=(gemini|future-agent)/.test(url)));
+    assert.ok(!requests.some((url) => /agent=(cursor|future-agent)/.test(url)));
     assert.deepEqual(dom.errors, []);
   } finally {
     globalThis.fetch = original;
@@ -2441,10 +2451,10 @@ test("only discovered upcoming apps are visible and never start unsupported sess
 });
 
 test("exploring upcoming apps in a new conversation preserves the supported app's draft", async () => {
-  await home([codexSession()], [...signedIn, ...["gemini", "cursor", "antigravity"].map((agent) => ({ agent, name: { gemini: "Gemini CLI", cursor: "Cursor", antigravity: "Antigravity" }[agent], installed: true, signedIn: false, supported: false }))]);
+  await home([codexSession()], [...signedIn, ...["windsurf", "cursor", "antigravity"].map((agent) => ({ agent, name: { windsurf: "Windsurf", cursor: "Cursor", antigravity: "Antigravity" }[agent], installed: true, signedIn: false, supported: false }))]);
   await click(button("New chat"));
   await typeInto($("textarea"), "Keep this while I look at the other apps");
-  for (const name of ["Gemini CLI", "Cursor", "Antigravity"]) {
+  for (const name of ["Windsurf", "Cursor", "Antigravity"]) {
     await chooseApp(name);
     assert.match($("[role=dialog] [role=status]").textContent, /Coming soon/);
     assert.equal($("[role=dialog] textarea"), null);
@@ -3208,8 +3218,8 @@ test("the upcoming app chooser honors the connected computer's app names", async
     [
       ...signedIn,
       {
-        agent: "gemini",
-        name: "Gemini",
+        agent: "cursor",
+        name: "Cursor Agent",
         supported: false,
         installed: true,
         signedIn: false,
@@ -3217,8 +3227,8 @@ test("the upcoming app chooser honors the connected computer's app names", async
     ],
   );
   assert.equal(button("All apps"), undefined);
-  await chooseApp("Gemini");
-  assert.equal($("[role=status] strong").textContent, "Gemini");
+  await chooseApp("Cursor Agent");
+  assert.equal($("[role=status] strong").textContent, "Cursor Agent");
   assert.match($("[role=status]").textContent, /Coming soon/);
   assert.equal($("textarea"), null);
   assert.deepEqual(dom.errors, []);
@@ -4022,14 +4032,14 @@ test("Codex and Claude stay available for setup while absent optional apps are h
   await home([], [
     { agent: "codex", installed: false, signedIn: false },
     { agent: "claude", installed: false, signedIn: false },
-    { agent: "gemini", name: "Gemini CLI", installed: false, signedIn: false, supported: false },
-    { agent: "openclaw", name: "OpenClaw", installed: false, signedIn: false, supported: true },
+    { agent: "cursor", name: "Cursor", installed: false, signedIn: false, supported: false },
+    { agent: "antigravity", name: "Antigravity", installed: false, signedIn: false, supported: true },
   ], { recheck: () => checks++ });
   assert.deepEqual($$(".chat-app-rail button").map(b => b.getAttribute("aria-label")), ["Codex", "Claude Code"]);
   // No agent at all yet: one list to add one (first-run matrix A2), each
   // installed with its maker's command on the Mac (agent-install-ui).
   assert.match($(".chat-setup").textContent, /Add an agent to Mac/);
-  assert.equal($$(".chat-setup button").filter((b) => b.textContent === "Install").length, 3);
+  assert.equal($$(".chat-setup button").filter((b) => b.textContent === "Install").length, 2);
   assert.equal(button("New chat"), undefined);
   assert.equal($(".chat-list-empty"), null);
   await click(button("Check again")); assert.equal(checks, 1);
@@ -5259,4 +5269,28 @@ test("without Claude Code, an open Claude chat says it isn't installed, unless t
   ]);
   await settle(30);
   assert.equal($(".as-hint"), null);
+});
+
+// A thought used to be printed in full, every time: in an Antigravity chat
+// about 62% of the words on screen were grey thinking, so the conversation was
+// unreadable. It is now one line you tap open (Thought, src/AgentSession.tsx).
+test("a thought is one quiet line until you open it", async () => {
+  const thought = "First I check the workspace, then the search view, then the CSS.";
+  mac.pages[`codex:${CODEX}`].items = [
+    { id: "u1", role: "user", kind: "text", text: "Redesign it" },
+    { id: "t1", role: "assistant", kind: "thinking", text: thought, status: "done" },
+    { id: "a1", role: "assistant", kind: "text", text: "Done: the search view is redesigned.", status: "done" },
+  ];
+  await open(codexSession());
+  await dom.waitFor(() => $(".as-thought"));
+  assert.equal($(".as-thought").getAttribute("aria-expanded"), "false", "closed to start");
+  assert.ok(!dom.document.body.textContent.includes(thought), "the thinking is not on screen yet");
+  assert.ok(dom.document.body.textContent.includes("Done: the search view is redesigned."), "the reply still is");
+  await click($(".as-thought"));
+  assert.equal($(".as-thought").getAttribute("aria-expanded"), "true");
+  assert.ok($(".as-thinking"), "opened, it keeps the quiet grey style");
+  assert.ok(dom.document.body.textContent.includes(thought), "and shows the thinking");
+  await click($(".as-thought"));
+  assert.ok(!dom.document.body.textContent.includes(thought), "it closes again");
+  assert.deepEqual(dom.errors, []);
 });

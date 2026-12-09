@@ -5,6 +5,7 @@ import AppLogo from "./AppLogo";
 import "./agent-ui.css";
 import "./agent-sheets.css";
 import { post, request, type Peer } from "./api";
+import { usePageVisible } from "./page-visible";
 import type { NeedItem } from "./NeedsYou";
 import ScreenPopup from "./ScreenPopup";
 import "./browser-approvals.css";
@@ -145,12 +146,14 @@ export function useBrowserApprovals(
   try {
     fingerprint = changes ? JSON.parse(changes).browserRequests : undefined;
   } catch {}
+  const visible = usePageVisible();
   useEffect(() => {
     setRequests([]);
     setOpened(null);
   }, [peer.url, peer.token, enabled]);
   useEffect(() => {
-    if (!enabled) return;
+    // Away, nothing is asked of the Mac; back, it is asked once at once.
+    if (!enabled || !visible) return;
     let live = true;
     let pending = false;
     const controller = new AbortController();
@@ -197,7 +200,7 @@ export function useBrowserApprovals(
       controller.abort();
       clearInterval(timer);
     };
-  }, [peer.url, peer.token, enabled, fingerprint]);
+  }, [peer.url, peer.token, enabled, fingerprint, visible]);
   const selected = enabled ? opened : null;
   const items: NeedItem[] = enabled
     ? requests.map((r) => ({
@@ -670,7 +673,9 @@ export function BrowserActionRequests({
   const pending = useRef(false);
   const failure = useRef(onError);
   failure.current = onError;
+  const visible = usePageVisible();
   useEffect(() => {
+    if (!visible) return;
     let live = true;
     let reading = false;
     const controller = new AbortController();
@@ -697,7 +702,7 @@ export function BrowserActionRequests({
       controller.abort();
       clearInterval(timer);
     };
-  }, [peer.url, peer.token]);
+  }, [peer.url, peer.token, visible]);
   const actionValid = type === "click"
     ? x !== "" && y !== "" && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) && Number(x) >= 0 && Number(x) <= 1 && Number(y) >= 0 && Number(y) <= 1
     : type === "scroll" ? Number.isInteger(amount) && amount >= 1 && amount <= 5

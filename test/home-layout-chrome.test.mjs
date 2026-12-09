@@ -267,6 +267,7 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
           [
             "Stop",
             "Open phone keyboard",
+            "Paste",
             "Pointer mode: Direct touch",
             "Fullscreen",
             "Screen options",

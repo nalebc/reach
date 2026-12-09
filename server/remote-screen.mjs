@@ -12,6 +12,12 @@ export { privateWindows, privateViewRefusal };
 // phone may only show "Connecting…", and a person at the computer can act on
 // the cause. Each cause once a minute, not once per retry or viewer.
 const told = new Map();
+// How often a quiet viewer is asked whether it is still there. A phone that
+// went away without closing (locked, out of signal, Wi-Fi gone) acknowledges
+// nothing, and a viewer with nothing pending is never failed for silence: it
+// held one of the four places until TCP noticed, minutes later, and the
+// phone's own reconnect was refused with "Four screen viewers" (Dec 6).
+export const VIEWER_PING_MS = 10000;
 export function screenTrouble(message, { now = Date.now, log = console.warn } = {}) {
   const text = String(message || "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300);
   if (!text || (told.has(text) && now() - told.get(text) < 60000)) return false;
@@ -283,8 +289,30 @@ export class RemoteBroadcast {
       bytes: 0,
       frames: 0,
       statsAt: Date.now(),
+      // Answered the last time it was asked whether it is there, and when.
+      alive: true,
+      askedAt: Date.now(),
+    });
+    ws.on?.("pong", () => {
+      const current = this.viewers.get(ws);
+      if (current) current.alive = true;
     });
     if (this.viewers.size === 1) void this.start();
+  }
+  // Ask a quiet viewer whether it is still there; one unanswered ask ends it.
+  // Ending the socket is what frees its place: the hub counts the four by its
+  // own list, which the socket's close takes it out of (server/index.mjs).
+  check(ws, viewer, now = Date.now()) {
+    if (now - viewer.askedAt < VIEWER_PING_MS) return true;
+    if (!viewer.alive) {
+      this.remove(ws);
+      try { ws.terminate?.(); } catch { /* already gone */ }
+      return false;
+    }
+    viewer.alive = false;
+    viewer.askedAt = now;
+    try { ws.ping?.(); } catch { /* closing: its close ends this viewer */ }
+    return true;
   }
   ack(ws, id, keyframe = false) {
     const viewer = this.viewers.get(ws);
@@ -338,6 +366,7 @@ export class RemoteBroadcast {
               this.remove(ws);
               continue;
             }
+            if (!this.check(ws, v)) continue;
             // Held (Tailscale's word late): no frame for it until it's
             // confirmed; frames the others get meanwhile mean a keyframe.
             if (!allowed) continue;

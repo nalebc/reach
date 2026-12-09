@@ -1,10 +1,9 @@
-import { useMemo, useState, type RefObject } from "react";
-import { ArrowUpRight, Check, Cpu, FolderOpen, KeyRound, LoaderCircle, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Fragment, useMemo, type RefObject } from "react";
+import { ArrowUpRight, FolderOpen, KeyRound, LoaderCircle, Search, ShieldCheck, X } from "lucide-react";
 import { viewScope, useViewState, useViewScroll, useSearchFocus } from "./view-memory";
 import type { Peer } from "./api";
 import { AgentLogo, type AgentLogos } from "./agent-logos";
-import { agentLabel, projectName, projectOfChat, type AgentHealth, type AgentSession, type Relay, type Team } from "./agent-sessions";
-import { quickConnectProvider, type ChatProvider } from "./chat-providers";
+import { agentLabel, projectName, projectOfChat, type AgentHealth, type AgentSession, type Team } from "./agent-sessions";
 import { mergeHealth } from "./usage";
 import { BrandCourier } from "./ReachIdentity";
 import { ChatLibraryHeader, FlowRuns, ago, chatRank, firstFew, flowFinder, foldedAway, inFlowTitle, inFlows, needsYou, plainLine, type ChatAppChoice, type WorkflowsEntry } from "./ChatList";
@@ -42,6 +41,30 @@ type Hit = { agent: string; id: string; role: string; at: number; snippet: strin
 export { projectOf } from "./agent-sessions";
 const base = (file: string) => file.split(/[\\/]/).pop() || file;
 const priority = (s: AgentSession) => (needsYou(s) ? 2 : s.status === "running" ? 1 : 0);
+// Which heading a chat sits under in Recent. The list is already newest
+// first, so each day comes out as one run and the headings stay in order.
+// A list this long needs somewhere for the eye to rest, and the day a chat
+// last moved is what people remember about it.
+export function chatDay(at: number, now = Date.now()) {
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(now) - midnight(at)) / 86400000);
+  if (!Number.isFinite(days) || days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return "Previous 7 days";
+  if (days < 30) return "Previous 30 days";
+  return "Older";
+}
+// The rows of one heading, in the order they already came in.
+export function chatDays<T extends { session: AgentSession }>(rows: T[], now = Date.now()) {
+  const runs: { day: string; rows: T[] }[] = [];
+  for (const row of rows) {
+    const day = chatDay(row.session.updatedAt, now);
+    const last = runs[runs.length - 1];
+    if (last && last.day === day) last.rows.push(row);
+    else runs.push({ day, rows: [row] });
+  }
+  return runs;
+}
 const COUNTS = ["", "one", "two", "three", "four"];
 const whoChanged = (chats: { agent: string; title: string }[]) => {
   const named = new Map<string, { agent: string; title: string; n: number }>();
@@ -205,9 +228,6 @@ export default function ChatHub({
   health = [],
   onProviders,
   providerCount = 0,
-  providers = [],
-  onReloadProviders,
-  onQuickStart,
   currentApp = "all",
 }: {
   peer: Peer;
@@ -217,7 +237,6 @@ export default function ChatHub({
   computers?: Peer[];
   connections?: FleetConnections;
   sessions: AgentSession[] | null;
-  relays: Relay[];
   teams?: Team[];
   logos: AgentLogos;
   apps: ChatAppChoice[];
@@ -230,7 +249,6 @@ export default function ChatHub({
   onNew?: (cwd?: string) => void;
   onRefresh?: () => void;
   onReview?: () => void;
-  onRelaysChanged?: () => void;
   // The Workflows icon at the top (Workflows.tsx).
   workflows?: WorkflowsEntry;
   // This computer's agents (the live feed); the others' are asked here.
@@ -238,12 +256,9 @@ export default function ChatHub({
   // Manage API key & local providers (Venice, Ollama, vLLM, OpenAI, Anthropic, custom).
   onProviders?: () => void;
   providerCount?: number;
-  providers?: ChatProvider[];
-  onReloadProviders?: (refresh?: boolean) => Promise<void> | void;
-  onQuickStart?: (agent: string, providerId?: string) => void;
   currentApp?: string;
 }) {
-  const scope = viewScope(peer, "chats:all");
+  const scope = viewScope(peer, `chats:${currentApp}`);
   const [searchOpen, setSearchOpen] = useViewState(scope, "search", false);
   const { field, requestFocus } = useSearchFocus<HTMLInputElement>(searchOpen);
   const scroll = useViewScroll<HTMLDivElement>(scope, active, sessions !== null);
@@ -287,23 +302,26 @@ export default function ChatHub({
   const names = computerNames(covered.map((computer) => computer.name));
   const openOn = (computer: Peer, chat: Ref) => (computer.id === peer.id ? onOpen(chat) : onOpenOn?.(computer, chat));
   const [opened, setOpened] = useViewState<string[]>(scope, "folders", []);
-  const [keyOpen, setKeyOpen] = useState(false);
-  const [quickKey, setQuickKey] = useState("");
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [keyStatus, setKeyStatus] = useState("");
-  const [keyError, setKeyError] = useState("");
-  const readyProviders = useMemo(() => providers.filter((p) => p.configured || p.reachable), [providers]);
+  // Projects first: a workflow's chats sit together under its line in All
+  // (test/workflow-chat-groups-ui.test.mjs), and folders beyond the first
+  // few stay reachable. Recent, below, is one tap away.
+  const [grouped, setGrouped] = useViewState(scope, "groupByProject", true);
+  const [recentLimit, setRecentLimit] = useViewState(scope, "recentLimit", 20);
+
   const all = useMemo(() => (sessions || []).filter((s) => !s.archived), [sessions]);
   const chatLists = useMemo<ComputerChats[]>(
     () => [
       { computer: peer, sessions: all },
       ...others.flatMap((computer) => {
         const list = lists[computer.id]?.value?.sessions;
-        return Array.isArray(list) ? [{ computer, sessions: list.filter((s) => !s.archived) }] : [];
+        return Array.isArray(list) ? [{ computer, sessions: list.filter((s) => !s.archived && (currentApp === "all" || s.agent === currentApp)) }] : [];
       }),
     ],
-    [peer, all, lists],
+    [peer, all, lists, currentApp],
   );
+  const recent = useMemo(() => chatLists
+    .flatMap(({ computer, sessions }) => sessions.map((session) => ({ computer, session })))
+    .sort((a, b) => b.session.updatedAt - a.session.updatedAt), [chatLists]);
   const projects = useMemo(() => {
     const map = new Map<string, { computer: Peer; root: string; list: AgentSession[] }>();
     for (const { computer, sessions } of chatLists) {
@@ -332,6 +350,52 @@ export default function ChatHub({
     }),
   );
   const crews = teams.filter((t) => t.state === "active");
+  const renderRow = (computer: Peer, s: AgentSession, flow?: ReturnType<typeof flowsOf>) => {
+    const files = changedBy.get(`${computer.id}\n${s.agent}:${s.id}`)?.files || [];
+    const providerTag = s.providerName || agentLabel(s.agent);
+    return (
+      <button
+        key={`${computer.id}:${s.agent}:${s.id}`}
+        className={`chat-card ac-chat-card ${needsYou(s) ? "waiting" : s.status}`}
+        aria-label={`${s.title || "New chat"}, ${providerTag}${labelled ? `, on ${computer.name}` : ""}`}
+        onClick={() => openOn(computer, s)}
+      >
+        <span className="chat-entry-logo" title={providerTag}>
+          <AgentLogo agent={s.agent} logos={logos} size={18} />
+        </span>
+        <span className="chat-entry-copy">
+          <strong>{(flow ? inFlowTitle(plainLine(s.title || "")) : plainLine(s.title || "")) || "New chat"}</strong>
+          {(s.agent === "api" || !grouped) && (
+            <span className="hub-provider-name">
+              {providerTag}
+              {s.agent === "api" && s.model && ` · ${s.model}`}
+              {!grouped && labelled && ` · ${computer.name}`}
+            </span>
+          )}
+          <span className={`chat-card-preview ${files.length ? "hub-changed" : ""}`}>
+            {files.length
+              ? `Changed ${files
+                  .slice(0, 3)
+                  .map((f) => base(f.file))
+                  .join(", ")}${files.length > 3 ? ` +${files.length - 3}` : ""}`
+              : s.prompts?.[0]?.title || plainLine(s.preview || "") || providerTag}
+          </span>
+        </span>
+        <span className="chat-entry-tail">
+          {needsYou(s) ? (
+            <span className="chat-row-status waiting" aria-label="Needs you" title="Needs you">
+              <span className="chat-state-dot" />
+            </span>
+          ) : s.status === "running" ? (
+            <LoaderCircle className="chat-row-status spin" size={17} aria-label="Working" />
+          ) : null}
+          <time className="chat-card-time" dateTime={new Date(s.updatedAt).toISOString()}>
+            {ago(s.updatedAt)}
+          </time>
+        </span>
+      </button>
+    );
+  };
   return (
     <div ref={scroll} className="chat-library chat-hub">
       <ChatLibraryHeader
@@ -356,89 +420,18 @@ export default function ChatHub({
       <div hidden={!searchOpen}>
         <SearchAll scope={scope} computers={asked} lists={chatLists} labelled={labelled} logos={logos} field={field} onOpen={openOn} />
       </div>
-      <section className="ac-hero ac-toolbar" aria-label="Anything Chat">
-        <span className="ac-sr-only">Anything Chat</span>
-        {/* The app picker at the top is the only filter. Keys belong to API chats. */}
-        {currentApp === "api" && (
-        <div className="ac-toolbar-row">
-          <div className="ac-hero-actions">
-            <button
-              type="button"
-              className={`ac-hero-btn ${keyOpen ? "active" : ""}`}
-              title="Paste API key or local server URL"
-              onClick={() => (setKeyOpen((v) => !v), setKeyError(""), setKeyStatus(""))}
-            >
-              <KeyRound size={13} />
-              <span>{providerCount > 0 ? `Keys · ${providerCount}` : "+ Key"}</span>
-            </button>
-            {onProviders && currentApp === "api" && (
-              <button
-                type="button"
-                className="ac-hero-btn"
-                onClick={onProviders}
-              >
-                <span>Providers</span>
-              </button>
-            )}
-          </div>
+      <div className="hub-list-bar">
+        <div className="hub-view-switch" role="group" aria-label="Organize chats">
+          <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}>Recent</button>
+          <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}>Projects</button>
         </div>
+        {onProviders && (
+          <button type="button" className="hub-provider-button" onClick={onProviders}>
+            <KeyRound size={15} aria-hidden="true" />
+            {providerCount ? "Providers" : "Connect a provider"}
+          </button>
         )}
-
-        {(keyOpen || (currentApp === "api" && providerCount === 0)) && (
-          <form
-            className="ac-inline-key"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const raw = quickKey.trim();
-              if (!raw || keyBusy) return;
-              setKeyBusy(true);
-              setKeyError("");
-              setKeyStatus("");
-              try {
-                const res = await quickConnectProvider(peer, { key: raw });
-                setQuickKey("");
-                setKeyOpen(false);
-                setKeyStatus(`${res.provider.name} ready · ${res.modelCount} models detected`);
-                await onReloadProviders?.(true);
-              } catch (err) {
-                setKeyError((err as Error).message || "Could not connect key.");
-              } finally {
-                setKeyBusy(false);
-              }
-            }}
-          >
-            <input
-              type="password"
-              autoComplete="off"
-              aria-label="Paste any API key or local URL"
-              placeholder="Paste any API key (Venice, OpenAI, Claude, Groq…) or Ollama/vLLM URL"
-              value={quickKey}
-              onChange={(e) => setQuickKey(e.target.value)}
-            />
-            <button type="submit" className="cp-primary" disabled={keyBusy || !quickKey.trim()}>
-              {keyBusy ? <LoaderCircle size={14} className="spin" /> : <><Check size={14} /> Connect</>}
-            </button>
-          </form>
-        )}
-        {keyStatus && <p className="cp-status" role="status">{keyStatus}</p>}
-        {keyError && <p className="cp-error" role="alert">{keyError}</p>}
-
-        {onQuickStart && currentApp === "api" && readyProviders.length > 0 && (
-          <div className="ac-launchpad" aria-label="Start chat with any provider">
-            {readyProviders.map((p) => (
-              <button
-                key={`p:${p.id}`}
-                type="button"
-                className={`ac-launch-chip ${p.kind === "local" ? "local" : "api"}`}
-                onClick={() => onQuickStart("api", p.id)}
-              >
-                {p.kind === "local" ? <Cpu size={13} /> : <Sparkles size={13} />}
-                <span>{p.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+      </div>
       {!!pending && onReview && (
         <button className="chat-needs-row" onClick={onReview}>
           <ShieldCheck size={16} />
@@ -482,8 +475,8 @@ export default function ChatHub({
         <p className="chat-list-note" role="status">
           <LoaderCircle size={15} className="spin" /> Finding your conversations…
         </p>
-      ) : (
-        <section className="chat-projects" aria-label="Projects">
+      ) : grouped ? (
+        <section className="chat-projects" aria-label="Conversations">
           {projects.map(({ key, computer, root, list }) => {
             const open = opened.includes(key);
             const overlaps = activityOf(computer)?.overlaps;
@@ -526,45 +519,7 @@ export default function ChatHub({
                     flowOf={flowOf}
                     rank={chatRank}
                     onOpenFlow={workflows?.onOpenFlow}
-                    row={(s) => {
-                      const files = changedBy.get(`${computer.id}\n${s.agent}:${s.id}`)?.files || [];
-                      const providerTag = s.providerName || agentLabel(s.agent);
-                      return (
-                        <button
-                          key={`${s.agent}:${s.id}`}
-                          className={`chat-card ac-chat-card ${needsYou(s) ? "waiting" : s.status}`}
-                          aria-label={`${s.title || "New chat"}, ${agentLabel(s.agent)}${labelled ? `, on ${computer.name}` : ""}`}
-                          onClick={() => openOn(computer, s)}
-                        >
-                          <span className="chat-entry-logo" title={providerTag}>
-                            <AgentLogo agent={s.agent} logos={logos} size={18} />
-                          </span>
-                          <span className="chat-entry-copy">
-                            <strong>{(flowOf(s) ? inFlowTitle(plainLine(s.title || "")) : plainLine(s.title || "")) || "New chat"}</strong>
-                            <span className={`chat-card-preview ${files.length ? "hub-changed" : ""}`}>
-                              {files.length
-                                ? `Changed ${files
-                                    .slice(0, 3)
-                                    .map((f) => base(f.file))
-                                    .join(", ")}${files.length > 3 ? ` +${files.length - 3}` : ""}`
-                                : s.prompts?.[0]?.title || plainLine(s.preview || "") || providerTag}
-                            </span>
-                          </span>
-                          <span className="chat-entry-tail">
-                            {needsYou(s) ? (
-                              <span className="chat-row-status waiting" aria-label="Needs you" title="Needs you">
-                                <span className="chat-state-dot" />
-                              </span>
-                            ) : s.status === "running" ? (
-                              <LoaderCircle className="chat-row-status spin" size={17} aria-label="Working" />
-                            ) : null}
-                            <time className="chat-card-time" dateTime={new Date(s.updatedAt).toISOString()}>
-                              {ago(s.updatedAt)}
-                            </time>
-                          </span>
-                        </button>
-                      );
-                    }}
+                    row={(s) => renderRow(computer, s, flowOf(s))}
                   />
                 </div>
                 {list.length > few && (
@@ -581,7 +536,25 @@ export default function ChatHub({
           })}
           {!projects.length && <p className="chat-list-note">No conversations yet on {names}.</p>}
         </section>
+      ) : (
+        <section className="hub-recent" aria-label="Recent chats">
+          {chatDays(recent.slice(0, recentLimit)).map(({ day, rows }) => (
+            <Fragment key={day}>
+              <h2 className="hub-day">{day}</h2>
+              {rows.map(({ computer, session }) => renderRow(computer, session))}
+            </Fragment>
+          ))}
+          {recent.length > recentLimit && (
+            <button type="button" className="chat-list-more" onClick={() => setRecentLimit(recentLimit + 20)}>Show more chats</button>
+          )}
+          {!recent.length && <p className="chat-list-note">No conversations yet on {names}.</p>}
+        </section>
       )}
+      {/* The list fades out under the floating pill and bar rather than
+          colliding with them (Apple's scroll edge effect). An element, not
+          a ::after on the page: the pager mounts the next app's list
+          alongside this one mid-swipe, and two scrims would stack. */}
+      {active && <div className="hub-edge" aria-hidden="true" />}
       {onNew && <button className="chat-quick-new" aria-label="New chat" onClick={() => onNew()}>
         <span className="chat-compose-mascot" aria-hidden="true"><BrandCourier active /></span>
         <span className="chat-quick-label">New chat</span>

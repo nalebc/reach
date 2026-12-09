@@ -15,8 +15,6 @@ const session = { agent: "codex", id: "sample", title: "Fix login", cwd: "/work/
 const health = [
   { agent: "codex", installed: true, signedIn: true, usable: false, resetsAt: now + 2.5 * 3600 * 1000 },
   { agent: "claude", installed: true, signedIn: true, usable: true },
-  { agent: "gemini", installed: true, signedIn: true, usable: true },
-  { agent: "openclaw", installed: true, connected: true, canTakeMoves: true },
 ];
 localStorage.setItem("reach-continue-mode:preview", view === "switch" ? "switch" : "here");
 const relay = (priority: string[]) => ({

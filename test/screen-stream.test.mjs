@@ -384,3 +384,47 @@ func inspect(_ sample: CMSampleBuffer) {
   }
   assert.match(checked.stdout, /encoder LTR checks passed/, checked.stdout);
 });
+
+// A phone that goes away without closing (locked, out of signal) acks
+// nothing — but while the screen is still, nothing is sent to it either, so
+// the fifteen-second ack timeout never fired. It held one of the four places
+// and the phone's own reconnect was refused with "Four screen viewers are
+// already connected" (bug bash, Dec 6).
+test("a quiet screen viewer is asked whether it is there, and one unanswered ask frees its place", () => {
+  const broadcast = new ScreenBroadcast(async () => () => ({ next: async () => Buffer.alloc(1), stop() {} }));
+  const viewer = () => {
+    const ws = {
+      readyState: 1, bufferedAmount: 0, pings: 0, ended: 0,
+      listeners: {},
+      on(type, run) { ws.listeners[type] = run; },
+      ping() { ws.pings++; },
+      terminate() { ws.ended++; ws.readyState = 3; },
+      send() {}, close() { ws.readyState = 3; },
+    };
+    return ws;
+  };
+  const a = viewer(), b = viewer();
+  broadcast.add(a, () => true);
+  broadcast.add(b, () => true);
+  const of = (ws) => broadcast.viewers.get(ws);
+  // Both were added just now; the clock below is this test's own.
+  const start = broadcast.viewers.get(a).askedAt;
+
+  // Quiet, but not for long: nothing is asked.
+  assert.equal(broadcast.check(a, of(a), start + 5000), true);
+  assert.equal(a.pings, 0);
+
+  // Quiet for ten seconds: asked once.
+  assert.equal(broadcast.check(a, of(a), start + 20000), true);
+  assert.equal(broadcast.check(b, of(b), start + 20000), true);
+  assert.equal(a.pings, 1);
+
+  // One answers and stays; the other never does and loses its place.
+  b.listeners.pong();
+  assert.equal(broadcast.check(b, of(b), start + 40000), true, "an answered ask keeps the viewer");
+  assert.equal(broadcast.check(a, of(a), start + 40000), false);
+  assert.equal(a.ended, 1, "the dead connection is ended, not left to TCP");
+  assert.equal(broadcast.viewers.has(a), false, "and its place is free again");
+  assert.equal(broadcast.viewers.size, 1);
+  broadcast.halt();
+});

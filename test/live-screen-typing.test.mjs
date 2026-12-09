@@ -308,7 +308,7 @@ test("Screen types with the terminal's key row: esc, tab, a sticky ⌘, arrows, 
     [...row.querySelectorAll("button")].map(
       (b) => b.getAttribute("aria-label") || b.textContent.trim(),
     ),
-    ["esc", "tab", "⌘", "Left", "Up", "Down", "Right", "Enter"],
+    ["Copy", "Paste", "esc", "tab", "⌘", "Left", "Up", "Down", "Right", "Enter"],
   );
   const tap = async (label) => {
     button(label).click();
@@ -337,25 +337,20 @@ test("Screen types with the terminal's key row: esc, tab, a sticky ⌘, arrows, 
   await view.unmount();
 });
 
-test("Paste puts the phone's clipboard where the cursor is on the computer, in one tap", async () => {
+// Most pastes are the computer's own clipboard: one tap, ⌘V, and no phone
+// read (Safari's Paste prompt). The phone's text comes after switching apps
+// (screen-copy-paste-ui.test.mjs).
+test("Paste is the computer's own ⌘V, in one tap", async () => {
   const view = await controlledScreen();
-  const clipboard = { text: "hello from the phone" };
+  let reads = 0;
   Object.defineProperty(dom.window.navigator, "clipboard", {
     configurable: true,
-    value: { readText: async () => clipboard.text, writeText: async () => {} },
+    value: { readText: async () => (reads++, "phone"), writeText: async () => {} },
   });
-  button("Paste from your phone").click();
-  await dom.waitFor(() => typed().length === 2);
-  assert.deepEqual(typed(), [
-    { type: "clipboard-write", text: "hello from the phone" },
-    { type: "key", key: "v", modifiers: ["meta"] },
-  ]);
-  // Nothing copied: nothing is sent.
-  clipboard.text = "";
-  computer.reset();
-  button("Paste from your phone").click();
-  await settle(50);
-  assert.deepEqual(typed(), []);
+  button("Paste").click();
+  await dom.waitFor(() => typed().length === 1);
+  assert.deepEqual(typed(), [{ type: "key", key: "v", modifiers: ["meta"] }]);
+  assert.equal(reads, 0);
   assert.deepEqual(dom.errors, []);
   await view.unmount();
 });

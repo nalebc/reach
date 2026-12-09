@@ -124,16 +124,16 @@ test("Send to agent passes same-host paths once and explains why read-only chats
   const base = { title: "Working chat", cwd: "/project", updatedAt: 1, createdAt: 1, status: "idle", archived: false };
   const c = await show([file("notes.txt")], { agentSessions: [
     { ...base, agent: "codex", id: "chat" },
-    { ...base, agent: "gemini", id: "readonly", title: "Read only Gemini" },
-    { ...base, agent: "openclaw", id: "gateway", title: "Gateway chat" },
+    { ...base, agent: "antigravity", id: "readonly", title: "Read only chat" },
+    { ...base, agent: "cursor", id: "other", title: "Cursor chat" },
     { ...base, agent: "claude", id: "old", archived: true, title: "Archived chat" },
   ], openAgentSession: (s) => { opened = s; } });
   await click(button(await selectAll(c), "Send to agent"));
   const dialog = c.querySelector('dialog[aria-label="Send to agent"]');
   assert.equal(dialog.querySelectorAll('input[type="radio"]').length, 3);
   assert.equal(dialog.querySelectorAll('input[type="radio"]:disabled').length, 2);
-  assert.match(dialog.textContent, /Gemini CLI no longer answers personal Google accounts/);
-  assert.match(dialog.textContent, /Reach can’t reply in OpenClaw chats yet/);
+  assert.match(dialog.textContent, /Reach can’t reply in Antigravity chats yet/);
+  assert.match(dialog.textContent, /Reach can’t reply in Cursor chats yet/);
   assert.doesNotMatch(dialog.textContent, /Archived chat/);
   await click(dialog.querySelector('input[type="radio"]:not(:disabled)'));
   let finish;
@@ -188,8 +188,8 @@ test("Send to agent exposes rejection inside the modal and allows a single retry
 
 test("Send to agent is unavailable when all same-computer chats are read-only", async () => {
   const c = await show([file("notes.txt")], { agentSessions: [
-    { agent: "openclaw", id: "gateway", title: "Gateway chat", updatedAt: 1 },
-    { agent: "gemini", id: "readonly", title: "Gemini chat", updatedAt: 2 },
+    { agent: "antigravity", id: "readonly", title: "Antigravity chat", updatedAt: 1 },
+    { agent: "cursor", id: "other", title: "Cursor chat", updatedAt: 2 },
   ] });
   assert.equal(button(await selectAll(c), "Send to agent"), undefined);
   assert.equal(calls.some((c) => c.path.endsWith("/messages")), false);

@@ -164,16 +164,26 @@ export class EphemeralFunnel {
     } catch (error) { this.warn(error.message); }
     this.live = false;
   }
+  // The janitor's lease never waits on the Tailscale CLI. A slow or stuck
+  // `serve status` used to hold the one-second tick inside synchronize(), so
+  // no lease was sent for longer than the five-second lease and the janitor
+  // switched Reach's own live route off, a second before Reach put it back
+  // (tailscale.log, Dec 4 05:24 and 05:29).
+  keepLease() {
+    if (this.stopped || !this.started) return;
+    if (this.worker && this.send(this.lease())) return;
+    // A janitor that went away, or stopped listening, is started again.
+    if (this.worker) void this.closeWorker().catch(() => {});
+    if (!this.worker) this.startWorker(HELD);
+  }
   sync() {
+    this.keepLease();
     if (this.syncing) return this.syncing;
     this.syncing = this.synchronize().finally(() => { this.syncing = null; });
     return this.syncing;
   }
   async synchronize() {
     if (this.stopped || !this.started) return false;
-    // Keep the janitor leased; a janitor that went away is started again.
-    if (this.worker && !this.send(this.lease())) await this.closeWorker();
-    if (!this.worker) this.startWorker(HELD);
     // The route itself is checked every inspectMs while live, and now if not.
     if (this.live && this.now() - this.inspected < this.inspectMs) return true;
     let config;

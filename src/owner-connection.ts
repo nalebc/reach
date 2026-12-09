@@ -1,4 +1,4 @@
-import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode } from "./tailnet-transport";
+import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode, type WakeTrigger } from "./tailnet-transport";
 import { ownerBrowserNode, browserApprovalIdentity, browserNodeIdentityCurrent, browserPeerEligible, savedBrowserProfile } from "./browser-node";
 import { isIos, standalone } from "./home-screen";
 import { compactPeers, peerFetch, readPrivatePeers, upsertPeer, type Peer } from "./api";
@@ -305,12 +305,14 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
   };
   const changed = () => { retryAt = 0; void check(); };
   let resumePending = document.hidden;
-  const wake = () => {
+  const wake = (trigger: WakeTrigger = "return") => {
     if (document.hidden) return;
     resumePending = false;
     // A phone can suspend the standby relay while its VPN or SSO changes.
     // Wake on network/foreground events, never on ordinary state callbacks.
-    if (target === "browser" && !completed) tailnetNode()?.wake();
+    // The reason is passed on: the relay keeps its quiet moment per reason,
+    // so a changed network is still heard right after a return.
+    if (target === "browser" && !completed) tailnetNode()?.wake(trigger);
     changed();
   };
   const hidden = () => { resumePending = true; };
@@ -318,11 +320,12 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
     if (document.hidden) { hidden(); return; }
     // Home Screen restoration can deliver all three events. Repair the relay
     // once per return; repeated wakes close a connection still recovering.
-    if (resumePending) wake();
+    if (resumePending) wake("return");
     else changed();
   };
+  const network = () => wake("network");
   const timer = setInterval(() => void check(), 5000);
-  window.addEventListener("online", wake);
+  window.addEventListener("online", network);
   window.addEventListener("pagehide", hidden);
   window.addEventListener("blur", hidden);
   window.addEventListener("pageshow", resume);
@@ -334,7 +337,7 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
   return () => {
     lifetime.abort();
     clearInterval(timer);
-    window.removeEventListener("online", wake);
+    window.removeEventListener("online", network);
     window.removeEventListener("pagehide", hidden);
     window.removeEventListener("blur", hidden);
     window.removeEventListener("pageshow", resume);

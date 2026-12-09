@@ -240,33 +240,26 @@ test("in the list, a chat continued from the other app says so, with that app's 
   assert.match(row.textContent, /From Claude Code · Continues “Login page”/);
 });
 
-test("every app found is listed in the same order; OpenClaw when its Gateway can't add history says so", async () => {
-  const apps = (canTakeMoves) => [
+test("every app found is listed in the same order; an app Reach only reads says so", async () => {
+  const apps = [
     ...both(),
-    { agent: "gemini", name: "Gemini CLI", installed: true, signedIn: true, supported: true },
     { agent: "antigravity", name: "Antigravity", installed: true, supported: false },
-    { agent: "openclaw", installed: true, signedIn: false, supported: true, canTakeMoves },
+    { agent: "cursor", name: "Cursor", installed: true, signedIn: true, supported: false },
   ];
   const rows = () =>
     $$(APP).map((b) => [
       b.querySelector(".move-item-text > span").textContent,
       b.classList.contains("blocked") ? b.querySelector("small").textContent : "ready",
     ]);
-  await open(claudeChat(), apps(false));
+  await open(claudeChat(), apps);
   await click(button("More"));
   await continueIn();
   assert.deepEqual(rows(), [
     ["Codex", "ready"],
-    ["OpenClaw", "Update OpenClaw on your Mac to move chats there."],
     ["Antigravity", "Reach can't continue chats in Antigravity yet."],
-    ["Gemini CLI", "Reach only reads Gemini CLI chats."],
+    ["Cursor", "Reach can't continue chats in Cursor yet."],
     ["Claude Code", "ready"],
   ]);
-  for (const view of views.splice(0)) await view.unmount();
-  await open(claudeChat(), apps(true));
-  await click(button("More"));
-  await continueIn();
-  assert.deepEqual(rows().slice(0, 2), [["Codex", "ready"], ["OpenClaw", "ready"]]);
 });
 
 // "Continued in Codex" stayed pinned under the messages written after it.

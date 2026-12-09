@@ -1068,7 +1068,7 @@ export function createAuth(config, { rotatePairing = true, firstDevice = () => {
   // full access: those are chosen again).
   function changeAccess(clientId, changes = {}) {
     if (!isPlainRecord(changes) || Object.keys(changes).some((key) =>
-      !["folders", "roots", "write", "screen", "apps", "terminal", "agents", "full", "fullControlVersion", "exec", "codex", "terminalIds", "commandRequests", "restrictedTerminal", "terminalApproval", "scriptApproval", "expiresAt", "appAccess", "preset", "hidden"].includes(key)))
+      !["folders", "roots", "write", "screen", "apps", "terminal", "agents", "full", "fullControlVersion", "exec", "codex", "terminalIds", "commandRequests", "restrictedTerminal", "terminalApproval", "scriptApproval", "expiresAt", "standing", "appAccess", "preset", "hidden"].includes(key)))
       throw fail(400, "Choose valid permissions and an end time.");
     let result;
     changeClients((latest) => {
@@ -1094,12 +1094,31 @@ export function createAuth(config, { rotatePairing = true, firstDevice = () => {
         throw fail(409, "This agent's first connection is waiting or has ended. Create a new invitation to change its access.");
       const guest = client.kind === "guest";
       const browser = client.policy?.browser === true;
-      const expiresAt = changes.expiresAt ?? client.expiresAt;
+      // Always access (no end time, only Stop ends it) can be turned on and
+      // off here, on exactly the invitations that may be created with it
+      // (server/agent-presets.mjs): preset invitations in a browser. An
+      // invitation given half an hour can be given Always later, which is the
+      // whole point of being able to edit it.
+      const standingEligible = browser && client.policy.preset !== undefined;
+      if (Object.hasOwn(changes, "standing") &&
+          (typeof changes.standing !== "boolean" || (changes.standing && !standingEligible)))
+        throw fail(400, "Always access is only for preset invitations.");
+      const wasStanding = standingPolicy(client.policy);
+      const standing = changes.standing ?? wasStanding;
       // Preset invitations over Funnel may run a full day; the earlier form stays at an hour.
       const maxSeconds = client.browserTransport === "funnel" && client.policy?.preset === undefined ? 3600 : guest || browser ? 86400 : 90 * 86400;
-      if (Object.hasOwn(changes, "expiresAt") &&
-          (!Number.isSafeInteger(changes.expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + maxSeconds * 1000))
-        throw fail(400, "Choose an end time within this invitation’s duration limit.");
+      let expiresAt;
+      if (standing) {
+        if (Object.hasOwn(changes, "expiresAt")) throw fail(400, "Always access has no end time.");
+        expiresAt = Date.now() + STANDING_SECONDS * 1000;
+      } else {
+        if (wasStanding && !Object.hasOwn(changes, "expiresAt"))
+          throw fail(400, "Choose when this access ends.");
+        expiresAt = changes.expiresAt ?? client.expiresAt;
+        if (Object.hasOwn(changes, "expiresAt") &&
+            (!Number.isSafeInteger(changes.expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + maxSeconds * 1000))
+          throw fail(400, "Choose an end time within this invitation’s duration limit.");
+      }
       const had = guest
         ? client.scopes.includes("admin")
           ? []
@@ -1118,7 +1137,7 @@ export function createAuth(config, { rotatePairing = true, firstDevice = () => {
       if (browser && client.policy.preset !== undefined) {
         // The same checks as inviting with a preset. Apps were matched to the
         // catalog by the route; an unchanged Apps preset keeps its apps.
-        const { folders: ignoredFolders, expiresAt: ignoredExpiry, roots: ignoredRoots, ...permissions } = changes;
+        const { folders: ignoredFolders, expiresAt: ignoredExpiry, roots: ignoredRoots, standing: ignoredStanding, ...permissions } = changes;
         const preset = permissions.preset ?? client.policy.preset;
         if ((preset === "full" && client.policy.preset !== "full") ||
             (preset === "apps" && !hostGuardedPreset(client.policy)))
@@ -1134,8 +1153,8 @@ export function createAuth(config, { rotatePairing = true, firstDevice = () => {
           ...(permissions.terminalIds === undefined && ["full", "readonly"].includes(preset) && client.policy.terminalIds?.length ? { terminalIds: client.policy.terminalIds } : {}),
         }, { folderCount: folders.length });
         const policy = presetPolicy(checked, presetRoots(checked, folders));
-        // A changed preset keeps Always access; only Stop ends it.
-        if (standingPolicy(client.policy)) policy.standing = true;
+        // A changed preset keeps Always access unless this edit sets an end time.
+        if (standing) policy.standing = true;
         // Taking the Mac needs the phone that creates the invitation (the host
         // guard binds it); an invitation that didn't have it can't grow into it.
         if (hostGuardedPreset(policy) && (!hostGuardedPreset(client.policy) ||
@@ -1144,7 +1163,7 @@ export function createAuth(config, { rotatePairing = true, firstDevice = () => {
         client.scopes = presetScopes(policy);
         client.policy = policy;
       } else if (browser) {
-        const { folders: ignoredFolders, expiresAt: ignoredExpiry, ...permissions } = changes;
+        const { folders: ignoredFolders, expiresAt: ignoredExpiry, standing: ignoredStanding, ...permissions } = changes;
         // Use the invitation's schema, so edits cannot add shell/admin scopes,
         // change transport, or enable unsupported command execution.
         const input = validateBrowserInvitation({

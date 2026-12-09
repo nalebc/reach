@@ -10,7 +10,7 @@
 // owner's approved devices, and Reach not paused.
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { agentName, resumeText } from "./move.mjs";
+import { agentName } from "./move.mjs";
 import { canContinue, checkContinuePriority, continueUnavailable } from "./auto-continue.mjs";
 import { resetOf, usageBack } from "./usage-watch.mjs";
 
@@ -19,14 +19,11 @@ import { turnOutcome, usageLimited } from "./turn-watch.mjs";
 import { CODEX_MODES } from "./codex.mjs";
 import { visibleUserText } from "./message-text.mjs";
 import { backMessage, relayMessage, reportMessage, reviewMessage, turnMaterial } from "./chat-context.mjs";
-import { clipMiddle } from "./move.mjs";
-import { scrubSecrets } from "../openclaw-health.mjs";
 
 // Who can receive (new chats, messages); whose chats can be read to send on.
-// OpenClaw joins both when Reach has its Gateway (agentChats below).
 export const RELAY_AGENTS = ["codex", "claude"];
-const SOURCES = ["codex", "claude", "gemini"];
-const KINDS = ["build", "review", "send", "back", "report", "record", "post"];
+const SOURCES = ["codex", "claude"];
+const KINDS = ["build", "review", "send", "back", "report", "record"];
 export const MAX_STEPS = 3;
 // A relay left waiting this long stops (set it up again if still wanted).
 export const WAIT_MS = 24 * 60 * 60 * 1000;
@@ -35,78 +32,7 @@ export const HOLD_RETRY_MS = 60 * 1000;
 const BUSY = new Set(["running", "waiting"]);
 const ID = /^[\w-]{1,80}$/;
 
-// OpenClaw (../openclaw.mjs): cheap, always on, reached from WhatsApp or
-// Telegram, but not in the folder and with no mode Reach can set. Its
-// client writes only in chats Reach made (agent:<id>:reach-…, webchat,
-// nothing behind them) and never asks OpenClaw to post to a channel; so a
-// relay or a workflow task gets a new Reach chat, and a chat picked to send
-// to must be one of Reach's. Any OpenClaw chat can be read to send on.
-export const CLAW_KEY = /^agent:[\w-]{1,80}:reach-[\w-]{1,80}$/;
-const CLAW_ANY = /^agent:[^\x00-\x1f\s]{1,300}$/;
-const chatId = (agent, id) => typeof id === "string" && (agent === "openclaw" ? CLAW_ANY.test(id) : ID.test(id));
-// The message's last words to OpenClaw: where it stands, and that what it
-// finishes with stays here (no channel, nobody else).
-export const CLAW_NOTE =
-  "(From Reach. You're in OpenClaw, not in that folder: if you can't open its files, work from the material above and your own tools. Reply here; Reach passes your reply on. Don't send anything to WhatsApp, Telegram or any other channel or person because of this message.)";
-// OpenClaw takes at most 100,000 characters a message.
-const CLAW_ROOM = 99_000;
-// OpenClaw puts the time before a message it's sent ("[Thu 2026-10-08
-// 14:02 GMT+2] …", gateway injectTimestamp); the message is what follows.
-const stamped = /^\[[A-Za-z]{2,4},? \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]{0,40}\]\s*/;
-
-// The chats (agent-sessions/index.mjs), with OpenClaw's through its client:
-// read as the others' items, started and sent to with a request id (once
-// each) and live authorization (body.authorize). A run that ended on an
-// error, or that OpenClaw never confirmed, ends on an error item.
-export function agentChats(sessions, openClaw) {
-  if (!openClaw) return sessions;
-  const claw = (agent) => agent === "openclaw";
-  const read = async (key, options = {}) => {
-    const h = await openClaw.history(key, Math.min(Math.max(Number(options?.limit) || 200, 1), 1000));
-    const items = (h.items || []).map((m) => ({
-      id: String(m.id),
-      role: m.tool ? "tool" : ["user", "assistant"].includes(m.role) ? m.role : "system",
-      kind: m.tool ? "tool" : ["user", "assistant"].includes(m.role) ? "text" : "notice",
-      text: m.role === "user" ? String(m.text || "").replace(stamped, "") : String(m.text || ""),
-      ...(m.at ? { at: m.at } : {}),
-    }));
-    const status = h.session?.status;
-    if (status === "error" || status === "unknown")
-      items.push({
-        id: `openclaw-${status}:${items.at(-1)?.id || "start"}`,
-        role: "system",
-        kind: "error",
-        text:
-          status === "unknown"
-            ? "OpenClaw hasn't confirmed how this run ended."
-            : String((h.error && openClaw.redact?.(h.error)) || "OpenClaw ended on an error."),
-      });
-    return {
-      session: {
-        title: h.session?.title || "",
-        cwd: "",
-        model: h.session?.model || "",
-        status: BUSY.has(status) ? status : "idle",
-        writable: h.session?.writable === true,
-      },
-      items,
-      memory: null,
-    };
-  };
-  return Object.assign(Object.create(sessions), {
-    read: (agent, id, options) => (claw(agent) ? read(id, options) : sessions.read(agent, id, options)),
-    async start(agent, body) {
-      if (!claw(agent)) return sessions.start(agent, body);
-      const { key } = await openClaw.start({ text: clipMiddle(body.text, CLAW_ROOM), requestId: body.requestId }, body.authorize);
-      return { threadId: key };
-    },
-    send(agent, id, body) {
-      if (!claw(agent)) return sessions.send(agent, id, body);
-      return openClaw.send({ key: id, text: clipMiddle(body.text, CLAW_ROOM), requestId: body.requestId }, body.authorize);
-    },
-    stop: (agent, id) => (claw(agent) ? openClaw.stop(id) : sessions.stop?.(agent, id)),
-  });
-}
+const chatId = (agent, id) => typeof id === "string" && ID.test(id);
 
 // The permissions a step's new chat starts with, never more. A reviewer
 // reads only: Codex's read-only sandbox, Claude Code in Manual (it asks you
@@ -118,8 +44,6 @@ export const REVIEW_MODES = {
   claude: { mode: "manual" },
 };
 export async function startMode(step, offered = async () => []) {
-  // OpenClaw has no mode Reach sets: its own tool rules and approvals apply.
-  if (step.agent === "openclaw") return {};
   if (step.kind === "review") return REVIEW_MODES[step.agent];
   if (step.agent === "claude") return { mode: "auto" };
   const ids = await Promise.resolve()
@@ -135,13 +59,9 @@ const clean = (text, max) => String(text ?? "").replace(/[\x00-\x08\x0b\x0c\x0e-
 // The steps as asked for, checked: one to three, each a known kind; "back"
 // needs a chat before the one it follows. "report" (a helper's result to its
 // team's lead, teams.mjs), "record" (how a workflow's task ended,
-// workflows.mjs) and "post" (the last answer back to the WhatsApp or
-// Telegram chat that asked: `postBack` on start) are Reach's own: never
-// steps the phone sets up.
-// OpenClaw may be a step's agent when Reach has its Gateway (`agents`); a
-// chat picked to send to, or sent back to, must then be one Reach made.
+// workflows.mjs) are Reach's own: never steps the phone sets up.
 export function checkSteps(steps, from, agents = RELAY_AGENTS) {
-  const named = agents.includes("openclaw") ? "Choose Codex, Claude Code or OpenClaw." : "Choose Codex or Claude Code.";
+  const named = "Choose Codex or Claude Code.";
   if (!Array.isArray(steps) || !steps.length || steps.length > MAX_STEPS) throw bad(`Choose one to ${MAX_STEPS} steps.`);
   return steps.map((step, n) => {
     const kind = step?.kind;
@@ -151,16 +71,14 @@ export function checkSteps(steps, from, agents = RELAY_AGENTS) {
       if (!agents.includes(step.agent)) throw bad(named);
       return { kind, agent: step.agent, ...(instructions ? { instructions } : {}) };
     }
-    if (kind === "report" || kind === "record" || kind === "post") throw bad("Unknown step.");
+    if (kind === "report" || kind === "record") throw bad("Unknown step.");
     if (kind === "send") {
       const to = { agent: step.to?.agent, id: step.to?.id };
-      if (!agents.includes(to.agent) || !chatId(to.agent, to.id)) throw bad(agents.includes("openclaw") ? "Pick a Codex, Claude Code or OpenClaw chat." : "Pick a Codex or Claude Code chat.");
-      if (to.agent === "openclaw" && !CLAW_KEY.test(to.id)) throw bad("Reach writes only in OpenClaw chats it made. Pick one of those.");
+      if (!agents.includes(to.agent) || !chatId(to.agent, to.id)) throw bad("Pick a Codex or Claude Code chat.");
       if (n === 0 && to.agent === from.agent && to.id === from.id) throw bad("Pick another chat.");
       return { kind, to, ...(instructions ? { instructions } : {}) };
     }
     if (n === 0) throw bad("There's no chat to send back to yet.");
-    if (n === 1 && from.agent === "openclaw" && !CLAW_KEY.test(from.id)) throw bad("Reach writes only in OpenClaw chats it made, so the review can't go back to this one.");
     return { kind };
   });
 }
@@ -175,9 +93,6 @@ const internal = (r) => r.steps.some((s) => s.kind === "record");
 export function createRelays({
   // The chats (agent-sessions/index.mjs): list, read, send, start.
   sessions: chats,
-  // OpenClaw's client (../openclaw.mjs), when Reach has its Gateway: its
-  // chats join as sources and destinations (agentChats above).
-  openClaw = null,
   file = null,
   // (owner) → why it can't send now ("" when it can).
   authorized = () => "",
@@ -193,11 +108,10 @@ export function createRelays({
   setEvery = setInterval,
   clearEvery = clearInterval,
 } = {}) {
-  const sessions = agentChats(chats, openClaw);
-  const agents = openClaw ? [...RELAY_AGENTS, "openclaw"] : RELAY_AGENTS;
-  const sources = openClaw ? [...SOURCES, "openclaw"] : SOURCES;
-  // OpenClaw's client asks again before each Gateway call: the phone that
-  // set this up must still be allowed.
+  const sessions = chats;
+  const agents = RELAY_AGENTS;
+  const sources = SOURCES;
+  // The phone that set this up must still be allowed when a step runs.
   const allowed = (owner) => () => {
     const reason = authorized(owner);
     if (reason) throw bad(reason, 403);
@@ -253,7 +167,7 @@ export function createRelays({
     updatedAt: r.updatedAt,
     next: r.next,
     // A post's recipient stays on this computer (the phone shows the chat).
-    steps: r.steps.map(({ kind, agent, to, instructions }) => ({ kind, ...(agent ? { agent } : {}), ...(to && kind !== "post" ? { to } : {}), ...(instructions ? { instructions } : {}) })),
+    steps: r.steps.map(({ kind, agent, to, instructions }) => ({ kind, ...(agent ? { agent } : {}), ...(to ? { to } : {}), ...(instructions ? { instructions } : {}) })),
     chain: r.chain.map(({ agent, id, title }) => ({ agent, id, title: title || "" })),
     sent: r.sent,
     // Auto-continue with no provider free yet: waiting for the first one back.
@@ -378,21 +292,8 @@ export function createRelays({
       save();
       try {
         const moved = await sessions.move(src.agent, src.id, {
-          to: step.agent, resume: step.agent !== "openclaw", owner: r.owner, authorize: allowed(r.owner),
-          ...(src.agent === "openclaw" && src.cwd ? { cwd: folder(src.cwd) } : {}),
+          to: step.agent, resume: true, owner: r.owner, authorize: allowed(r.owner),
         });
-        if (step.agent === "openclaw") {
-          try {
-            await sessions.send("openclaw", moved.id, {
-              text: `${resumeText(agentName(src.agent))}\n\n${CLAW_NOTE}`,
-              requestId: `continue-${r.id}-${r.next}`, authorize: allowed(r.owner),
-            });
-            moved.resumed = true;
-          } catch (e) {
-            moved.resumed = false;
-            moved.resumeError = e?.message || "The chat moved, but couldn't continue.";
-          }
-        }
         r.chain.push({ agent: moved.agent, id: moved.id, title: src.title, cwd: src.cwd });
         r.sent.push({ kind: "build", to: { agent: moved.agent, id: moved.id }, at: now() });
         r.next++;
@@ -436,32 +337,6 @@ export function createRelays({
     const from = agentName(src.agent);
     const title = page.session?.title || src.title || "";
     const cwd = page.session?.cwd || src.cwd || "";
-    // The last answer, as it is, to the chat that asked (r.chain[0]).
-    if (step.kind === "post") {
-      const origin = r.chain[0];
-      r.state = "sending";
-      r.updatedAt = now();
-      candidates.delete(r.id);
-      save();
-      try {
-        const posted = await openClaw.post(
-          { key: origin.id, text: clipMiddle(scrubSecrets(material.answer), 20000), requestId: `relay-${r.id}-post`, to: step.to },
-          allowed(r.owner),
-        );
-        r.sent.push({ kind: "post", to: { agent: origin.agent, id: origin.id }, at: now() });
-        r.next++;
-        r.state = "done";
-        r.problem = "";
-        r.updatedAt = now();
-        save();
-        const app = { whatsapp: "WhatsApp", telegram: "Telegram" }[posted?.channel] || "its app";
-        void say(r, `${origin.title || "OpenClaw"} · Posted`, `${agentName(src.agent)}'s answer is on ${app}.`);
-        return origin;
-      } catch (e) {
-        stop(r, e?.message || "It couldn't be posted.");
-        throw e;
-      }
-    }
     r.state = "sending";
     r.updatedAt = now();
     candidates.delete(r.id);
@@ -471,13 +346,12 @@ export function createRelays({
       let text;
       let queued = false;
       if (step.kind === "build" || step.kind === "review") {
-        if (!cwd && step.agent !== "openclaw") throw bad("There's no folder to work in. Set it up again from a chat in one.");
+        if (!cwd) throw bad("There's no folder to work in. Set it up again from a chat in one.");
         const dir = cwd ? folder(cwd) : "";
         text =
           step.kind === "review"
             ? reviewMessage({ from, title, cwd: dir, material })
             : relayMessage({ from, title, cwd: dir, material, instructions: step.instructions, build: true });
-        if (step.agent === "openclaw") text = `${text}\n\n${CLAW_NOTE}`;
         const name = step.kind === "review" ? `Review: ${title || from}` : title;
         const started = await sessions.start(step.agent, {
           cwd: dir,
@@ -485,7 +359,6 @@ export function createRelays({
           images: [],
           ...(await startMode(step, modes)),
           ...(step.agent === "codex" && name ? { name: name.slice(0, 120) } : {}),
-          ...(step.agent === "openclaw" ? { requestId: `relay-${r.id}-${r.next}`, authorize: allowed(r.owner) } : {}),
         });
         to = { agent: step.agent, id: started.threadId, title: name, cwd: dir };
       } else {
@@ -496,18 +369,15 @@ export function createRelays({
             : step.kind === "back"
               ? backMessage({ from, title, material })
               : relayMessage({ from, title, cwd, material, instructions: step.instructions });
-        if (target.agent === "openclaw") text = `${text}\n\n${CLAW_NOTE}`;
         const result = await sessions.send(target.agent, target.id, {
           text,
           images: [],
           owner: r.owner,
-          ...(target.agent === "openclaw" ? { requestId: `relay-${r.id}-${r.next}`, authorize: allowed(r.owner) } : {}),
         });
         // Taken in line, not yet in the chat (a Claude app chat at work, or
         // you at the Mac): it goes in when that chat is free.
         queued = result?.queued === true && result?.delivered === false;
-        // An OpenClaw chat isn't in a folder: the work's stays with it.
-        to = { agent: target.agent, id: target.id, title: target.title || "", cwd: target.cwd || (target.agent === "openclaw" ? cwd : "") };
+        to = { agent: target.agent, id: target.id, title: target.title || "", cwd: target.cwd || "" };
       }
       r.sent.push({ kind: step.kind, to: { agent: to.agent, id: to.id }, at: now(), ...(queued ? { queued: true } : {}) });
       if (step.kind === "report") r.outcome = outcome.kind;
@@ -677,36 +547,22 @@ export function createRelays({
     // Set up from the phone: what to send on, to whom, and when (at once,
     // from a reply already there; or when the chat's agent next finishes).
     // A relay that starts at once answers with the chat it went to.
-    // An OpenClaw chat isn't in a folder: a build or review from it needs
-    // one picked (`cwd`, checked as a new chat's).
-    // postBack (Oct 8, the owner's choice per relay): the last answer is
-    // posted to the OpenClaw chat this started from, the one-to-one WhatsApp
-    // or Telegram chat that asked (openClaw.post: never a group or channel).
-    async start({ owner, from, steps, now: atOnce = false, item = null, cwd = "", postBack = false, trigger = "reply", priority = null }) {
+    async start({ owner, from, steps, now: atOnce = false, item = null, trigger = "reply", priority = null }) {
       if (!sources.includes(from?.agent) || !chatId(from.agent, from?.id)) throw bad("Unknown chat.", 404);
       const ordered = priority === null ? null : checkContinuePriority(priority);
       if (ordered && (trigger !== "usage" || steps !== undefined)) throw bad("Use a priority order instead of relay steps for auto-continue.");
       const checked = ordered ? ordered.filter((a) => a !== from.agent).map((agent) => ({ kind: "build", agent })) : checkSteps(steps, from, agents);
       // This chat's own provider is always in the order; others are optional
       // (alone, it continues here once its usage is back).
-      if (ordered && (!canContinue(from.agent) || !ordered.includes(from.agent) || atOnce || item || postBack))
+      if (ordered && (!canContinue(from.agent) || !ordered.includes(from.agent) || atOnce || item))
         throw bad("Include this chat's own provider.");
       if (!["reply", "usage"].includes(trigger)) throw bad("Unknown relay trigger.");
       if (trigger === "usage" && !ordered && (!RELAY_AGENTS.includes(from.agent) || checked.length !== 1 ||
           checked[0].kind !== "build" || !RELAY_AGENTS.includes(checked[0].agent) || checked[0].agent === from.agent ||
-          atOnce || item || postBack || checked[0].instructions))
+          atOnce || item || checked[0].instructions))
         throw bad("Auto-continue needs one other provider: Codex or Claude Code.");
-      if (postBack !== false && (postBack !== true || from.agent !== "openclaw" || !openClaw?.postTarget))
-        throw bad("Only a WhatsApp or Telegram chat in OpenClaw can get the result back.");
       const reason = authorized(owner);
       if (reason) throw bad(reason, 403);
-      // Checked now, not when the answer is ready: a one-to-one chat, and
-      // the person it goes to, kept with the relay (post refuses anyone else).
-      if (postBack === true)
-        checked.push({ kind: "post", to: await openClaw.postTarget({ key: from.id }, allowed(owner)) });
-      const dir = from.agent === "openclaw" && cwd ? folder(cwd) : "";
-      if (from.agent === "openclaw" && !dir && ["build", "review"].includes(checked[0].kind) && checked[0].agent !== "openclaw")
-        throw bad("Pick the folder to work in.");
       if (relays.some((r) => ["waiting", "sending"].includes(r.state) && r.chain.some((c) => c.agent === from.agent && c.id === from.id) && !atOnce))
         throw bad("This chat already has a relay waiting. Cancel it first.", 409);
       const page = await sessions.read(from.agent, from.id, { limit: 200 });
@@ -717,7 +573,6 @@ export function createRelays({
         if (step.kind === "send") {
           const target = await sessions.read(step.to.agent, step.to.id, { limit: 1 }).catch(() => null);
           if (!target?.session) throw bad("That chat isn't on this computer any more.", 404);
-          if (step.to.agent === "openclaw" && !target.session.writable) throw bad("Reach writes only in OpenClaw chats it made. Pick one of those.");
           step.to = { ...step.to, title: target.session.title || "", cwd: target.session.cwd || "" };
         }
       const denied = authorized(owner);
@@ -734,7 +589,7 @@ export function createRelays({
         trigger,
         ...(ordered ? { priority: ordered } : {}),
         next: 0,
-        chain: [{ agent: from.agent, id: from.id, title: page.session?.title || "", cwd: page.session?.cwd || dir }],
+        chain: [{ agent: from.agent, id: from.id, title: page.session?.title || "", cwd: page.session?.cwd || "" }],
         // Waiting: a reply newer than the chat's end now (any reply ending
         // the turn it's in, when it's working now).
         since: trigger === "usage" || BUSY.has(page.session?.status) ? null : items.at(-1)?.id || null,

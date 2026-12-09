@@ -375,22 +375,6 @@ test("invalid fork points fail before creating a chat", async t => {
   assert.equal(daemon.calls.length, 0);
 });
 
-test("OpenClaw forks carry long tool output without clipping; incomplete source history is refused", async t => {
-  const output = "tool output ".repeat(10000);
-  const forks = [];
-  const openClaw = { canMove: () => true, fork: async body => (forks.push(body), { key: "new-claw" }), history: async () => ({ items: [], mayHaveOlder: true }) };
-  const { root, sessions } = setup({}, { openClaw }, { [CODEX]: [
-    { id: "u1", role: "user", kind: "text", text: "Run it" },
-    { id: "tool1", role: "tool", kind: "command", text: "test", detail: output },
-  ] });
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  await sessions.fork("codex", CODEX, { to: "openclaw" });
-  assert.ok(forks[0].notes.slice(1).join("").includes(output));
-  assert.ok(forks[0].notes.every(note => note.length <= 50000));
-  await assert.rejects(sessions.fork("openclaw", "source", { to: "codex" }), /complete history/);
-  assert.equal(forks.length, 1);
-});
-
 test("fork routes require the owner and pass the exact selected point with reauthorization", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-fork-route-"));
   const calls = [];

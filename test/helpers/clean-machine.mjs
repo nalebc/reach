@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 
 // A computer with none of Reach's optional tools: no Codex (CLI or app), no
-// Claude Code or Claude app, no Gemini, OpenClaw, Cursor or Antigravity, no
+// Claude Code or Claude app, no Cursor or Antigravity, no
 // Homebrew or npm on the login shell, no Apple Command Line Tools.
 //
 // An emptied PATH isn't enough to get there: detection asks the login shell
@@ -201,7 +201,6 @@ export async function cleanSessions(dir, { platform = "darwin" } = {}) {
   const { createCodexSessions } = await import("../../server/agent-sessions/codex.mjs");
   const { createCodexDesktop } = await import("../../server/agent-sessions/codex-desktop.mjs");
   const { createClaudeSessions } = await import("../../server/agent-sessions/claude.mjs");
-  const { createGeminiSessions } = await import("../../server/agent-sessions/gemini.mjs");
   const { claudeAppAccess } = await import("../../server/agent-sessions/claude-import.mjs");
   const absent = async () => {
     throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
@@ -219,7 +218,6 @@ export async function cleanSessions(dir, { platform = "darwin" } = {}) {
       env: {},
       locateCli: async () => null,
     }),
-    gemini: createGeminiSessions({ home: path.join(dir, "gemini"), locate: async () => null }),
     claudeApp: () => claudeAppAccess({ app: path.join(dir, "Claude.app"), records: path.join(dir, "claude", "app") }),
     claudeOpen: async () => false,
     detect: (options = {}) => detectAgents({ ...options, run: absent, exists: () => false, env: {}, home: dir, platform }),

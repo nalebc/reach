@@ -30,7 +30,7 @@ const DONE_MS = 10 * 60 * 1000;
 type Story = {
   key: string;
   name: string;
-  kind: "codex" | "claude" | "gemini" | "shell" | "chat";
+  kind: "codex" | "claude" | "shell" | "chat";
   mac?: boolean;
   state: "attention" | "failed" | "active" | "done" | "running" | "idle";
   line?: string;
@@ -43,13 +43,7 @@ export const reachOwnWindow = (name = "") =>
   /^start-(in-terminal|at-login)(\.command)?\b/i.test(name.trim()) ||
   name.trim() === "Reach";
 const kindOf = (name: string): Story["kind"] =>
-  /claude/i.test(name)
-    ? "claude"
-    : /codex/i.test(name)
-      ? "codex"
-      : /gemini/i.test(name)
-        ? "gemini"
-        : "shell";
+  /claude/i.test(name) ? "claude" : /codex/i.test(name) ? "codex" : "shell";
 // Codex, Claude Code and terminals wear their real app icons (from the
 // computer), filling the round frame.
 const Glyph = ({
@@ -60,9 +54,6 @@ const Glyph = ({
   logos?: AgentLogos;
 }) => {
   const icon = kind === "shell" ? "terminal" : kind;
-  // Gemini's mark ships with Reach (no app to read it from).
-  if (kind === "gemini")
-    return <AgentLogo agent="gemini" logos={logos} size={30} />;
   return logos[icon] && icon !== "chat" ? (
     <AgentLogo
       agent={icon}

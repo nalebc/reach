@@ -411,17 +411,23 @@ test("Settings preserves the Agents & people sub-page and its parent steps", asy
 });
 
 test("Screen opened inside a chat returns to that same conversation", async () => {
-  const { dom, $, on, reach, click, clean, close } = await workspace({
-    url: `https://reach.test/?page=sessions&agent=gemini&id=${CODEX}`,
+  // The way into Screen from inside a chat is a request the phone can't
+  // answer: its card offers the live screen (NeedsYou.tsx).
+  const request = { id: "blocked", kind: "privacy", title: "Finder access", detail: "", app: "Reach", buttons: ["Allow"], default: "Allow" };
+  const { dom, $, on, reach, clean, close } = await workspace({
+    url: `https://reach.test/?page=sessions&agent=codex&id=${CODEX}`,
     extraRoutes: {
-      [`/api/sessions/gemini/${CODEX}`]: () => ({ session: { ...session, agent: "gemini" }, items: [] }),
-      [`/api/sessions/gemini/${CODEX}/live`]: async () => (await settle(60), { version: 1, status: "idle", prompts: [], items: 0 }),
+      "/api/sessions": () => ({ sessions: [session], errors: {}, macPrompts: [request] }),
     },
   });
   try {
     await dom.waitFor(() => $(".as-page"));
     assert.equal(reach().i, 1, "direct linked chat starts above Home");
-    await click("Open live screen"); await on("screen");
+    const review = await dom.waitFor(() => $(".as-mac-needs"));
+    dom.update(() => review.click());
+    const screen = await dom.waitFor(() => $(".need-screen button"));
+    dom.update(() => screen.click());
+    await on("screen");
     assert.equal(reach().i, 2, "the screen is above the chat, not a replacement tab");
     (await dom.waitFor(() => $('.workspace-back'))).click();
     await dom.waitFor(() => $(".as-page"));

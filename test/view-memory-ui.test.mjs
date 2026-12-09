@@ -159,17 +159,15 @@ for (const platform of ["darwin", "win32"]) {
   });
 }
 
-for (const app of ["all", "openclaw"]) {
-  test(`${app} restores its search when remounted as a swipe preview without moving or focusing it`, async () => {
+{
+  test("the chats list restores its search when remounted as a swipe preview without moving or focusing it", async () => {
     const dom = await startDom({ routes: {
-      "/api/sessions/openclaw/overview": () => ({ connected: true, sessions: [{ key: "agent:main:one", title: "Weekend plan", channel: "webchat", agentId: "main", updatedAt: Date.now() }], approvals: [] }),
       "/api/sessions/activity": () => ({ chats: [], overlaps: [] }),
       "/api/sessions/search": () => ({ results: [], partial: false }),
     } });
     try {
-      const file = app === "all" ? "ChatHub" : "OpenClawSpace";
-      const { default: Component } = await dom.load(`/src/${file}.tsx`);
-      const props = { peer, apps: [{ agent: app, name: app, supported: true }], logos: {}, sessions: [], relays: [], pending: 0, appPending: {}, onAgentChange() {}, onAppChange() {}, onOpen() {}, onReviewDevice() {} };
+      const { default: Component } = await dom.load("/src/ChatHub.tsx");
+      const props = { peer, apps: [{ agent: "all", name: "all", supported: true }], logos: {}, sessions: [], relays: [], pending: 0, appPending: {}, onAgentChange() {}, onAppChange() {}, onOpen() {}, onReviewDevice() {} };
       const v = viewport(dom);
       const $ = (s) => dom.document.querySelector(s);
       let view = await dom.render(dom.React.createElement(Component, props));

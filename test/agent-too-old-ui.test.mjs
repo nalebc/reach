@@ -4,7 +4,7 @@ import { startDom, settle, typeInto } from "./dom/harness.mjs";
 
 // An agent older than Reach works with (server: agent-sessions/compatibility.mjs,
 // health's tooOld): one short line naming the version to update to, Update
-// when Reach can run one (agent-updates.mjs, OpenClaw's own update), and it
+// when Reach can run one (agent-updates.mjs), and it
 // isn't offered for new work: no new chat, not picked from All, never a
 // move's or a relay's target. Its chats still list.
 const peer = { id: "mac", name: "Mac", url: "https://reach.test", token: "t", platform: "darwin" };
@@ -26,9 +26,7 @@ let updates = [];
 let updateGate = null, releaseUpdates = null;
 const views = new Set();
 let terminal = null;
-let overview = null;
 const sent = [];
-const clawPosts = [];
 let dom, React, EverythingChat, MoveChat, Relays, AgentSessionView;
 before(async () => {
   dom = await startDom({
@@ -48,7 +46,6 @@ before(async () => {
         return body.confirm ? { ...plan, terminal } : plan;
       },
       "/api/terminals": () => (terminal ? [terminal] : []),
-      "/api/sessions/openclaw/overview": () => overview,
       [`/api/sessions/codex/${CODEX}`]: () => ({ session: codexChat, items: said, before: null }),
       // A Mac's live view answers after a while when nothing changes.
       [`/api/sessions/codex/${CODEX}/live`]: async () => (await settle(60), { version: 1, status: "idle", error: null, prompts: [], streaming: "", activity: null, items: 0 }),
@@ -56,15 +53,10 @@ before(async () => {
         messages.push(JSON.parse(init.body || "{}"));
         return Response.json({ error: "Codex 0.147.0 is older than Reach works with. Update it to 0.148.0 or newer to use it here." }, { status: 409 });
       },
-      "/api/sessions/openclaw/health/maintenance": () => ({ job: null }),
-      "/api/sessions/openclaw/health/update": (init) => {
-        clawPosts.push(JSON.parse(init.body || "{}"));
-        return { job: { id: "j1", action: "update", status: "running", lines: [], startedAt: Date.now() } };
-      },
     },
   });
   React = dom.React;
-  // jsdom has no modal dialogs (OpenClaw's update opens in one).
+  // jsdom has no modal dialogs.
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -192,43 +184,19 @@ test("New chat from All skips a too-old agent; picked anyway, it says why instea
 });
 
 test("never a move's or a relay's target while too old", () => {
-  const health = [ok("codex"), claudeOld, { agent: "openclaw", name: "OpenClaw", installed: true, signedIn: false, supported: true, connected: false, tooOld: { to: "2026.2.26" }, needs: ["update"] }];
+  const antigravityOld = { agent: "antigravity", name: "Antigravity", installed: true, signedIn: true, supported: true, tooOld: { to: "1.2.0" }, needs: ["update"] };
+  const health = [ok("codex"), claudeOld, antigravityOld];
   assert.equal(MoveChat.moveBlocked("claude", health), "Update Claude Code to 2.1.259 or newer to move chats there.");
-  assert.equal(MoveChat.moveBlocked("openclaw", health), "Update OpenClaw to 2026.2.26 or newer to move chats there.");
+  assert.equal(MoveChat.moveBlocked("antigravity", health), "Update Antigravity to 1.2.0 or newer to move chats there.");
   assert.deepEqual(
     MoveChat.moveChoices("codex", health).map((c) => [c.to, c.blocked]),
     [
       ["claude", "Update Claude Code to 2.1.259 or newer to move chats there."],
-      ["openclaw", "Update OpenClaw to 2026.2.26 or newer to move chats there."],
+      ["antigravity", "Update Antigravity to 1.2.0 or newer to move chats there."],
     ],
   );
   assert.deepEqual(Relays.relayAgents(health), ["codex"]);
   assert.deepEqual(Relays.relayAgents([ok("codex"), ok("claude")]), ["codex", "claude"]);
-});
-
-test("an OpenClaw too old: its line and Update (OpenClaw's own, confirmed), not a connection error", async () => {
-  overview = {
-    connected: false,
-    sessions: [],
-    approvals: [],
-    error: "OpenClaw is older than Reach works with. Update it to 2026.2.26 or newer to use it here.",
-    tooOld: { to: "2026.2.26" },
-  };
-  clawPosts.length = 0;
-  const health = [ok("codex"), ok("claude"), { agent: "openclaw", name: "OpenClaw", installed: true, signedIn: false, supported: true, connected: false, tooOld: { to: "2026.2.26" }, needs: ["update"] }];
-  const view = await render(health, "openclaw", []);
-  const line = await dom.waitFor(() => dom.document.querySelector(".agent-update.too-old"));
-  assert.equal(line.querySelector("span").textContent, "Update OpenClaw to 2026.2.26 or newer to use it here.");
-  assert.equal(button("Retry connection"), undefined);
-  await click(() => button("Update"));
-  // OpenClaw's update, asked first.
-  await dom.waitFor(() => /Update OpenClaw\?/.test(text()));
-  const confirm = await dom.waitFor(() => $$(".claw-confirm-actions button").find((b) => b.textContent.trim() === "Update OpenClaw"));
-  await click(confirm);
-  await dom.waitFor(() => clawPosts.length > 0);
-  assert.deepEqual(clawPosts, [{ confirm: true }]);
-  await view.unmount();
-  assert.deepEqual(dom.errors, []);
 });
 
 test("a chat of a Codex too old: it reads, the box stays, a short line says why, and a refused message says the same", async () => {

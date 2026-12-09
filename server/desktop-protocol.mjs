@@ -156,7 +156,7 @@ export function inputAction(value) {
     return { type, text: value.text };
   }
   if (
-    ["release", "heartbeat", "clipboard-read", "selection-read"].includes(type)
+    ["release", "heartbeat", "clipboard-read", "selection-read", "selection-peek"].includes(type)
   )
     return { type };
   // Context shortcuts: which app is in front and its menu commands.

@@ -8,6 +8,75 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-09
+
+The first release to reach npm since 0.5.1. Reach 0.5.2 and 0.5.3 were tagged
+and prepared but never published, so everything in their notes below arrives
+here as well. Reach now carries Claude Code, Codex and Antigravity; OpenClaw
+and Gemini CLI are gone from the product. Screen gains Copy and Paste in its
+bar, the chat list reads at arm's length, and the picture no longer churns
+through decoder restarts until iOS ends the page.
+
+### Added
+
+- Copy and Paste in the Screen bar. Copy appears as soon as text is selected on
+  the computer, and Paste sends the computer's own clipboard rather than asking
+  the phone for its, which is what most pastes actually want.
+- Antigravity (`agy`) chats show the work between replies: tool calls become
+  items like every other agent's, each step's output beside the call that made
+  it, and a long thought folds into one line you tap open.
+- Recent in the All chat list: every chat under the day it last moved, with
+  Projects one tap away. This release opens on Projects, so a workflow's chats
+  still sit together under its line.
+- A phone's repeated-tap reports now carry what the owner needs to read them:
+  how old the picture was and whether control was ready.
+
+### Changed
+
+- Chat is a bottom tab with simpler chat screens, and each app keeps its own
+  list and scroll position.
+- A dropped connection reconnects at once instead of waiting out a backoff, and
+  phones stream at 30 fps.
+- The chat list is readable at arm's length: a 68px row on a phone, the title
+  and its agent on separate lines, and no hairline sliced across a rounded row.
+- `glob` and `tar` are pinned to patched versions, so `npm audit` reports
+  nothing at moderate severity or above.
+
+### Removed
+
+- OpenClaw and Gemini CLI are gone from Reach: detection, install recipes,
+  relays, workflow steps, the continue order, the New Chat switcher and their
+  pages. Gemini CLI had been read-only here since Google moved personal
+  accounts to Antigravity, and nothing was left that used OpenClaw. Anything a
+  phone or an older Reach saved for them now fails in words instead of opening
+  a chat that cannot work. The Gemini API chat provider is unaffected.
+
+### Fixed
+
+- The picture no longer churns through decoder restarts until iOS ends the
+  page. On an iPhone whose hardware H.264 decoder fails about once a minute,
+  the rule that steps the picture down needed three failures inside one minute,
+  so the third never arrived in time and the ladder never started. Mid-stream
+  decoder failures are now counted over five minutes.
+- A new interface no longer reloads the page the moment you come back to it. A
+  Home Screen web app often resumes with no `pageshow`, `focus` or
+  `visibilitychange` at all, and nothing had touched the page for hours by
+  then; coming back now counts as using it.
+- Home's terminal previews start again when the page returns, instead of
+  sitting out the remainder of a 30-second backoff.
+- A phone in a pocket no longer asks the computer who is waiting every three
+  seconds and then shows what it had from before it was put down. Those reads
+  stop while the page is away and happen once the moment it is back.
+- One return from the lock screen asked the page's Tailscale node to wake from
+  four places at once, and each later ask tore down the relay the first had
+  just brought back. Each reason now wakes it once.
+- Screen stays visible across an authority handoff, and the Antigravity
+  transcript cache uses an fd-scoped stat.
+- A Mac never reaches for Windows named pipes.
+- Browser sign-in's tailnet client and the Go notice are built again on a
+  source install.
+
+
 ## [0.5.3] — 2026-11-26
 
 Unified Anything Chat (subscriptions, API keys, and local inference servers),

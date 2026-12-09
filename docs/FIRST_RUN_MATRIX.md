@@ -181,15 +181,12 @@ Automated rows run with `npm run test:file -- <file>`. Manual rows need real pho
 
 | ID | Case | Expected | Type | Test | Status |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Nothing installed (no Claude Code, Claude app, Codex, Gemini, OpenClaw, Homebrew) | Health lists each as not installed, with no errors. The chat list has no errors. Reach stays up while polled | S, P | `first-run-agents`, `first-run-launch` | fixed, passed Oct 10 |
-| A2 | Chat tab, nothing installed | "Add an agent": Claude Code, Codex and OpenClaw with Install, Gemini with a link. No red alert. No Start button before the check finishes | D | `first-run-chat-ui` | fixed, passed Oct 10 |
+| A1 | Nothing installed (no Claude Code, Claude app, Codex, Homebrew) | Health lists each as not installed, with no errors. The chat list has no errors. Reach stays up while polled | S, P | `first-run-agents`, `first-run-launch` | fixed, passed Oct 10 |
+| A2 | Chat tab, nothing installed | "Add an agent": Claude Code and Codex with Install. No red alert. No Start button before the check finishes | D | `first-run-chat-ui` | fixed, passed Oct 10 |
 | A3 | Install, then Check again | The maker's command shown first, run in a Reach terminal, then found | S, D | `agent-install`, `agent-install-ui` | passed Oct 10 |
 | A4 | Claude Code installed, signed out | Sign in | D | `claude-signed-in-check`, `agent-session-ui` | passed Oct 10 |
 | A5 | Claude app without the Claude Code CLI | "Claude Code isn't installed", not "signed out". Sending is blocked unless the Claude app owns the chat | S, D | `first-run-agents`, `agent-session-ui` | fixed, passed Oct 10 |
 | A6 | Codex installed, signed out | Sign in | D | `agent-session-ui` | passed Oct 10 |
-| A7 | OpenClaw installed, never set up | "OpenClaw is installed but not set up yet", with setup | S | `first-run-agents` | fixed, passed Oct 10 |
-| A8 | OpenClaw set up, Gateway stopped | Start OpenClaw | S | `openclaw` | passed Oct 10 |
-| A9 | Gemini only | Read-only tab | S, D | `agent-gemini`, `gemini-chat-ui` | passed Oct 10 |
 | A10 | Home, nothing running | The empty text names only what's installed | D | `first-run-chat-ui` | fixed, passed Oct 10 |
 | A11 | No npm or Homebrew | "Install Codex needs npm or Homebrew on this Mac." | U | `agent-install` | passed Oct 10 |
 | A12 | **Contract:** real server answers into the real Chat components | Same as A2, from `createReach` output rather than hand-written fixtures | S + D | `first-run-chat-ui` | passed Oct 10 |

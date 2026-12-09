@@ -10,6 +10,7 @@
 import { reloadFromBase } from "./nav-history";
 import { offlineShellEnabled, prepareInterfaceReload } from "./offline-shell";
 import { interfaceDocument } from "./interface-document";
+import { onAppResume } from "./page-visible";
 let first: string | null = null;
 let waiting = false;
 let generation = 0;
@@ -92,6 +93,12 @@ if (typeof window !== "undefined") {
   window.addEventListener("pageshow", resumed);
   window.addEventListener("focus", resumed);
   document.addEventListener("visibilitychange", resumed);
+  // A Home Screen web app often comes back from the app switcher or the lock
+  // screen with none of those three (src/page-visible.ts), and nothing had
+  // touched the page for hours by then: it reloaded in the owner's face the
+  // moment they looked at it, which is also the moment the phone's network is
+  // coldest. Coming back is using it.
+  onAppResume(resumed);
 }
 // Someone is looking at it and used it lately.
 export function inUse(doc: Document = document, now = Date.now()) {

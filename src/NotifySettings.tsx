@@ -170,7 +170,6 @@ const homeUrl = () => location.origin + location.pathname;
 // What each switch is about, in people's words.
 const CATEGORIES = [
   ["done", "Chats finished"],
-  ["openclaw", "OpenClaw background work"],
   ["chat", "Agent questions & approvals"],
   // Its prompts, and Reach restarting or updating there (server/notifications.mjs).
   ["computer", "prompts & updates"],

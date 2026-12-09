@@ -30,7 +30,7 @@ export type TailnetNode = {
   login(): void;
   logout(): void;
   status(): TailnetStatus;
-  wake(): void;
+  wake(trigger?: WakeTrigger): void;
   fetch(request: {
     url: string;
     method: string;
@@ -372,7 +372,36 @@ const PRIVATE_PATH = /^\/(?:api|ws|download)\//;
 // faster without the relay. Reach itself answers at this same address too
 // (one address: Reach for your devices, this page for the internet), so its
 // API and WebSockets here go through the node.
+// Waking the relay is SetNetworkUp(false) then (true): it drops every open
+// connection through the node. On one return from the lock screen start.ts,
+// owner-connection.ts, app-watch.ts and browser-node.ts each ask for it, so a
+// relay that had just come back was torn down again and again, which is what
+// a frozen phone looked like (bug bash, Dec 6). The node answers the first
+// ask of a moment and lets the others go by while it recovers.
+//
+// What asked matters: a return from the lock screen and a changed network are
+// two different reasons to repair, and the second must still be heard while
+// the first is settling (a phone that comes back and then joins Wi-Fi). So the
+// quiet moment is kept per reason, and only repeats of the same reason go by.
+export const WAKE_QUIET_MS = 2000;
+export type WakeTrigger = "return" | "network";
+const debounced = new WeakSet<TailnetNode>();
+export function debounceWake(node: TailnetNode, now: () => number = Date.now) {
+  if (!node || typeof node.wake !== "function" || debounced.has(node)) return node;
+  debounced.add(node);
+  const original = node.wake.bind(node);
+  const lastAt = new Map<string, number>();
+  node.wake = (trigger: WakeTrigger = "return") => {
+    const at = now();
+    if (at - (lastAt.get(trigger) ?? Number.NEGATIVE_INFINITY) < WAKE_QUIET_MS) return;
+    lastAt.set(trigger, at);
+    original(trigger);
+  };
+  return node;
+}
+
 export function installTailnet(node: TailnetNode, tailnetSuffix: string, route: PrivateWay = "browser") {
+  debounceWake(node);
   const viaTailnet = tailnetRouter(tailnetSuffix);
   const routed = (url: URL) =>
     viaTailnet(url) &&

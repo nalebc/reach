@@ -18,14 +18,14 @@ import "./move-chat.css";
 // Continuing a chat in another app, as if it had been forked in the same app
 // and carried on with another agent (server: agent-sessions/move.mjs): the
 // other agent gets what this one knows so far, and this chat stays as it is.
-// Offered in the chat's ⋯ menu (and an OpenClaw chat's header), and for a
-// whole folder at once next to its name on the Chats list.
+// Offered in the chat's ⋯ menu, and for a whole folder at once next to its
+// name on the Chats list.
 
 // What a chat needs to be moved: which app and chat it is.
 export type MoveSource = { agent: string; id: string; title?: string; cwd?: string; through?: string };
 
 // The apps Reach chats with, in the order offered.
-const APPS = ["codex", "claude", "openclaw", "antigravity"];
+const APPS = ["codex", "claude", "antigravity"];
 // Every other app here that can take the chat.
 export const moveTargets = (agent: string, health: AgentHealth[]) =>
   APPS.filter((a) => a !== agent && health.some((h) => h.agent === a && h.installed && h.supported !== false));
@@ -36,13 +36,9 @@ export function moveBlocked(to: string, health: AgentHealth[], word = "Mac") {
   const name = agentLabel(to);
   if (!h) return "";
   if (!h.installed) return `${name} isn't installed on your ${word}.`;
-  // Older than Reach works with (OpenClaw's Gateway too).
+  // Older than Reach works with.
   if (h.tooOld) return `Update ${name} to ${h.tooOld.to} or newer to move chats there.`;
   if (h.needs?.includes("git")) return `${name} needs Git for Windows on your ${word}.`;
-  // OpenClaw's own Gateway answers for it when the chat moves, if it can
-  // take one (older Gateways can't add the history).
-  if (to === "openclaw")
-    return h.canTakeMoves === false ? `Update OpenClaw on your ${word} to move chats there.` : "";
   if (!h.signedIn) return `${name} is signed out on your ${word}.`;
   if (h.usable === false)
     return `${name} is out of usage${h.resetsAt ? ` until ${resetTime(h.resetsAt, false)}` : ""}.`;
@@ -50,9 +46,9 @@ export function moveBlocked(to: string, health: AgentHealth[], word = "Mac") {
 }
 
 // Every other app found on the Mac, in the same order each time: the ones a
-// chat can continue in first (Codex, Claude Code, OpenClaw), then the rest by
-// name. One that can't take it now says why (it was left out, so OpenClaw on
-// an older Gateway and the apps Reach only reads seemed undetected).
+// chat can continue in first (Codex, Claude Code), then the rest by name. One
+// that can't take it now says why (it was left out, so the apps Reach only
+// reads seemed undetected).
 export function moveChoices(agent: string, health: AgentHealth[], word = "Mac") {
   const rank = (a: string) => (APPS.includes(a) ? APPS.indexOf(a) : APPS.length);
   return health
@@ -60,9 +56,7 @@ export function moveChoices(agent: string, health: AgentHealth[], word = "Mac") 
     .map((h) => {
       const name = h.name || agentLabel(h.agent);
       const blocked = !APPS.includes(h.agent) || h.supported === false
-        ? h.agent === "gemini"
-          ? `Reach only reads ${name} chats.`
-          : `Reach can't continue chats in ${name} yet.`
+        ? `Reach can't continue chats in ${name} yet.`
         : moveBlocked(h.agent, health, word);
       return { to: h.agent, name, blocked };
     })
@@ -190,7 +184,7 @@ export function MoveItems({
             <AgentLogo agent={to.startsWith("api:") ? "api" : to} name={name} logos={logos} size={20} />
             <span className="move-item-text">
               <span>{name}</span>
-              {here && <small>{problem || (to === session.agent && to !== "openclaw" ? "Keeps the native chat context and settings" : "Copies the conversation and tool output; uses this app’s model, tools and permissions")}</small>}
+              {here && <small>{problem || (to === session.agent ? "Keeps the native chat context and settings" : "Copies the conversation and tool output; uses this app’s model, tools and permissions")}</small>}
             </span>
             {busy && here ? (
               <LoaderCircle size={16} className="spin" />

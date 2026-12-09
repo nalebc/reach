@@ -18,7 +18,7 @@
   background: #ffffff0c;
 }
 /* A detail view already has the same Back action in its own header. */
-.screen-boundary-content:has(.as-page, .claw-conversation, .sub-page) > .workspace-back {
+.screen-boundary-content:has(.as-page, .sub-page) > .workspace-back {
   display: none;
 }
 @media (max-width: 1024px), (pointer: coarse) {

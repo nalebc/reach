@@ -49,7 +49,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { post, type Peer } from "./api";
+import { type Peer } from "./api";
 import AgentMarkdown from "./AgentMarkdown";
 import { createDraftSync } from "./draft-sync";
 import { attachedFiles, mentionedChats, visibleUserText } from "../server/agent-sessions/message-text.mjs";
@@ -183,15 +183,6 @@ const SKIN = {
     compose: ClaudeNewChat,
     where: Laptop,
     disclaimer: "Claude is AI and can make mistakes.",
-  },
-  // Gemini CLI's sessions, in the Gemini app's look; its own prompt words.
-  gemini: {
-    placeholder: "Type your message or @path/to/file",
-    app: "Gemini CLI",
-    menu: TextAlignStart,
-    compose: SquarePen,
-    where: Terminal,
-    disclaimer: "",
   },
   api: {
     placeholder: "Message…",
@@ -602,7 +593,7 @@ function ErrorNote({
   detail?: string;
 }) {
   const link = usageLink(agent, { text, detail });
-  // Claude's card is Claude's; Codex and Gemini CLI say it in one quiet line.
+  // Claude's card is Claude's; Codex says it in one quiet line.
   if (agent !== "claude")
     return (
       <div className="as-error codex">
@@ -819,6 +810,31 @@ function ModelMenu({
       {notice && <p className="as-mode-menu-locked" role="status">{notice}</p>}
       <CodexEffortStrip {...shared} onPick={(next) => onPick(next, true)} onConfigure={() => setConfiguring(true)} />
     </ComposerMenu>
+  );
+}
+
+// A thought between steps, as the Claude app shows it: one quiet line you tap
+// to read. Closed to start, so a chat whose agent thinks before every step
+// (Antigravity) still reads as a conversation rather than a wall of grey.
+function Thought({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        className="as-thought"
+        aria-expanded={open}
+        aria-label={open ? "Hide the thinking" : "Show the thinking"}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        Thought process
+      </button>
+      {open && (
+        <div className="as-assistant as-thinking">
+          <AgentMarkdown text={text} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -2320,11 +2336,7 @@ export default function AgentSessionView({
     !!claudeHealth && !claudeHealth.installed && !claudeHealth.error &&
     !(info.inApp && claudeHealth.app?.open);
   const blocked =
-    agent === "gemini"
-      ? agCanReply
-        ? ""
-        : "Gemini CLI no longer answers personal Google accounts (Google moved them to Antigravity). Continue this chat in another app from ⋯."
-      : agent === "claude"
+    agent === "claude"
       ? elsewhere === "terminal"
         ? `Running in a terminal on your ${word}. Reply there or from the Terminal tab.`
         : elsewhere && elsewhere !== "claude-app"
@@ -2369,7 +2381,7 @@ export default function AgentSessionView({
   const continueIn =
     outOfUsage || claudeLimit || stoppedOnLimit || liveUsageLink
       ? moveTargets(agent, health)
-          .filter((to) => to !== "openclaw" && !moveBlocked(to, health, word))
+          .filter((to) => !moveBlocked(to, health, word))
           .map((to) => ({ agent: to, name: agentLabel(to) }))
       : [];
   // Moved there with its history, and told to keep going; the new chat opens.
@@ -2571,23 +2583,6 @@ export default function AgentSessionView({
     atBottom.current = true;
     try {
       await draftSync.current?.settle();
-      if (agent === "gemini" && agCanReply) {
-        const moved = await post<{ agent: AgentName; id: string }>(
-          peer,
-          `/api/sessions/gemini/${encodeURIComponent(initial.id)}/move`,
-          {
-            to: "antigravity",
-            resume: true,
-            text: message.text,
-            ...(choice.model ? { model: choice.model } : {}),
-            ...(choice.effort ? { effort: choice.effort } : {}),
-          },
-        );
-        if (!currentSend()) return;
-        setPending([]);
-        onSelect(movedChat(initial, moved));
-        return;
-      }
       const r = await sendMessage(peer, initial, {
         text: message.text,
         images: ready.filter((a) => !a.file).map((a) => a.id!),
@@ -3295,10 +3290,7 @@ export default function AgentSessionView({
                 detail={b.item.detail}
               />
             ) : b.item.kind === "thinking" ? (
-              // A thought between steps, in grey, as the Claude app shows it.
-              <div key={b.item.id} className="as-assistant as-thinking">
-                <AgentMarkdown text={b.item.text} />
-              </div>
+              <Thought key={b.item.id} text={b.item.text} />
             ) : b.item.kind === "notice" ? (
               <p key={b.item.id} className="as-divider">
                 {b.item.text}
@@ -3443,7 +3435,7 @@ export default function AgentSessionView({
                       ? info.held === "terminal" ? "terminal" : "Codex app"
                       : agent === "claude" && info.live?.where !== "terminal"
                         ? "Claude app"
-                        : "terminal" // Gemini CLI runs only in a terminal
+                        : "terminal" // anything else runs only in a terminal
                   }
                   word={word}
                   onScreen={onScreen}
@@ -3551,11 +3543,6 @@ export default function AgentSessionView({
           <p className={`as-hint ${problem ? "bad" : ""}`}>
             {problem || blocked || note}
           </p>
-        )}
-        {agent === "gemini" && onScreen && (
-          <div className="as-prompt-actions">
-            <button onClick={onScreen}>Open live screen</button>
-          </div>
         )}
         {needsSignIn && (
           <AgentAccess
@@ -3824,7 +3811,6 @@ export default function AgentSessionView({
             })}
           />
         )}
-        {/* Gemini CLI chats are read here: no box to type in (it only refused after sending). */}
         {unsentDrafts.length > 0 && (
           <div className="as-unsent-list" aria-label="Unsent messages">
             {unsentDrafts.map((draft) => (
@@ -3868,7 +3854,7 @@ export default function AgentSessionView({
             </button>
           </div>
         )}
-        {((agent !== "gemini" && agent !== "antigravity") || agCanReply) && (
+        {(agent !== "antigravity" || agCanReply) && (
         <div className="as-box">
           <div className="as-field">
             {attachments.length > 0 && (
@@ -3948,11 +3934,7 @@ export default function AgentSessionView({
               rows={1}
               value={text}
               placeholder={
-                agent === "gemini" && agCanReply
-                  ? "Reply with Gemini (continues in Antigravity)…"
-                  : agent === "antigravity"
-                    ? "Message Antigravity…"
-                    : skin.placeholder
+                agent === "antigravity" ? "Message Antigravity…" : skin.placeholder
               }
               onChange={(e) => { setText(e.target.value); if (!sending) draftSync.current?.update(e.target.value); }}
               onPaste={(e) => {

@@ -49,7 +49,7 @@ export default function MentionMenu({
         .filter(
           (s) =>
             !s.archived &&
-            ["codex", "claude", "gemini"].includes(s.agent) &&
+            ["codex", "claude"].includes(s.agent) &&
             !(s.agent === session.agent && s.id === session.id) &&
             (!q || [s.title, projectName(s.cwd)].some((t) => t?.toLowerCase().includes(q))),
         )

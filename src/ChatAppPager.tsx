@@ -126,7 +126,7 @@ export default function ChatAppPager({
         return;
       if (
         target.closest(
-          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], .chat-app-rail, .claw-channels, .claw-tabs, .needs-track, pre, .claw-conversation, .as-page',
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], .chat-app-rail, .needs-track, pre, .as-page',
         )
       )
         return;

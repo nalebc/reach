@@ -276,6 +276,10 @@ export async function createScreenSource(config, { guestScreen = null, platform 
   throw fail(501, "Live screen currently supports macOS and Windows.");
 }
 
+// How long a viewer may say nothing before it is asked, and again before it
+// is dropped: a dead phone frees its place within about twenty seconds.
+const VIEWER_PING_MS = 10000;
+
 // One OS capture session for all viewers. Each viewer must acknowledge a displayed
 // frame before receiving another, so a slow phone never accumulates stale frames.
 export class ScreenBroadcast {
@@ -289,8 +293,30 @@ export class ScreenBroadcast {
   add(ws, authorize) {
     if (this.viewers.size >= 4)
       throw fail(429, "Four screen viewers are already connected.");
-    this.viewers.set(ws, { authorize, waiting: false, sentAt: 0 });
+    const viewer = { authorize, waiting: false, sentAt: 0, alive: true, askedAt: Date.now() };
+    this.viewers.set(ws, viewer);
+    // A phone that went away without closing (locked, out of signal) acks
+    // nothing, but nothing is sent to it either while the screen is still:
+    // without this it held one of the four places until TCP noticed, and the
+    // phone's own reconnect was refused with "Four screen viewers" (Dec 6).
+    ws.on?.("pong", () => {
+      const current = this.viewers.get(ws);
+      if (current) current.alive = true;
+    });
     if (this.viewers.size === 1) void this.start();
+  }
+  // Ask a quiet viewer whether it is still there; one unanswered ask ends it.
+  check(ws, viewer, now = Date.now()) {
+    if (now - viewer.askedAt < VIEWER_PING_MS) return true;
+    if (!viewer.alive) {
+      this.remove(ws);
+      try { ws.terminate?.(); } catch { /* already gone */ }
+      return false;
+    }
+    viewer.alive = false;
+    viewer.askedAt = now;
+    try { ws.ping?.(); } catch { /* closing: its close ends this viewer */ }
+    return true;
   }
   ack(ws) {
     const viewer = this.viewers.get(ws);
@@ -338,6 +364,7 @@ export class ScreenBroadcast {
             }
             // Held (Tailscale's word late): no picture until it's confirmed.
             if (!allowed) continue;
+            if (!this.check(ws, v)) continue;
             if (v.waiting && Date.now() - v.sentAt > 15000) {
               this.fail(
                 ws,

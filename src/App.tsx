@@ -164,6 +164,9 @@ const connectionLabel = (url: string) => {
   if (tailnetBrowser()) return "Tailscale in browser · faster with the app";
   return host.endsWith(".ts.net") ? "Tailscale" : "Direct connection";
 };
+// The apps Reach opens a chat in (a deep link or a saved history entry for
+// anything else opens the page without one).
+const CHAT_APPS = ["codex", "claude", "antigravity", "api"];
 export default function App() {
   useEffect(() => watchInterfaceUpdates(), []);
   return (
@@ -310,7 +313,7 @@ function ReachWorkspace() {
   const agentFeed = useAgentSessions(chatPeer, undefined, sessionsRevision);
   // The Chat tab wears the logo of the agent it shows (real app icons).
   const agentLogos = useAgentLogos(chatPeer);
-  const [chatAgent, setChatAgent] = useChatAgent();
+  const [chatAgent] = useChatAgent();
   const pageIcon = (p: (typeof pages)[number], size: number) =>
     p.id === "sessions" && agentLogos[chatAgent] ? (
       <AgentLogo
@@ -330,7 +333,7 @@ function ReachWorkspace() {
   );
   const [workflowTarget, setWorkflowTarget] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
-    agent: AgentName | "openclaw";
+    agent: AgentName;
     id: string;
   } | null>(null);
   const { pinned, toggle: togglePin, move: movePin } = usePinnedTools();
@@ -693,13 +696,10 @@ function ReachWorkspace() {
       const view = currentView();
       const next = view?.page || "overview";
       const saved = currentEntry();
-      const chat = saved.reachChatTarget as { agent: AgentName | "openclaw"; id: string } | undefined;
-      const claw = saved.reachClawTarget;
-      if (next === "sessions") {
-        if (saved.reachChat && chat) setChatTarget(chat);
-        else if (saved.reachClaw === "reachClawChat" && typeof claw === "string")
-          setChatTarget({ agent: "openclaw", id: claw });
-      }
+      const chat = saved.reachChatTarget as { agent: AgentName; id: string } | undefined;
+      // An entry an older Reach saved for an app it no longer chats in: the
+      // page opens, with no chat picked, instead of a chat that can't open.
+      if (next === "sessions" && saved.reachChat && chat && CHAT_APPS.includes(chat.agent)) setChatTarget(chat);
       if (next === pageNow.current) return;
       pageAt.current = pageDepth();
       setPage(next);
@@ -713,7 +713,7 @@ function ReachWorkspace() {
     { opening = false, detail = false, chat, then }: {
       opening?: boolean;
       detail?: boolean;
-      chat?: { agent: AgentName | "openclaw"; id: string };
+      chat?: { agent: AgentName; id: string };
       then?: () => void;
     } = {},
   ) => {
@@ -746,11 +746,7 @@ function ReachWorkspace() {
     // Keep the exact view underneath: Settings opened from a conversation
     // returns to that conversation, not its list or the Tools page.
     const at = stackDepth();
-    const marks = chat
-      ? chat.agent === "openclaw"
-        ? { reachClaw: "reachClawChat", reachClawTarget: chat.id }
-        : { reachChat: true, reachChatTarget: chat }
-      : {};
+    const marks = chat ? { reachChat: true, reachChatTarget: chat } : {};
     pushPage(id, at, marks);
     pageAt.current = at + 1;
     show();
@@ -758,7 +754,7 @@ function ReachWorkspace() {
   const goBack = () => {
     if (!backOne(() => navigate("overview"))) navigate("overview");
   };
-  const openChat = (chat: { agent: AgentName | "openclaw"; id: string }) => {
+  const openChat = (chat: { agent: AgentName; id: string }) => {
     setChatTarget(chat);
     navigate("sessions", { opening: true, chat });
   };
@@ -780,7 +776,7 @@ function ReachWorkspace() {
   };
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  // A page that started a Reach terminal (OpenClaw's setup) opens it here.
+  // A page that started a Reach terminal opens it here.
   useEffect(() => {
     const open = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
@@ -930,13 +926,12 @@ function ReachWorkspace() {
     if (target.page === "sessions" && target.agent && target.id) setWorkflowTarget(null);
     if (target.page === "sessions" && target.agent && target.id && target.prompt)
       wantPrompt({ agent: target.agent, session: target.id, id: target.prompt });
-    if (target.page === "sessions" && ["codex", "claude", "gemini", "openclaw"].includes(target.agent || "") && target.id)
-      setChatTarget({ agent: target.agent as AgentName | "openclaw", id: target.id });
-    if (target.page === "sessions" && target.agent === "openclaw") setChatAgent("openclaw");
+    if (target.page === "sessions" && CHAT_APPS.includes(target.agent || "") && target.id)
+      setChatTarget({ agent: target.agent as AgentName, id: target.id });
     if (target.page === "apps" && target.threadId) requestOpenThread(peer.id, target.threadId);
     if (target.needs) wantNeed(target.needs);
-    const chat = target.page === "sessions" && target.id && ["codex", "claude", "gemini", "openclaw"].includes(target.agent || "")
-      ? { agent: target.agent as AgentName | "openclaw", id: target.id } : undefined;
+    const chat = target.page === "sessions" && target.id && CHAT_APPS.includes(target.agent || "")
+      ? { agent: target.agent as AgentName, id: target.id } : undefined;
     navigate(target.page, { opening: true, chat });
   }
   return (

@@ -3,7 +3,7 @@ import { Check, Copy, Play } from "lucide-react";
 
 // A link to another Claude session, as the Claude app writes them
 // ("[title](#local_<id>)"): the chat that shows this message opens that
-// session here, when it's one of this Mac's. Without a provider (OpenClaw's
+// session here, when it's one of this Mac's. Without a provider (a chat's
 // space) the link shows as text, like any other link into an app.
 export const SessionLinkContext = createContext<
   ((appSessionId: string) => boolean) | null
@@ -202,7 +202,7 @@ function blocks(text: string, key: string): ReactNode[] {
 
 // A shell code block's play button, as in the Claude and Codex apps: the chat
 // that shows this message runs the command in a Reach terminal in its folder
-// (the home folder for chats without one: OpenClaw, some Gemini chats).
+// (the home folder for chats without one).
 // Without a provider (no Reach terminals for this device) there's no button.
 export const RunCommandContext = createContext<((command: string) => void) | null>(null);
 const SHELL = /^(bash|sh|shell|zsh|console|terminal)$/i;

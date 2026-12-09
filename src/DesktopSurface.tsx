@@ -66,6 +66,7 @@ export default function DesktopSurface({
   onInteractionStart,
   onInteraction,
   onTextTarget,
+  onSelect,
   probe,
   onField,
   onKeyboardActivate,
@@ -104,6 +105,8 @@ export default function DesktopSurface({
   // Return true to retain a confirmed keyboard during the second click.
   onInteraction: (repeat?: boolean) => boolean | void;
   onTextTarget: (point: Point) => void;
+  // A gesture that may have selected text ended (hold and drag, double-click).
+  onSelect?: () => void;
   // Asked on touch-down: is there a text field under the finger? When the
   // answer is back before the finger lifts, onField opens the keyboard on
   // that same tap (Safari opens it only during a tap).
@@ -663,7 +666,9 @@ export default function DesktopSurface({
           ? actual : point;
         if (id === serial.current) moveCursor(landed);
         const actualState = (result as { clickState?: number } | null)?.clickState;
-        wave(landed, sequence?.clickState === 2 && actualState === 1 ? "click" : kind);
+        const shown = sequence?.clickState === 2 && actualState === 1 ? "click" : kind;
+        wave(landed, shown);
+        if (shown === "double") onSelect?.();
         if (id === serial.current && kind !== "right") {
           const field = tappedField.current;
           if (field?.point === point) {
@@ -1166,6 +1171,7 @@ export default function DesktopSurface({
       g.held = false;
       onDragEnd();
       onInteraction();
+      if (g.moved && canControl) onSelect?.();
     } else if (
       tapped &&
       mode === "pan" &&

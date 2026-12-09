@@ -281,3 +281,137 @@
   border-left: 2px solid var(--chat-line);
   border-radius: 0;
 }
+
+.hub-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.hub-provider-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--chat-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.hub-provider-button:hover,
+.hub-provider-button:focus-visible {
+  background: color-mix(in srgb, var(--chat-ink) 7%, transparent);
+}
+.hub-provider-name {
+  overflow: hidden;
+  color: var(--chat-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-view-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--r-md);
+}
+.hub-view-switch button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 13px;
+}
+.hub-view-switch button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--chat-ink) 9%, transparent);
+  color: var(--chat-ink);
+}
+/* Recent: one run of rows a day at a time. No rule between rows — a line
+   drawn across a 12px-radius row clips into little arcs, and space reads
+   calmer anyway. The day headings are what break the list up instead
+   (Apple's grouped list: "headers, footers, and additional space to
+   separate groups of data"). */
+.hub-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 16px 16px;
+}
+.hub-day {
+  margin: 0;
+  padding: 0 10px;
+  color: var(--chat-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+}
+.hub-day + .chat-card {
+  margin-top: 2px;
+}
+.chat-card + .hub-day {
+  margin-top: 18px;
+}
+
+/* The bar and the pill float over the list, so the list fades out under
+   them rather than colliding with them (Apple: "Differentiate controls from
+   content … use a scroll edge effect to visually elevate controls above
+   content"). Only where the bar floats; it sits under the pill (21) and the
+   bar (25), and takes no taps. */
+.hub-edge {
+  display: none;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .hub-edge {
+    display: block;
+    position: fixed;
+    z-index: 20;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: calc(150px + env(safe-area-inset-bottom));
+    background: linear-gradient(
+      to top,
+      var(--bg) 0%,
+      color-mix(in srgb, var(--bg) 92%, transparent) 42%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 600px) {
+  /* The page already insets the list; a second inset here only ate into the
+     titles, which were ellipsing a word early. */
+  .hub-recent {
+    gap: 3px;
+    padding: 0 2px calc(16px + env(safe-area-inset-bottom));
+  }
+  .hub-day {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .chat-card + .hub-day {
+    margin-top: 22px;
+  }
+  .chat-hub .hub-provider-name {
+    font-size: 13px;
+  }
+  .hub-list-bar {
+    padding: 2px 2px 14px;
+  }
+  .hub-view-switch button,
+  .hub-provider-button {
+    min-height: 34px;
+  }
+}
