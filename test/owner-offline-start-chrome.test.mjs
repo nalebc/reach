@@ -169,7 +169,9 @@ test('real Chrome keeps the permanent owner link usable after native HTTP is los
   // context instead of losing a page-owned promise during navigation.
   let restored = false;
   for (const until = Date.now() + 18000; Date.now() < until;) {
-    try { if (await tab.evaluate(startPage)) { restored = true; break; } }
+    // start.html carries #start statically; the retry marker leaves the
+    // address once its scripts run.
+    try { if (await tab.evaluate(`${startPage} && !location.search.includes("reach-reconnect")`)) { restored = true; break; } }
     catch (error) { if (!/navigated|Cannot find context|Execution context was destroyed/.test(error.message)) throw error; }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
