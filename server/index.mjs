@@ -599,7 +599,7 @@ export async function createReach(overrides = {}) {
   // Tests never read (or run) the owner's own Antigravity chats.
   const antigravitySessions =
     overrides.antigravitySessions ||
-    createAntigravitySessions(process.env.NODE_TEST_CONTEXT ? { home: path.join(os.tmpdir(), "reach-no-antigravity"), roots: [], agyBin: "" } : {});
+    createAntigravitySessions(process.env.NODE_TEST_CONTEXT ? { home: path.resolve("/", "reach-no-antigravity"), roots: [], agyBin: "" } : {});
   const apiChats =
     overrides.apiChats ||
     createApiChats({

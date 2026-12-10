@@ -127,7 +127,7 @@ test("a tool Reach has no words for still says what it was", async () => {
   assert.equal(named.detail, undefined);
   const bare = antigravityToolItem({ name: "browse_page", args: { url: "https://example.com" } }, "x", 0);
   assert.equal(bare.text, "browse_page");
-  assert.match(bare.detail, /example\.com/);
+  assert.equal(bare.detail, JSON.stringify({ url: "https://example.com" }));
 });
 
 // Its plan and its questions carry the whole point of those lines: a plan
