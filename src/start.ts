@@ -33,7 +33,8 @@ import {
 import {
   activateFunnelTransport,
   capturePairingUrl,
-  probeFunnelOrigin,
+  funnelProbe,
+  type FunnelProbe,
   probePrivateOrigin,
 } from "./device-transport";
 import { bindPrivatePeer, installPrivateRouting, installTailnet, usePrivateWay, type TailnetNode } from "./tailnet-transport";
@@ -618,12 +619,17 @@ function hasAppApproval(config: StartConfig) {
 
 const UNAVAILABLE_AFTER = 12000;
 // App first, then the public link; again soon, then every few seconds, and
-// at once when the phone comes back online or to the front.
-function keepTrying(ways: { app(): Promise<boolean>; public(): Promise<boolean> }) {
-  return new Promise<void>((resolve) => {
+// at once when the phone comes back online or to the front. With
+// `untilUnavailable`, gives up (false) once nothing answered for a while, so a
+// phone that never had any route can still be offered a sign-in.
+function keepTrying(
+  ways: { app(): Promise<boolean>; public(): Promise<boolean> },
+  { untilUnavailable = false }: { untilUnavailable?: boolean } = {},
+) {
+  return new Promise<boolean>((resolve) => {
     let timer = 0, tries = 0, busy = false, done = false, told = false;
     const started = Date.now();
-    const finish = () => {
+    const finish = (opened = true) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -631,9 +637,10 @@ function keepTrying(ways: { app(): Promise<boolean>; public(): Promise<boolean> 
       window.removeEventListener("pageshow", now);
       window.removeEventListener("focus", now);
       document.removeEventListener("visibilitychange", now);
-      startupConnection.signal.removeEventListener("abort", finish);
-      resolve();
+      startupConnection.signal.removeEventListener("abort", stop);
+      resolve(opened);
     };
+    const stop = () => finish();
     const attempt = async () => {
       if (done || busy) return;
       if (workspaceStarted || startupConnection.signal.aborted) return finish();
@@ -649,6 +656,7 @@ function keepTrying(ways: { app(): Promise<boolean>; public(): Promise<boolean> 
       // Nothing answers for a while (computer asleep, Reach stopped): say so
       // instead of a connecting screen that looks frozen. Trying goes on.
       if (!told && Date.now() - started >= UNAVAILABLE_AFTER) {
+        if (untilUnavailable) return finish(false);
         told = true;
         render({
           title: "Reach isn’t available right now",
@@ -663,7 +671,7 @@ function keepTrying(ways: { app(): Promise<boolean>; public(): Promise<boolean> 
     window.addEventListener("pageshow", now);
     window.addEventListener("focus", now);
     document.addEventListener("visibilitychange", now);
-    startupConnection.signal.addEventListener("abort", finish, { once: true });
+    startupConnection.signal.addEventListener("abort", stop, { once: true });
     timer = window.setTimeout(attempt, 1000);
   });
 }
@@ -823,19 +831,26 @@ async function main() {
     setHomeOrigin(publicOrigin);
     await openReach(() => import("./main"), view);
   };
-  const publicAnswers = (timeoutMs: number) => !legacyTailnetMock && probeFunnelOrigin(publicOrigin, {
+  const publicProbe = async (timeoutMs: number): Promise<FunnelProbe> => legacyTailnetMock ? "absent" : funnelProbe(publicOrigin, {
     timeoutMs,
     expectedInstance: guest ? "" : config.instance,
   });
-  if (await publicAnswers(1500)) {
+  const publicAnswers = async (timeoutMs: number) => (await publicProbe(timeoutMs)) === "ok";
+  const firstPublic = await publicProbe(1500);
+  if (firstPublic === "ok") {
     await openPublic();
     return;
   }
   // A phone with the Tailscale app's approval never starts the in-page node
   // (35 MB; on iOS it got the page killed). Keep trying the app, then the
   // public link, until one answers. The user only sees Reach connecting.
-  if (!guest && hasAppApproval(config)) {
-    await keepTrying({
+  // A phone with no in-page sign-in of its own (first open, or the public link
+  // only) does the same while the public link is just slow; the browser's own
+  // Tailscale sign-in is offered only after nothing has answered for a while,
+  // or at once when this computer has no public link gateway (older Reach).
+  const ownNode = !!storeFor("reach.tailnet:").getState("_current-profile");
+  if (!guest && (hasAppApproval(config) || (!ownNode && firstPublic === "silent"))) {
+    const opened = await keepTrying({
       app: async () => {
         await nativeStart?.check();
         if (workspaceStarted) return true;
@@ -850,8 +865,8 @@ async function main() {
         await openPublic();
         return true;
       },
-    });
-    return;
+    }, { untilUnavailable: !hasAppApproval(config) });
+    if (opened || workspaceStarted || startupConnection.signal.aborted) return;
   }
   // 3. Compatibility fallback for older hosts without the signed Funnel device gateway.
   let used = false;

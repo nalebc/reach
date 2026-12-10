@@ -66,7 +66,7 @@ test("a browser-only owner (no Tailscale app approval) still restores its in-pag
 });
 
 // The real start page (src/start.ts) with the app's approval saved.
-async function startPage({ app = false, publicUp = false } = {}) {
+async function startPage({ app = false, publicUp = false, saved = [peer("APP")] } = {}) {
   const net = { app, public: publicUp, wasm: 0, scripts: 0, instantiated: 0, publicProbes: 0 };
   const boots = [];
   const dom = await startDom({
@@ -90,10 +90,12 @@ async function startPage({ app = false, publicUp = false } = {}) {
   });
   dom.document.body.innerHTML = '<main id="start"></main><div id="root"></div>';
   localStorage.setItem("reach.ways", "1");
-  localStorage.setItem("reach.devices", JSON.stringify([peer("APP")]));
-  // An older in-page sign-in left its profile behind on this phone.
-  for (const [key, value] of Object.entries({ "_current-profile": "70", _machinekey: "70" })) localStorage.setItem("reach.tailnet:" + key, value);
-  localStorage.setItem("reach.tailnet.used", "1");
+  localStorage.setItem("reach.devices", JSON.stringify(saved));
+  if (saved.length) {
+    // An older in-page sign-in left its profile behind on this phone.
+    for (const [key, value] of Object.entries({ "_current-profile": "70", _machinekey: "70" })) localStorage.setItem("reach.tailnet:" + key, value);
+    localStorage.setItem("reach.tailnet.used", "1");
+  }
   const previous = Object.getOwnPropertyDescriptor(globalThis, "__reachStartTest");
   globalThis.__reachStartTest = { boots, face: false, faceAnswer: new Promise(() => {}) };
   dom.window.fetch = globalThis.fetch;
@@ -157,5 +159,34 @@ test("when nothing answers, the start page says Reach isn't available instead of
     [...f.dom.document.querySelectorAll("button")].find(button => button.textContent === "Try again").click();
     await f.dom.waitFor(() => f.boots.length, 3000);
     assert.equal(f.boots[0].way, "funnel");
+  } finally { await f.close(); }
+});
+
+// First open: a brand-new phone (nothing saved), or one that only ever used
+// the public link. A slow first public probe must not drop it into the
+// in-page node: keep trying app → public.
+for (const [name, saved] of [["a brand-new phone", []], ["a phone that only used the public link", [{ ...peer("APP"), transport: "funnel" }]]]) test(`first open on ${name}: a slow public link is retried, never the in-page node`, async () => {
+  const f = await startPage({ saved });
+  try {
+    await f.dom.waitFor(() => f.net.publicProbes >= 1, 3000);
+    await settle(400);
+    assert.equal(f.boots.length, 0);
+    assert.equal(f.net.wasm + f.net.instantiated + f.net.scripts, 0);
+    f.net.public = true;
+    f.wake();
+    await f.dom.waitFor(() => f.boots.length, 6000);
+    assert.equal(f.boots[0].way, "funnel");
+    assert.equal(f.net.wasm + f.net.instantiated + f.net.scripts, 0);
+  } finally { await f.close(); }
+});
+
+test("a brand-new phone with no public link at all gets the browser's own Tailscale sign-in only after Reach has kept trying for a while", async () => {
+  const f = await startPage({ saved: [] });
+  try {
+    await f.dom.waitFor(() => f.net.publicProbes >= 1, 3000);
+    await settle(3000);
+    assert.equal(f.net.wasm + f.net.instantiated + f.net.scripts, 0, "not after one slow probe");
+    await f.dom.waitFor(() => f.net.wasm + f.net.scripts > 0, 16000);
+    assert.equal(f.boots.length, 0);
   } finally { await f.close(); }
 });

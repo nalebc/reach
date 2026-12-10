@@ -12,6 +12,8 @@ Each computer has one stable owner link. Setup, QR codes, bookmarks, home-screen
 
 A phone that has the Tailscale app's approval never starts the in-page Tailscale node (the 35 MB browser client). Running it as a standby next to the app got iOS to kill the whole page (a frozen "Connecting…" screen, Dec 9). The in-page node remains only for owners who never had the app and whose browser signed in to Tailscale itself; once such an owner adds the app, the app is preferred and its loss falls to the public link.
 
+A phone opening Reach for the first time (or one that only used the public link) does the same: it keeps trying the app and then the public link while the public link is merely slow. The browser's own Tailscale sign-in is offered only after ~12 s with no answer, or at once when the computer answers without a public link gateway (older Reach).
+
 When nothing answers for a while (computer asleep, Reach stopped), the start page says so ("Reach isn't available right now", with Try again) and keeps trying underneath; it never sits on a connecting screen that looks frozen. When the computer refuses the app's approval (401/403 with the app on), Reach asks to connect again; it never falls to the in-page node.
 
 On the public link, one line on Home says why the app is worth it: "Public link · faster and more secure with the Tailscale app", with **Use Tailscale** and **Skip for now**. Both routes stay encrypted and authenticated. This does not remove Tailscale from the laptop or make owner APIs public: the public link admits only signed requests from devices the owner approved.
@@ -58,6 +60,7 @@ Owner acceptance must cover the following on macOS and Windows hosts with iPhone
 | First setup without the phone app | Owner can complete enrollment and use Reach through the public link, or through the browser's own Tailscale sign-in. |
 | Turn the phone app off during use | Switch automatically to the public link and preserve open work; the in-page node is never started. |
 | Turn the phone app back on | Return automatically to the preferred app connection. |
+| First open on a new phone, public link slow | Keep trying app → public; never load the in-page node after one slow probe; offer the browser's Tailscale sign-in only after ~12 s of no answer. |
 | Close and reopen Reach with the phone app off | The saved startup code opens the start page, which keeps trying the app and then the public link; after ~12 s of no answer it says Reach isn't available and keeps trying. |
 | Install or enable the phone app after browser-first setup | Use the verified native path for the same enrolled owner client without another invitation or approval; never borrow a different client's credential. |
 | Phone app connected to another tailnet | Continue through the public link without requiring the owner to change the phone's VPN. |

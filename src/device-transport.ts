@@ -317,7 +317,10 @@ export async function probePrivateOrigin(
   return null;
 }
 
-export async function probeFunnelOrigin(
+export type FunnelProbe = "ok" | "absent" | "silent";
+// "absent": the computer answered and has no signed public link gateway
+// (older Reach); "silent": no answer yet (slow network, Reach restarting).
+export async function funnelProbe(
   publicOrigin: string,
   {
     timeoutMs = 1500,
@@ -326,7 +329,7 @@ export async function probeFunnelOrigin(
     timeoutMs?: number;
     expectedInstance?: string;
   } = {},
-): Promise<boolean> {
+): Promise<FunnelProbe> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -335,17 +338,25 @@ export async function probeFunnelOrigin(
       `${publicOrigin}/api/health?probe=1`,
       { cache: "no-store", signal: controller.signal },
     );
-    if (!res.ok) return false;
+    if (res.status === 404) return "absent";
+    if (!res.ok) return "silent";
     const health = await res.json();
-    return (
-      health?.product === "Reach" &&
+    return health?.product === "Reach" &&
       (!expectedInstance || health.instance === expectedInstance)
-    );
+      ? "ok"
+      : "absent";
   } catch {
-    return false;
+    return "silent";
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function probeFunnelOrigin(
+  publicOrigin: string,
+  options: { timeoutMs?: number; expectedInstance?: string } = {},
+): Promise<boolean> {
+  return (await funnelProbe(publicOrigin, options)) === "ok";
 }
 
 async function signedJsonFetch(
