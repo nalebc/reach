@@ -10,7 +10,7 @@ const PEER = { id: "mac", computerId: "computer-1", name: "Mac", url: ORIGIN, to
 const DEVICE = { id: "mac", computerId: "computer-1", name: "Mac", platform: "darwin", access: { kind: "device", scopes: ["admin", "files"], expiresAt: Date.now() + 60000 } };
 const pending = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-async function page({ native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, joinWait } = {}) {
+async function page({ native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, joinWait, appLater = false } = {}) {
   const calls = [], boots = [], controls = { native, device, wait: null, registrations: 0, face };
   const faceAnswer = pending();
   const dom = await startDom({
@@ -39,7 +39,10 @@ async function page({ native = true, peers = [PEER], device = DEVICE, path = "/"
   if (userAgent) Object.defineProperty(dom.window.navigator, "userAgent", { configurable: true, value: userAgent });
   dom.document.body.innerHTML = '<main id="start"></main><div id="root"></div>';
   localStorage.setItem("reach.ways", "1");
-  localStorage.setItem("reach.devices", JSON.stringify(peers));
+  // appLater: no app approval yet; it arrives mid sign-in (saveApp). A phone
+  // that already has one never starts the in-page node at all.
+  const saveApp = () => localStorage.setItem("reach.devices", JSON.stringify(peers));
+  if (appLater) localStorage.setItem("reach.devices", "[]"); else saveApp();
   localStorage.setItem("reach.browser.devices", JSON.stringify([{ ...PEER, token: "BROWSER" }]));
   if (used) localStorage.setItem("reach.tailnet.used", "1");
   const previous = Object.getOwnPropertyDescriptor(globalThis, "__reachStartTest");
@@ -59,7 +62,7 @@ async function page({ native = true, peers = [PEER], device = DEVICE, path = "/"
     start(cb) { controls.starts = (controls.starts || 0) + 1; this.cb = cb; }, login() { this.calls.push("login"); }, logout() { this.calls.push("logout"); } };
   globalThis.reachTailnet = options => { controls.registrations++; controls.constructorOptions = options; controls.constructed?.(); return node; };
   await dom.load("/src/start.ts");
-  return { dom, calls, boots, controls, node, faceAnswer,
+  return { dom, calls, boots, controls, node, faceAnswer, saveApp,
     text: () => dom.document.body.textContent,
     wake: event => event === "visibilitychange" ? dom.document.dispatchEvent(new dom.window.Event(event)) : dom.window.dispatchEvent(new dom.window.Event(event)),
     close: async () => {
@@ -109,18 +112,21 @@ for (const [client, userAgent] of clients) test(`${client}: a public owner start
 test("an older duplicate native approval cannot bypass the saved replacement", async () => {
   const f = await page({ native: 403, peers: [PEER, { ...PEER, token: "REPLACED" }] });
   try {
-    await f.dom.waitFor(() => f.node.cb, 1000);
+    await f.dom.waitFor(() => f.calls.length, 1000);
+    await settle(300);
     assert.equal(f.boots.length, 0);
+    assert.equal(f.controls.registrations, 0);
     assert.deepEqual(f.calls.map(call => call.token), ["Bearer REPLACED"]);
   } finally { await f.close(); }
 });
 
 for (const event of ["online", "visibilitychange", "timer"]) test(`a waiting public owner start automatically uses native approval after ${event}`, async () => {
-  const f = await page({ native: false });
+  const f = await page({ native: false, appLater: true });
   try {
     await f.dom.waitFor(() => f.node.cb, 1000);
     f.node.cb.state("NeedsLogin");
     assert.match(f.text(), /Sign in with Tailscale/);
+    f.saveApp();
     f.controls.native = true;
     if (event !== "timer") f.wake(event);
     await f.dom.waitFor(() => f.boots.length, event === "timer" ? 6500 : 1000);
@@ -142,10 +148,11 @@ for (const event of ["online", "visibilitychange", "timer"]) test(`a waiting pub
 });
 
 test("a waiting public start kept in the back-forward cache still recovers its native route", async () => {
-  const f = await page({ native: false });
+  const f = await page({ native: false, appLater: true });
   try {
     await f.dom.waitFor(() => f.node.cb, 1000);
     f.dom.window.dispatchEvent(new f.dom.window.PageTransitionEvent("pagehide", { persisted: true }));
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.boots.length, 1000);
@@ -153,12 +160,15 @@ test("a waiting public start kept in the back-forward cache still recovers its n
   } finally { await f.close(); }
 });
 
+// A refused app approval opens nothing, and never falls to the in-page node:
+// the start page keeps trying the app, then the public link.
 for (const status of [401, 403, 423, 429, 500]) test(`public start cannot use a native approval refused with ${status}`, async () => {
   const f = await page({ native: status });
   try {
-    await f.dom.waitFor(() => f.node.cb, 1000);
+    await f.dom.waitFor(() => f.calls.length, 1000);
+    await settle(300);
     assert.equal(f.boots.length, 0);
-    assert.equal(f.calls.length, 1);
+    assert.equal(f.controls.registrations, 0, "no in-page Tailscale node beside the app's approval");
     assert.ok(f.calls.every(call => call.token === "Bearer NATIVE"));
   } finally { await f.close(); }
 });
@@ -169,8 +179,10 @@ for (const [name, device] of [
 ]) test(`public owner recovery does not substitute ${name}`, async () => {
   const f = await page({ device });
   try {
-    await f.dom.waitFor(() => f.node.cb, 1000);
+    await f.dom.waitFor(() => f.calls.length, 1000);
+    await settle(300);
     assert.equal(f.boots.length, 0);
+    assert.equal(f.controls.registrations, 0);
   } finally { await f.close(); }
 });
 
@@ -191,13 +203,14 @@ for (const [name, access] of [
 
 for (const mutation of ["removed", "replaced"]) test(`a saved native approval ${mutation} while its authentication is pending cannot open the workspace`, async () => {
   const wait = pending();
-  const f = await page({ native: false });
+  const f = await page({ native: false, appLater: true });
   try {
     await f.dom.waitFor(() => f.node.cb, 1000);
+    f.saveApp();
     f.controls.native = true;
     f.controls.wait = wait.promise;
     f.wake("online");
-    await f.dom.waitFor(() => f.calls.length === 2, 500);
+    await f.dom.waitFor(() => f.calls.length === 1, 500);
     if (mutation === "removed") localStorage.removeItem("reach.devices");
     else localStorage.setItem("reach.devices", JSON.stringify([{ ...PEER, token: "REPLACED" }]));
     wait.resolve();
@@ -208,13 +221,14 @@ for (const mutation of ["removed", "replaced"]) test(`a saved native approval ${
 
 test("native and browser readiness racing can claim the public-start workspace only once", async () => {
   const wait = pending();
-  const f = await page({ native: false });
+  const f = await page({ native: false, appLater: true });
   try {
     await f.dom.waitFor(() => f.node.cb, 1000);
+    f.saveApp();
     f.controls.native = true;
     f.controls.wait = wait.promise;
     f.wake("online");
-    await f.dom.waitFor(() => f.calls.length === 2, 500);
+    await f.dom.waitFor(() => f.calls.length === 1, 500);
     f.node.cb.state("Running");
     await f.dom.waitFor(() => f.boots.length === 1, 1000);
     wait.resolve();
@@ -226,9 +240,10 @@ test("native and browser readiness racing can claim the public-start workspace o
 
 test("native recovery during WASM loading cancels an unstarted browser identity", async () => {
   const wasm = pending();
-  const f = await page({ native: false, wasmWait: wasm.promise });
+  const f = await page({ native: false, appLater: true, wasmWait: wasm.promise });
   try {
     await f.dom.waitFor(() => f.controls.instantiating, 1000);
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.boots.length, 1000);
@@ -242,7 +257,7 @@ test("native recovery during WASM loading cancels an unstarted browser identity"
 
 for (const face of [false, true]) test(`a native win between ${face ? "Face ID" : "fresh browser"} construction and startup continuation cannot start the abandoned node`, async () => {
   const wasm = pending(), deviceBody = pending();
-  const f = await page({ native: false, config: { ...CONFIG, faceId: face }, face, wasmWait: wasm.promise });
+  const f = await page({ native: false, appLater: true, config: { ...CONFIG, faceId: face }, face, wasmWait: wasm.promise });
   try {
     if (face) {
       await f.dom.waitFor(() => f.dom.document.querySelector(".start-action")?.textContent === "Continue with Face ID", 1000);
@@ -252,6 +267,7 @@ for (const face of [false, true]) test(`a native win between ${face ? "Face ID" 
     await f.dom.waitFor(() => f.controls.instantiating, 1000);
     f.controls.nodeState = "NoState";
     f.controls.deviceBody = deviceBody.promise;
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.controls.readingDeviceBody, 1000);
@@ -274,9 +290,10 @@ for (const face of [false, true]) test(`a native win between ${face ? "Face ID" 
 });
 
 test("native recovery cancels a stalled browser loader without leaving it cached", async () => {
-  const f = await page({ native: false, loaderWait: true });
+  const f = await page({ native: false, appLater: true, loaderWait: true });
   try {
     const loader = await f.dom.waitFor(() => f.dom.document.querySelector('script[src="/tailnet/exec.js"]'), 1000);
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.boots.length, 1000);
@@ -288,7 +305,7 @@ test("native recovery cancels a stalled browser loader without leaving it cached
 });
 
 for (const [name, waitingForFace, used] of [["native opens", false, true], ["Face ID waits", true, true], ["a new Face ID start waits", true, false]]) test(`an abandoned WASM prefetch rejection is observed while ${name}`, async () => {
-  const f = await page({ native: !waitingForFace, config: { ...CONFIG, faceId: waitingForFace }, face: waitingForFace, used, wasmFails: true });
+  const f = await page({ native: !waitingForFace, appLater: waitingForFace, config: { ...CONFIG, faceId: waitingForFace }, face: waitingForFace, used, wasmFails: true });
   try {
     await f.dom.waitFor(() => waitingForFace ? /Continue with Face ID/.test(f.text()) : f.boots.length, 1000);
     await settle(50);
@@ -304,7 +321,9 @@ for (const [name, peers] of [
 ]) test(`public start with ${name} never probes using an ineligible credential`, async () => {
   const f = await page({ peers });
   try {
-    await f.dom.waitFor(() => f.node.cb, 1000);
+    // A saved public-link approval for this computer keeps to the app and
+    // the public link too; only a phone with none starts the in-page node.
+    if (peers[0]?.transport === "funnel") await settle(300); else await f.dom.waitFor(() => f.node.cb, 1000);
     assert.equal(f.boots.length, 0);
     assert.equal(f.calls.length, 0);
   } finally { await f.close(); }
@@ -321,10 +340,11 @@ for (const path of ["/guest#invite=" + "s".repeat(43), "/agent"]) test(`${path.s
 });
 
 test("a Face ID reply arriving after native recovery cannot redeem a key or reopen startup", async () => {
-  const f = await page({ native: false, config: { ...CONFIG, faceId: true }, face: true });
+  const f = await page({ native: false, appLater: true, config: { ...CONFIG, faceId: true }, face: true });
   try {
     await f.dom.waitFor(() => f.dom.document.querySelector(".start-action")?.textContent === "Continue with Face ID", 1000);
     f.dom.document.querySelector(".start-action").click();
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.boots.length, 1000);
@@ -340,12 +360,13 @@ test("a Face ID reply arriving after native recovery cannot redeem a key or reop
 
 test("an already requested Face ID join reply cannot save a ticket or enroll after native recovery", async () => {
   const join = pending();
-  const f = await page({ native: false, config: { ...CONFIG, faceId: true }, face: true, joinWait: join.promise });
+  const f = await page({ native: false, appLater: true, config: { ...CONFIG, faceId: true }, face: true, joinWait: join.promise });
   try {
     await f.dom.waitFor(() => f.dom.document.querySelector(".start-action")?.textContent === "Continue with Face ID", 1000);
     f.dom.document.querySelector(".start-action").click();
     f.faceAnswer.resolve({ id: "credential" });
     await f.dom.waitFor(() => f.controls.joins === 1, 1000);
+    f.saveApp();
     f.controls.native = true;
     f.wake("online");
     await f.dom.waitFor(() => f.boots.length, 1000);

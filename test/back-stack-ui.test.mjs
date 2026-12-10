@@ -122,26 +122,25 @@ async function workspace({ url, place, state, deferDevice = false, platform = "d
 }
 const card = (dom) => dom.waitFor(() => [...dom.document.querySelectorAll(".chat-card")].find((c) => /Fix login/.test(c.textContent)));
 
-test("a chat opened from Tools returns through its list and Tools to Home", async () => {
+// Chat is a tab of its own (Nov 28): Home, then its list, then the chat.
+test("a chat opened from the Chat tab returns through its list to Home", async () => {
   const { dom, $, on, reach, click, clean, close } = await workspace();
   try {
     await on("overview");
     assert.deepEqual(reach(), { page: "overview", i: 0 }, "Home is the first entry");
     await click("Chat");
     await on("sessions");
-    assert.deepEqual(reach(), { page: "sessions", i: 2 });
+    assert.deepEqual(reach(), { page: "sessions", i: 1 });
+    assert.equal($('.mobile-nav [aria-current="page"]')?.textContent.trim(), "Chat", "the Chat tab is lit");
     (await card(dom)).click();
     await dom.waitFor(() => $(".as-page"));
     await settle();
-    assert.equal(reach().i, 3, "the open chat is an entry above its list");
+    assert.equal(reach().i, 2, "the open chat is an entry above its list");
     dom.window.history.back();
     await dom.waitFor(() => !$(".as-page"));
     await settle();
     assert.ok($(".main-content.page-sessions"), "back on the chat list");
-    assert.deepEqual(reach(), { page: "sessions", i: 2 });
-    dom.window.history.back();
-    await on("tools");
-    assert.deepEqual(reach(), { page: "tools", i: 1 });
+    assert.deepEqual(reach(), { page: "sessions", i: 1 });
     dom.window.history.back();
     await on("overview");
     assert.deepEqual(reach(), { page: "overview", i: 0 });
@@ -231,7 +230,7 @@ test("a double tap on Home with a chat open steps back once, never past Home", a
     (await card(dom)).click();
     await dom.waitFor(() => $(".as-page"));
     await settle();
-    assert.equal(reach().i, 3);
+    assert.equal(reach().i, 2);
     const home = await dom.waitFor(() => button("Home"));
     home.click();
     home.click();
@@ -358,11 +357,11 @@ for (const platform of ["darwin", "win32"]) {
       await dom.waitFor(() => $(".as-page")); await settle();
       $('.workspace-settings').click(); await on("settings");
       dom.window.history.back(); await dom.waitFor(() => $(".as-page")); await settle();
-      assert.equal(reach().i, 3);
+      assert.equal(reach().i, 2);
       $('.as-page [aria-label="Back to previous view"]').click();
       await dom.waitFor(() => !$(".as-page"));
-      assert.deepEqual(reach(), { page: "sessions", i: 2 });
-      $('.workspace-back').click(); await on("tools");
+      assert.deepEqual(reach(), { page: "sessions", i: 1 });
+      dom.window.history.back(); await on("overview");
       clean();
     } finally { await close(); }
   });
@@ -376,12 +375,12 @@ test("Back double taps take one step; browser Forward restores the chat", async 
     $('.workspace-settings').click(); await on("settings");
     const back = $('.workspace-back'); back.click(); back.click();
     await dom.waitFor(() => $(".as-page")); await settle();
-    assert.equal(reach().i, 3, "one back step from Settings");
+    assert.equal(reach().i, 2, "one back step from Settings");
     $('.as-page [aria-label="Back to previous view"]').click();
     await dom.waitFor(() => !$(".as-page"));
     dom.window.history.forward();
     await dom.waitFor(() => $(".as-page")); await settle();
-    assert.equal(reach().i, 3);
+    assert.equal(reach().i, 2);
     assert.match($(".as-title").textContent, /Fix login/);
     clean();
   } finally { await close(); }
@@ -412,17 +411,23 @@ test("Settings preserves the Agents & people sub-page and its parent steps", asy
 });
 
 test("Screen opened inside a chat returns to that same conversation", async () => {
-  const { dom, $, on, reach, click, clean, close } = await workspace({
-    url: `https://reach.test/?page=sessions&agent=gemini&id=${CODEX}`,
+  // The way into Screen from inside a chat is a request the phone can't
+  // answer: its card offers the live screen (NeedsYou.tsx).
+  const request = { id: "blocked", kind: "privacy", title: "Finder access", detail: "", app: "Reach", buttons: ["Allow"], default: "Allow" };
+  const { dom, $, on, reach, clean, close } = await workspace({
+    url: `https://reach.test/?page=sessions&agent=codex&id=${CODEX}`,
     extraRoutes: {
-      [`/api/sessions/gemini/${CODEX}`]: () => ({ session: { ...session, agent: "gemini" }, items: [] }),
-      [`/api/sessions/gemini/${CODEX}/live`]: async () => (await settle(60), { version: 1, status: "idle", prompts: [], items: 0 }),
+      "/api/sessions": () => ({ sessions: [session], errors: {}, macPrompts: [request] }),
     },
   });
   try {
     await dom.waitFor(() => $(".as-page"));
     assert.equal(reach().i, 1, "direct linked chat starts above Home");
-    await click("Open live screen"); await on("screen");
+    const review = await dom.waitFor(() => $(".as-mac-needs"));
+    dom.update(() => review.click());
+    const screen = await dom.waitFor(() => $(".need-screen button"));
+    dom.update(() => screen.click());
+    await on("screen");
     assert.equal(reach().i, 2, "the screen is above the chat, not a replacement tab");
     (await dom.waitFor(() => $('.workspace-back'))).click();
     await dom.waitFor(() => $(".as-page"));

@@ -145,10 +145,6 @@
   font: inherit;
   font-size: 13.5px;
 }
-/* In an OpenClaw conversation, under its header. */
-.claw-move {
-  padding: 8px 12px 0;
-}
 /* A folder on the Chats list (MoveSection): a small ⋯ by its name; its
    choices float in a ChatPopover. */
 .move-section-open {

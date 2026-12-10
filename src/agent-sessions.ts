@@ -3,8 +3,8 @@ import { post, request, type Peer } from "./api";
 import { onAppResume } from "./page-visible";
 import type { Workflow } from "./Workflows";
 
-// Every Codex, Claude Code, Gemini, Antigravity, and API/Local session on the computer.
-export type AgentName = "codex" | "claude" | "gemini" | "antigravity" | "api";
+// Every Codex, Claude Code, Antigravity, and API/Local session on the computer.
+export type AgentName = "codex" | "claude" | "antigravity" | "api";
 // A sub-agent a chat started (server/agent-sessions/subagents.mjs).
 export type Subagent = {
   id: string;
@@ -140,7 +140,7 @@ export type SessionItem = {
   turnId?: string;
 };
 // One agent on the Mac: the ones Reach drives (supported) and others it found
-// installed (Gemini, Antigravity, Cursor…), which get their place now.
+// installed (Antigravity, Cursor…), which get their place now.
 export type AgentHealth = {
   usage?: {
     available: boolean;
@@ -167,17 +167,13 @@ export type AgentHealth = {
   limit?: string;
   // Out of usage: you asked to be notified when it's back (usage-watch.mjs).
   notifyWhenBack?: boolean;
-  // OpenClaw: whether its Gateway can take a chat moved from another agent.
-  canTakeMoves?: boolean;
-  // OpenClaw: its Gateway answers (it has no sign-in of its own).
-  connected?: boolean;
   // What it needs on the computer before it can run: "git", Git for Windows
   // for Claude Code on Windows (installed from the phone, agent "git");
   // "update", a newer version (tooOld says which).
   needs?: string[];
   // Older than Reach works with (server: agent-sessions/compatibility.mjs):
-  // not offered for new work; its chats still read. version: as read (none
-  // when OpenClaw refused before saying); to: the version to update to.
+  // not offered for new work; its chats still read. version: as read; to:
+  // the version to update to.
   tooOld?: { version?: string; to: string };
   error?: string;
 };
@@ -302,7 +298,7 @@ export const modesFor = (modes: AgentMode[], model?: AgentModel | null) =>
   modes.filter((m) => !(m.id === "auto" && model && model.autoMode === false));
 
 export const agentLabel = (agent: string) =>
-  ({ codex: "Codex", claude: "Claude Code", gemini: "Gemini CLI", antigravity: "Antigravity", openclaw: "OpenClaw", api: "API & Local", all: "All" })[agent] || agent;
+  ({ codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", cursor: "Cursor", api: "API & Local", all: "All" })[agent] || agent;
 
 // Out of usage: the page each agent sends you to for more, opened on the
 // phone, where you buy it. Codex's own message names its page ("Visit … to
@@ -409,13 +405,6 @@ const MODES: Record<AgentName, Record<string, string>> = {
     bypassPermissions: "Bypass permissions",
     dontAsk: "Don't ask",
   },
-  // Gemini CLI's --approval-mode choices.
-  gemini: {
-    default: "Default",
-    auto_edit: "Auto-edit",
-    yolo: "YOLO",
-    plan: "Plan",
-  },
   antigravity: {},
   api: {},
 };
@@ -436,9 +425,7 @@ export type AgentFeed = ReturnType<typeof useAgentSessions>;
 // new chat that reads it and changes nothing; send: into a chat you picked;
 // back: the review returns to the chat that was reviewed.
 export type RelayStep = {
-  // "post": Reach's own last step, the answer back to the WhatsApp or
-  // Telegram chat that asked (asked for with `postBack`, never set here).
-  kind: "build" | "review" | "send" | "back" | "post";
+  kind: "build" | "review" | "send" | "back";
   agent?: string;
   to?: { agent: string; id: string; title?: string };
   instructions?: string;
@@ -465,7 +452,7 @@ export type Relay = {
 // when the chat's agent next finishes. opened: the chat it went to.
 export const startRelay = (
   peer: Peer,
-  body: { from: { agent: string; id: string }; steps?: RelayStep[]; trigger?: "reply" | "usage"; priority?: string[]; now?: boolean; item?: string; cwd?: string; postBack?: boolean },
+  body: { from: { agent: string; id: string }; steps?: RelayStep[]; trigger?: "reply" | "usage"; priority?: string[]; now?: boolean; item?: string },
 ) => post<{ relay: Relay; opened?: { agent: string; id: string } }>(peer, "/api/sessions/relays", body);
 export const cancelRelay = (peer: Peer, id: string) =>
   post<{ cancelled: boolean }>(peer, `/api/sessions/relays/${encodeURIComponent(id)}/cancel`);
@@ -790,7 +777,7 @@ export type InstallPlan = {
   agent: string;
   name: string;
   command: string;
-  // What runs before it, in words (OpenClaw on a PC whose Node it can't use).
+  // What runs before it, in words, when an installer needs a step first.
   note?: string;
   terminal?: { id: string; status: string; exitCode?: number; preview?: string };
 };

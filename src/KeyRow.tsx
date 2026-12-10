@@ -1,4 +1,4 @@
-import type { MouseEvent, PointerEvent } from "react";
+import type { MouseEvent, PointerEvent, ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -26,6 +26,7 @@ export default function KeyRow({
   onKey,
   onPaste,
   className = "",
+  children,
 }: {
   label: string;
   modifier: string;
@@ -34,6 +35,9 @@ export default function KeyRow({
   onKey: (key: RowKey) => void;
   onPaste?: () => void;
   className?: string;
+  // Keys of the caller's own, first (Screen's Copy and Paste); each must
+  // keep focus too.
+  children?: ReactNode;
 }) {
   const keep = (event: PointerEvent | MouseEvent) => event.preventDefault();
   const press = {
@@ -53,6 +57,7 @@ export default function KeyRow({
           <ClipboardPaste size={16} />
         </button>
       )}
+      {children}
       <button {...press} onClick={() => onKey("escape")}>
         esc
       </button>

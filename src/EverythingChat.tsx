@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
-  ArrowUpRight,
-  Bot,
   Check,
   ChevronsUpDown,
   ClipboardList,
@@ -21,16 +19,13 @@ import {
   X,
 } from "lucide-react";
 import { useNotifyBack } from "./notify-back";
-import { post, type Peer } from "./api";
+import { type Peer } from "./api";
 import AgentSessionView, { ComposerMenu, ModeMenu, ModelPicker } from "./AgentSession";
 import { modelDisplayName } from "./ModelSheet";
 import { RunCommandContext, SessionLinkContext } from "./AgentMarkdown";
 import AgentAccess from "./AgentAccess";
 import AgentUpdate, { useTerminalRun } from "./AgentUpdate";
 import { SyncLine } from "./KeepInSync";
-import OpenClawSpace from "./OpenClawSpace";
-import { ClawModelControls, useClawCatalog } from "./OpenClawControls";
-import { ClawTooOld } from "./OpenClawHealth";
 import ChatList, {
   ChatAppSwitch,
   ChatComingSoon,
@@ -190,7 +185,7 @@ export function NewChat({
   const [mode, setMode] = useState(autoMode(agent));
   const [panel, setPanel] = useState<"" | "folder" | "mode" | "model" | "add">("");
   // A team (docs/ACROSS_AGENTS.md): this agent leads, helpers take tasks.
-  const teamAgents = relayAgents(health, { openclaw: false });
+  const teamAgents = relayAgents(health);
   const canTeam = teams && (agent === "codex" || agent === "claude") && teamAgents.length > 0;
   const [teamMode, setTeamMode] = useState(false);
   const [helpers, setHelpers] = useState<string[]>([]);
@@ -869,12 +864,10 @@ function InstallAgent({ peer, agent, name, recheck, ask: askNow = false, lead }:
 }
 
 // A computer with no agent yet: the ones Chat works with, each one row with
-// its maker's installer a tap away (server/agent-install.mjs), and Gemini
-// CLI's own page (its chats are read here; Reach doesn't install it).
+// its maker's installer a tap away (server/agent-install.mjs).
 const ADDABLE = [
   { agent: "claude", line: "Anthropic's coding agent" },
   { agent: "codex", line: "OpenAI's coding agent" },
-  { agent: "openclaw", line: "Your own assistant" },
 ];
 function AddAgents({ peer, logos, recheck }: { peer: Peer; logos: AgentLogos; recheck: () => void }) {
   const [open, setOpen] = useState("");
@@ -896,18 +889,6 @@ function AddAgents({ peer, logos, recheck }: { peer: Peer; logos: AgentLogos; re
             {open === agent && <InstallAgent peer={peer} agent={agent} name={agentLabel(agent)} recheck={recheck} ask />}
           </li>
         ))}
-        <li>
-          <div className="chat-add-row">
-            <AgentLogo agent="gemini" logos={logos} size={30} />
-            <span>
-              <b>Gemini CLI</b>
-              <small>Read its chats here</small>
-            </span>
-            <a href="https://github.com/google-gemini/gemini-cli" target="_blank" rel="noopener noreferrer">
-              Get <ArrowUpRight size={13} />
-            </a>
-          </div>
-        </li>
       </ul>
       <button className="chat-add-check" onClick={recheck}>Check again</button>
     </section>
@@ -947,7 +928,6 @@ function AgentStatus({
           <InstallAgent peer={peer} agent={agent} name={name} recheck={recheck} />
         ) : (
           <div className="chat-setup-actions">
-            <a href="https://github.com/google-gemini/gemini-cli" target="_blank" rel="noopener noreferrer">Install {name}</a>
             <button onClick={recheck}>Check again</button>
           </div>
         )}
@@ -1016,7 +996,7 @@ function OutOfUsage({ peer, agent, name, health }: { peer: Peer; agent: AgentNam
   );
 }
 
-type Target = { agent: AgentName | "openclaw"; id: string };
+type Target = { agent: AgentName; id: string };
 
 // A touch screen: focusing a field on open would pop the keyboard at once.
 function coarsePointer() {
@@ -1152,11 +1132,8 @@ export default function EverythingChat({
         list.push({
           agent: item.agent,
           name: item.name || item.agent,
-          // OpenClaw has its own space; Antigravity is supported when local transcripts exist; others as the Mac says.
-          supported:
-            item.agent === "openclaw" ||
-            (item.agent === "antigravity" && hasAntigravitySessions) ||
-            !!item.supported,
+          // Antigravity is supported when local transcripts exist; others as the Mac says.
+          supported: (item.agent === "antigravity" && hasAntigravitySessions) || !!item.supported,
         });
     }
     if (hasAntigravitySessions && !list.some((a) => a.agent === "antigravity")) {
@@ -1239,15 +1216,13 @@ export default function EverythingChat({
     if (health.length && !apps.some((app) => app.agent === savedAgent)) setAgent(apps.some((app) => app.agent === "all") ? "all" : "codex");
   }, [health, apps, savedAgent]);
   const current: AgentName =
-    picked.agent === "claude" || picked.agent === "gemini" || picked.agent === "antigravity" ? picked.agent : "codex";
+    picked.agent === "claude" || picked.agent === "antigravity" ? picked.agent : "codex";
   const newAgent: AgentName =
-    newApp.agent === "claude" || newApp.agent === "gemini" || newApp.agent === "antigravity" ? newApp.agent : "codex";
+    newApp.agent === "claude" || newApp.agent === "antigravity" ? newApp.agent : "codex";
   const [open, setOpen] = useState<AgentSession | null>(null);
   const [sheet, setSheet] = useState<"" | "new" | "review" | "providers">("");
   // A new chat's folder, when one was asked for (a chat's menu on the list).
   const [newFolder, setNewFolder] = useState("");
-  // An OpenClaw chat to open in its own space (one a chat just moved to).
-  const [clawOpen, setClawOpen] = useState<string | null>(null);
   // Workflows (Workflows.tsx): their page, one workflow's page (back to the
   // list when opened from it), and New chat opening on Workflow.
   const [flowsOpen, setFlowsOpen] = useState(false);
@@ -1255,7 +1230,7 @@ export default function EverythingChat({
   const showWorkflow = (id: string) => { setFlowsOpen(false); setSheet(""); setFlow({ id, first: null, openedAt: Date.now() }); };
   useEffect(() => {
     if (!workflowTarget) return;
-    setOpen(null); setClawOpen(null); setSheet(""); setFlow(null);
+    setOpen(null); setSheet(""); setFlow(null);
     if (workflowTarget === "all") setFlowsOpen(true);
     else showWorkflow(workflowTarget);
     onWorkflowTargetOpened?.();
@@ -1270,13 +1245,6 @@ export default function EverythingChat({
   }, [sheet]);
   useClaudeFonts(peer, current === "claude" || newAgent === "claude" || open?.agent === "claude");
   const openChat = (s: AgentSession) => {
-    if ((s.agent as string) === "openclaw") {
-      setAgent("openclaw");
-      setSheet("");
-      setOpen(null);
-      setClawOpen(s.id);
-      return;
-    }
     follow(s.agent);
     setSheet("");
     setOpen(s);
@@ -1294,10 +1262,6 @@ export default function EverythingChat({
   }, [sessions]);
   useEffect(() => {
     if (!target) return;
-    if (target.agent === "openclaw") {
-      setAgent("openclaw"); setSheet(""); setOpen(null); setClawOpen(target.id);
-      onTargetOpened?.(); return;
-    }
     const found = sessions?.find(
       (s) => s.agent === target.agent && s.id === target.id,
     );
@@ -1377,7 +1341,6 @@ export default function EverythingChat({
     ]),
   );
   const status = health.find((h) => h.agent === newAgent);
-  const clawTooOld = health.find((h) => h.agent === "openclaw")?.tooOld;
   const reviewNeeds = open ? allNeeds.filter((item) => item.key.startsWith("mac:")) : needs;
   // A chat the All page points at, as the list has it (or enough to open it).
   const openRef = (ref: { agent: string; id: string; title?: string }) =>
@@ -1411,7 +1374,6 @@ export default function EverythingChat({
             connections={connections}
             onOpenOn={onOpenOn}
             sessions={sessions}
-            relays={relays}
             teams={teams}
             logos={logos}
             apps={apps}
@@ -1428,30 +1390,13 @@ export default function EverythingChat({
               void reload();
             }}
             onReview={() => setSheet("review")}
-            onRelaysChanged={() => void reload()}
             workflows={flowEntry}
             health={health}
             onProviders={() => setSheet("providers")}
             providerCount={readyProviderCount}
-            providers={chatProviders.providers}
-            onReloadProviders={chatProviders.reload}
-            onQuickStart={quickStart}
             currentApp="all"
           />
         </div>
-      );
-    if (app.agent === "openclaw")
-      return (
-        // OpenClaw's chats have no folder: a command runs in the home folder.
-        <RunCommandContext.Provider value={runCommand ? (command) => runCommand("", command) : null}>
-          <OpenClawSpace peer={peer} active={active} apps={apps} logos={logos}
-            workflows={flowEntry}
-            onScreen={onScreen}
-            openKey={active ? clawOpen : null} onOpened={() => setClawOpen(null)} health={health} onOpenChat={openChat}
-            onAppChange={setAgent} appPending={appPending} onDiscover={recheck}
-            deviceRequests={macPrompts.length} onReviewDevice={() => setSheet("review")}
-            onNew={() => { setNewFolder(""); setSheet("new"); }} />
-        </RunCommandContext.Provider>
       );
     if (app.agent === "api" || app.agent === "antigravity")
       return (
@@ -1464,7 +1409,6 @@ export default function EverythingChat({
             connections={connections}
             onOpenOn={onOpenOn}
             sessions={(sessions || []).filter((s) => s.agent === app.agent)}
-            relays={[]}
             teams={[]}
             logos={logos}
             apps={apps}
@@ -1487,14 +1431,11 @@ export default function EverythingChat({
             health={health}
             onProviders={() => setSheet("providers")}
             providerCount={readyProviderCount}
-            providers={chatProviders.providers}
-            onReloadProviders={chatProviders.reload}
-            onQuickStart={quickStart}
             currentApp={app.agent}
           />
         </div>
       );
-    const agent: AgentName = app.agent === "claude" || app.agent === "gemini" ? app.agent : "codex";
+    const agent: AgentName = app.agent === "claude" ? app.agent : "codex";
     const appHealth = health.find(h => h.agent === agent);
     const needsSetup = app.supported && !!appHealth && (!appHealth.installed || !appHealth.signedIn || !!appHealth.error || !!appHealth.needs?.length);
     const pending = allNeeds.filter(item => item.key.startsWith(app.agent + ":") || (app.supported && item.key.startsWith("mac:"))).length;
@@ -1505,7 +1446,7 @@ export default function EverythingChat({
           agent={app.agent} onAgentChange={setAgent} appPending={appPending}
           onRefresh={() => { recheck(); void reload(); }} health={health}
           onSectionMoved={() => void reload()} onArchived={() => void reload()}
-          canStart={checked && !needsSetup && app.agent !== "gemini"}
+          canStart={checked && !needsSetup}
           setup={
             nothingHere && app.supported ? <AddAgents peer={peer} logos={logos} recheck={recheck} />
             : needsSetup ? <AgentStatus peer={peer} agent={agent} health={appHealth} logos={logos} recheck={recheck} />
@@ -1593,7 +1534,6 @@ export default function EverythingChat({
               pending={appPending}
               health={health}
               notes={{
-                gemini: "Read only",
                 // Older than Reach works with (its line says which version).
                 ...Object.fromEntries(health.filter((h) => h.tooOld).map((h) => [h.agent, "Update needed"])),
               }}
@@ -1601,83 +1541,19 @@ export default function EverythingChat({
           }
           onClose={() => (setSheet(""), setNewKind(""), setPreferredProviderId(""))}
         >
-          <div className="ac-unified-strip" role="group" aria-label="Choose provider">
-            {startApps
-              .filter((app) => app.agent !== "api" && app.agent !== "gemini" && app.supported)
-              .map((app) => (
-                <button
-                  key={app.agent}
-                  type="button"
-                  className={`ac-unified-pill ${newApp.agent === app.agent ? "active" : ""}`}
-                  aria-pressed={newApp.agent === app.agent}
-                  onClick={() => pickNew(app.agent)}
-                >
-                  <AgentLogo agent={app.agent} name={app.name} logos={logos} size={14} />
-                  <span>{app.name}</span>
-                </button>
-              ))}
-            {chatProviders.providers
-              .filter((p) => p.configured || p.reachable)
-              .map((p) => {
-                const selected = newApp.agent === "api" && (preferredProviderId === p.id || (!preferredProviderId && chatProviders.providers.filter((x) => x.configured || x.reachable)[0]?.id === p.id));
-                return (
-                  <button
-                    key={`p:${p.id}`}
-                    type="button"
-                    className={`ac-unified-pill ${selected ? "active" : ""}`}
-                    aria-pressed={selected}
-                    onClick={() => pickNew("api", p.id)}
-                  >
-                    <AgentLogo agent="api" name={p.name} logos={logos} size={14} />
-                    <span>{p.name}</span>
-                  </button>
-                );
-              })}
-            <button
-              type="button"
-              className={`ac-unified-pill add ${newApp.agent === "api" && readyProviderCount === 0 ? "active" : ""}`}
-              onClick={() => pickNew("api")}
-            >
-              <span>{readyProviderCount > 0 ? "+ API / Local" : "+ Paste API Key / Local"}</span>
-            </button>
-          </div>
           {newApp.agent === "api" ? (
             <AnythingNewChat
+              key={`${peer.id}:${preferredProviderId}`}
               peer={peer}
               providers={chatProviders.providers}
               loading={chatProviders.loading}
               preferredProviderId={preferredProviderId}
-              onReloadProviders={chatProviders.reload}
               onOpenProviders={() => setSheet("providers")}
               onStarted={openChat}
               autoFocus={!coarsePointer()}
             />
-          ) : newApp.agent === "openclaw" && clawTooOld ? (
-            // Its Gateway is older than Reach works with: no new chat there.
-            <ClawTooOld peer={peer} to={clawTooOld.to} onChanged={recheck} />
-          ) : newApp.agent === "openclaw" ? (
-            // A chat of Reach's own (webchat): replies stay in Reach and OpenClaw.
-            <NewClawChat
-              key={peer.workspaceKey || JSON.stringify([peer.id, peer.url, peer.token, peer.transport, peer.sessionId])}
-              peer={peer}
-              onStarted={(key) => {
-                setAgent("openclaw");
-                setSheet("");
-                setOpen(null);
-                setClawOpen(key);
-              }}
-            />
           ) : !newApp.supported ? (
             <ChatComingSoon app={newApp} logos={logos} />
-          ) : newApp.agent === "gemini" ? (
-            // Its chats are read here; it no longer answers personal accounts,
-            // and a new one was refused only after Start.
-            <ChatComingSoon
-              app={newApp}
-              logos={logos}
-              label="Read only"
-              text={`Reach shows your ${newApp.name} chats. To start a new one, pick another app above.`}
-            />
           ) : (
             <>
               <AgentStatus
@@ -1737,7 +1613,7 @@ export default function EverythingChat({
             setFlowsOpen(false);
             setNewFolder("");
             setNewKind("outcome");
-            pickNew(relayAgents(health, { openclaw: false })[0] as AgentName || "codex");
+            pickNew(relayAgents(health)[0] as AgentName || "codex");
             setSheet("new");
           }}
           onClose={() => setFlowsOpen(false)}
@@ -1775,6 +1651,7 @@ export default function EverythingChat({
           loading={chatProviders.loading}
           onReload={(refresh) => chatProviders.reload(refresh)}
           onClose={() => setSheet("")}
+          onConnected={(id) => quickStart("api", id)}
         />
       )}
       {sheet === "review" && (
@@ -1792,185 +1669,5 @@ export default function EverythingChat({
         </ChatSheet>
       )}
     </>
-  );
-}
-
-// A new OpenClaw chat from Reach: a session of its own (never one of WhatsApp's
-// or Discord's), its first message sent as it starts (server/openclaw.mjs).
-function NewClawChat({
-  peer,
-  onStarted,
-}: {
-  peer: Peer;
-  onStarted: (key: string) => void;
-}) {
-  const { catalog, error: catalogError } = useClawCatalog(peer);
-  const [agentId, setAgentId] = useState("");
-  const [model, setModel] = useState("");
-  const [thinking, setThinking] = useState("");
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
-  const startingNow = useRef(false);
-  const modelDescription = [
-    catalog?.models.find((m) => m.id === model)?.name ||
-      model ||
-      "Agent default",
-    thinking ? `Thinking: ${thinking}` : "Default thinking",
-  ].join(" · ");
-  // Asked again (a dropped answer), the same message starts the same chat.
-  const attempt = useRef<{
-    intent: string;
-    body: { text: string; requestId: string; agentId?: string; model?: string; thinkingLevel?: string };
-  } | null>(null);
-  const start = async () => {
-    if (!text.trim() || busy || startingNow.current) return;
-    startingNow.current = true;
-    // Discovery may finish after an uncertain send. Only a changed user
-    // choice creates a new attempt; retries retain the exact original body.
-    const intent = JSON.stringify([text, agentId, model, thinking]);
-    if (attempt.current?.intent !== intent) {
-      attempt.current = {
-        intent,
-        body: {
-          text,
-          requestId: crypto.randomUUID(),
-          ...(agentId || catalog?.agents?.length ? { agentId: agentId || catalog?.defaultAgentId } : {}),
-          ...(model ? { model } : {}),
-          ...(thinking ? { thinkingLevel: thinking } : {}),
-        },
-      };
-    }
-    setBusy(true);
-    setProblem("");
-    try {
-      const { key } = await post<{ key: string }>(
-        peer,
-        "/api/sessions/openclaw/new",
-        attempt.current.body,
-      );
-      // Closing or switching apps does not cancel the dispatched task, but
-      // its old reply must not navigate the replacement view.
-      if (active.current) onStarted(key);
-    } catch (e) {
-      if (!active.current) return;
-      startingNow.current = false;
-      setProblem((e as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <form
-      className="chat-new-claw"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void start();
-      }}
-    >
-      {catalog?.agents?.length ? (
-        <label className="chat-new-context claw-new-agent">
-          <Bot size={18} />
-          <select
-            aria-label="OpenClaw agent"
-            disabled={busy}
-            value={agentId || catalog.defaultAgentId}
-            onChange={(e) => setAgentId(e.target.value)}
-          >
-            {catalog.agents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-          <ChevronsUpDown size={14} />
-        </label>
-      ) : null}
-      {optionsOpen && (
-        <div className="chat-new-settings">
-          <div className="chat-new-settings-heading">
-            <span>Model & thinking</span>
-            <button
-              type="button"
-              className="as-icon"
-              aria-label="Close model and thinking"
-              onClick={() => setOptionsOpen(false)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-          {catalog ? (
-            <ClawModelControls
-              peer={peer}
-              catalog={catalog}
-              model={model}
-              thinking={thinking}
-              disabled={busy}
-              onModel={setModel}
-              onThinking={setThinking}
-            />
-          ) : (
-            <p className="claw-note">{catalogError || "Loading models…"}</p>
-          )}
-          {catalog?.errors?.map((message) => (
-            <p className="claw-note" key={message}>
-              {message}
-            </p>
-          ))}
-        </div>
-      )}
-      <div className="as-box">
-        <div className="as-field">
-          <textarea
-            aria-label="New OpenClaw chat"
-            placeholder="What would you like OpenClaw to do?"
-            rows={3}
-            value={text}
-            autoFocus={!coarsePointer()}
-            onChange={(e) => setText(e.target.value)}
-            disabled={busy}
-          />
-        </div>
-        <div className="as-tools chat-new-tools">
-          <button
-            type="button"
-            className="as-icon chat-model"
-            aria-label="Model & thinking"
-            aria-description={modelDescription}
-            title={`Model & thinking: ${modelDescription}`}
-            aria-expanded={optionsOpen}
-            data-custom={!!(model || thinking) || undefined}
-            disabled={busy}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setOptionsOpen(!optionsOpen)}
-          >
-            <Gauge size={21} />
-          </button>
-          <span className="as-spacer" />
-          <button
-            className={`as-send ${text.trim() && !busy ? "ready" : ""}`}
-            aria-label="Start"
-            disabled={!text.trim() || busy}
-          >
-            {busy ? (
-              <LoaderCircle size={16} className="spin" />
-            ) : (
-              <ArrowUp size={21} />
-            )}
-          </button>
-        </div>
-      </div>
-      <small className="claw-note">Replies stay in Reach and OpenClaw.</small>
-      {problem && (
-        <p className="chat-sheet-intro" role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
   );
 }

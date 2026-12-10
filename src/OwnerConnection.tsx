@@ -1,28 +1,23 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Link2 } from "lucide-react";
 import type { Device, Peer } from "./api";
 import { ensureFunnelKeyBound } from "./device-transport";
 import { watchOwnerEnrollment, type OwnerSetup } from "./owner-connection";
-import type { StartConfig } from "./start-flow";
-import { funnelBrowser, privatePeerWay, privateWay, tailnetBrowser, type TailnetNode } from "./tailnet-transport";
+import { funnelBrowser, privatePeerWay, privateWay, tailnetBrowser } from "./tailnet-transport";
 import ConnectionStatus, { useConnectionWait } from "./ConnectionStatus";
 import "./owner-connection.css";
 
-type BrowserApproval = (config: StartConfig, node: TailnetNode) => void;
 const ready: OwnerSetup = { state: "ready" };
 
 // Silently ensure this device's P-256 Funnel key is bound while connected on
 // private Tailscale, so turning off Tailscale falls back with zero second setup.
-// Legacy browser-node enrollment only runs if a browser Tailscale node was pre-installed.
+// A phone with the Tailscale app never prepares the in-page node beside it.
 export function useOwnerConnection(peer: Peer | undefined, device: Device | null, {
-  reconnect = false, beginBrowser,
-}: { reconnect?: boolean; beginBrowser?: BrowserApproval } = {}) {
+  reconnect = false,
+}: { reconnect?: boolean } = {}) {
   const key = peer ? `${peer.id}:${peer.url}:${peer.token}` : "";
   const [reported, setReported] = useState({ key: "", setup: ready });
   const [attempt, setAttempt] = useState(0);
-  const begin = useRef(beginBrowser);
-  begin.current = beginBrowser;
-  const canBegin = !!beginBrowser;
   const admin = device?.access?.kind === "device" && device.access.scopes.includes("admin");
   const connected = !!device;
   useEffect(() => {
@@ -50,9 +45,9 @@ export function useOwnerConnection(peer: Peer | undefined, device: Device | null
     let current = true;
     const stop = watchOwnerEnrollment(peer, setup => {
       if (current) setReported({ key, setup });
-    }, { resumeOnly: !device, beginBrowser: canBegin ? (config, node) => { if (current) begin.current?.(config, node); } : undefined });
+    }, { resumeOnly: !device });
     return () => { current = false; stop(); };
-  }, [key, eligible, connected, canBegin, attempt]);
+  }, [key, eligible, connected, attempt]);
   return { setup: eligible && reported.key === key ? reported.setup : ready, retry: () => setAttempt(n => n + 1) };
 }
 
@@ -84,11 +79,11 @@ export function OwnerSetupNotice({ setup, onRetry }: { setup: OwnerSetup; onRetr
   </details>;
 }
 
-export default function OwnerConnection({ peer, device, visible, reconnect = false, onActive, beginBrowser, diagnostics }: {
+export default function OwnerConnection({ peer, device, visible, reconnect = false, onActive, diagnostics }: {
   peer: Peer; device: Device | null; visible: boolean; reconnect?: boolean;
-  onActive?: (active: boolean) => void; beginBrowser?: BrowserApproval; diagnostics?: ReactNode;
+  onActive?: (active: boolean) => void; diagnostics?: ReactNode;
 }) {
-  const { setup, retry } = useOwnerConnection(peer, device, { reconnect, beginBrowser });
+  const { setup, retry } = useOwnerConnection(peer, device, { reconnect });
   useEffect(() => {
     onActive?.(setup.state !== "ready");
     return () => onActive?.(false);

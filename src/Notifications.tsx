@@ -68,7 +68,7 @@ const Notifications = createContext<{
   items: NotificationItem[];
   act: (item: NotificationItem, action: string) => Promise<void>;
 } | null>(null);
-// Use the existing inbox scan for background apps, including OpenClaw.
+// Use the existing inbox scan for background apps.
 // A chat view for a different computer must never inherit these badges.
 export function useAppNotifications(peer: Peer): Record<string, number> {
   const state = useContext(Notifications);
@@ -169,8 +169,6 @@ export function NotificationCard({
       // The same names as everywhere else in Reach.
       codex: "Codex",
       claude: "Claude Code",
-      gemini: "Gemini CLI",
-      openclaw: "OpenClaw",
     }[icon] ||
     "Agent";
   const act = async (action: string) => {
@@ -412,7 +410,7 @@ export function NotificationCenter({
         if (!controller.signal.aborted) {
           setItems((result.items || []).filter((item) => !answered.current.has(`${item.id}:${item.revision}`)));
           setError(
-            result.unavailable?.some((s) => s !== "openclaw")
+            result.unavailable?.length
               ? "Some apps couldn't be checked. Showing requests we can confirm."
               : "",
           );
@@ -549,7 +547,7 @@ export function NotificationCenter({
   const apps: Record<string, number> = {};
   for (const item of items) {
     const app = item.target.agent || (item.source === "handoff" ? item.icon : item.source);
-    if (app && ["codex", "claude", "gemini", "openclaw"].includes(app))
+    if (app && ["codex", "claude"].includes(app))
       apps[app] = (apps[app] || 0) + 1;
   }
   return (

@@ -798,6 +798,43 @@ dialog.screen-popup.agent-admission-review {
   font-size: 16px;
   color-scheme: dark;
 }
+/* The preset editor's end time: a full-width field (the native date control
+   overflows a phone row), then the quick durations, Always last. */
+.ag-row-ends .ag-row-head {
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+}
+.ag-row-ends .ag-mode {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  margin: 2px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--ag-line);
+  border-radius: var(--r-md);
+  background: var(--ag-field);
+  color: var(--ag-text);
+  font: inherit;
+  font-size: 16px;
+  color-scheme: dark;
+}
+.ag-row-ends .ag-quick {
+  padding: 0 14px 12px 16px;
+}
+.ag-row-ends .ag-quiet {
+  margin: 0;
+  padding: 0 14px 12px 16px;
+}
+.ag-row-ends .ag-mode:disabled {
+  opacity: 0.45;
+}
+.ag-quick button[aria-pressed="true"] {
+  background: #b9efd41f;
+  box-shadow: inset 0 0 0 1px #b9efd455;
+}
 .ag-quick {
   display: flex;
   flex-wrap: wrap;

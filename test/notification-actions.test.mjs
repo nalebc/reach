@@ -198,7 +198,6 @@ test("simultaneous clicks dispatch one decision and admission approval always ke
 test("resolved browser requests disappear and legacy access never targets the removed Agents page", async () => {
   const value = await readAttention({
     agentSessions: { list: async () => ({ sessions: [] }) },
-    openClaw: { overview: async () => ({}) },
     handoffs: () => [],
     browserRequests: () => [{ id: "done", status: "completed" }],
     admissions: () => [],
@@ -233,7 +232,7 @@ test("a chat waiting in its own app or terminal says on what", () => {
   assert.equal(push(undefined).body, "Claude Code: Waiting for your response.");
   assert.equal(push({ kind: "permission", text: "echo safe‮rm", command: true }).body, "Claude Code: Review the pending request.");
 });
-test("Mac prompts and OpenClaw approvals read as themselves", async () => {
+test("a Mac prompt reads as itself", async () => {
   const { items } = await readAttention({
     agentSessions: {
       list: async () => ({
@@ -241,27 +240,14 @@ test("Mac prompts and OpenClaw approvals read as themselves", async () => {
         macPrompts: [{ id: "m1", title: "“Terminal” would like to access files in your Documents folder.", detail: "Keeping access off may stop it." }],
       }),
     },
-    openClaw: {
-      overview: async () => ({
-        connected: true,
-        sessions: [{ key: "s1", title: "Trip planning" }],
-        approvals: [
-          { id: "o1", sessionKey: "s1", command: "ls ~/Trips", cwd: "/Users/me" },
-          { id: "o2", sessionKey: "s1", command: "echo safe‮rm" },
-        ],
-      }),
-    },
     handoffs: () => [],
     browserRequests: () => [],
     admissions: () => [],
     accessRequests: () => [],
   });
-  const [mac, claw, hidden] = items.map(notificationPush);
+  const [mac] = items.map(notificationPush);
   assert.equal(mac.title, "Computer · Permission needed");
   assert.equal(mac.body, "“Terminal” would like to access files in your Documents folder.");
-  assert.equal(claw.title, "Trip planning · Approval needed");
-  assert.equal(claw.body, "OpenClaw: Run ls ~/Trips in me?");
-  assert.doesNotMatch(hidden.body, /echo/);
 });
 
 
@@ -272,7 +258,7 @@ test("command previews preserve syntax and mark omitted lines", () => {
   assert.match(preview("echo first\necho second").body, /echo first …/);
 });
 test("events are recognizable without duplicated branding and secret questions stay private", () => {
-  for (const agent of ["codex", "claude", "gemini", "openclaw"]) {
+  for (const agent of ["codex", "claude"]) {
     const item = notificationPush(chatNotifications({ ...session(), agent })[0]);
     assert.match(item.title, /Approval needed$/);
     assert.doesNotMatch(item.title + item.body, /from reach|in Reach|✦/i);

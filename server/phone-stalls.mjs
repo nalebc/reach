@@ -2,8 +2,9 @@ import fs from "node:fs";
 import { fail } from "./core.mjs";
 
 // What a phone's page says when it stopped answering (src/stall-watch.ts):
-// the kind, how long, which Reach page and connection, and the tag, role and
-// Reach class names of what was tapped. Kept beside agent-timings.jsonl for
+// the kind, how long, which Reach page and connection, the tag, role and
+// Reach class names of what was tapped, and on the live screen how old the
+// picture was and whether control was ready. Kept beside agent-timings.jsonl for
 // the owner (and whoever helps them) to read; never shown to anyone else.
 // Only these fields, each bounded: a page can't store anything else here.
 const KINDS = new Set(["stall", "slow-input", "no-click", "repeat-taps", "unclean-end"]);
@@ -25,7 +26,11 @@ export function cleanStall(value, receivedAt) {
     pinned: value.pinned === true, focused: word(value.focused, 120), build: word(value.build, 64),
   };
   for (const key of ["target", "under"]) if (word(value[key], 120)) entry[key] = value[key];
-  if (typeof value.interactive === "boolean") entry.interactive = value.interactive;
+  for (const key of ["interactive", "disabled", "pressed", "controlling", "inputReady"])
+    if (typeof value[key] === "boolean") entry[key] = value[key];
+  // How old the picture was when the live screen was tapped, up to a day.
+  if (Number.isFinite(value.frameAge) && value.frameAge >= 0 && value.frameAge <= 24 * 3600_000)
+    entry.frameAge = Math.round(value.frameAge);
   return entry;
 }
 

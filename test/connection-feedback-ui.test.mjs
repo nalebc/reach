@@ -270,16 +270,15 @@ test("owner setup distinguishes sign-in, errors, and completion", async () => {
 test("owner reconnect explains browser preparation, offers sign-in when ready, and retries its existing approval", async () => {
   const fixture = ownerFixture({ state: "preparing" });
   const active = [];
-  const beginBrowser = () => {};
   const view = await renderOwner({
-    device: null, reconnect: true, onActive: value => active.push(value), beginBrowser,
+    device: null, reconnect: true, onActive: value => active.push(value),
   });
   try {
     assert.ok(view.container.querySelector('.connection-state[aria-label="Computer connection"]'));
     assert.equal(view.container.querySelector("details.owner-connection-setup"), null, "reconnecting uses the same primary feedback as loading");
     assert.equal(view.container.querySelector("a"), null, "preparation does not advertise a sign-in URL it lacks");
     assert.equal(fixture.options.resumeOnly, true, "reconnection can only resume this owner's existing setup");
-    assert.equal(typeof fixture.options.beginBrowser, "function", "the verified browser handoff remains available");
+    assert.equal("beginBrowser" in fixture.options, false, "no in-page browser handoff: the public link covers the app being off");
     assert.equal(active.at(-1), true);
 
     dom.update(() => fixture.update({ state: "signin", url: "https://login.tailscale.com/a/fixture" }));

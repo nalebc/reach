@@ -94,7 +94,7 @@ const states = (w) => w.tasks.map((t) => t.state);
 const privateParent = toolPrivateStateParent(test);
 test("tasks and a planner's draft are checked: only titles, what to do, agents, kinds and order", () => {
   assert.throws(() => checkTasks([{ title: "x", agent: "codex", kind: "build", task: "" }]), /Say what task 1 should do/);
-  assert.throws(() => checkTasks([{ agent: "gemini", kind: "build", task: "x" }]), /Task 1: choose Codex or Claude Code/);
+  assert.throws(() => checkTasks([{ agent: "antigravity", kind: "build", task: "x" }]), /Task 1: choose Codex or Claude Code/);
   assert.throws(() => checkTasks([{ agent: "codex", kind: "deploy", task: "x" }]), /a build or a review/);
   assert.throws(() => checkTasks(Array.from({ length: WORKFLOW_LIMITS.tasks + 1 }, () => ({ agent: "codex", kind: "build", task: "x" }))), /at most 20 tasks/);
   assert.deepEqual(checkTasks([{ agent: "codex", kind: "build", task: "Add the API\nwith tests", together: true }]), [
@@ -123,7 +123,7 @@ test("tasks and a planner's draft are checked: only titles, what to do, agents, 
   });
   assert.throws(() => readDraft("No plan here."), /no plan in a JSON block/);
   assert.throws(() => readDraft("```json\n{\"tasks\": []}\n```"), /the plan has no tasks/);
-  assert.throws(() => readDraft("```json\n{\"tasks\": [{\"agent\": \"gemini\", \"kind\": \"build\", \"task\": \"x\"}]}\n```"), /task 1: choose Codex or Claude Code/);
+  assert.throws(() => readDraft("```json\n{\"tasks\": [{\"agent\": \"antigravity\", \"kind\": \"build\", \"task\": \"x\"}]}\n```"), /task 1: choose Codex or Claude Code/);
   // Never one of your relays.
   assert.throws(() => checkSteps([{ kind: "record" }], { agent: "codex", id: "x" }), /Unknown step/);
 });
@@ -455,7 +455,7 @@ test("workflow prompts name and demonstrate only currently available agents", ()
     const text = plannerMessage({ text: "Ship it", agents: [agent] });
     const draft = readDraft(text, [agent]);
     assert.deepEqual(draft.tasks.map((t) => t.agent), [agent, agent]);
-    assert.doesNotMatch(text, agent === "codex" ? /claude|openclaw/i : /codex|openclaw/i);
+    assert.doesNotMatch(text, agent === "codex" ? /claude/i : /codex/i);
     assert.match(text, /configured default model/);
   }
   assert.throws(() => plannerMessage({ agents: [] }), /No workflow agents/);
@@ -470,7 +470,7 @@ test("planning checks live agents and confirmed models before creating a chat", 
   assert.equal(s.started.length, 0);
   await s.workflows.plan({ ...input, agent: "claude", start: { model: "available" } });
   assert.equal(s.started[0].body.model, "available");
-  assert.doesNotMatch(s.started[0].body.text, /codex|openclaw/i);
+  assert.doesNotMatch(s.started[0].body.text, /codex/i);
 });
 
 test("the planner picks each task's model and effort from what the agents offer, checked again at start", async () => {
@@ -521,7 +521,6 @@ test("the planner picks each task's model and effort from what the agents offer,
   // Shapes no agent writes are refused when the phone sends them.
   assert.throws(() => checkTasks([{ agent: "claude", kind: "build", task: "x", model: "--dangerously" }]), /choose a model/);
   assert.throws(() => checkTasks([{ agent: "claude", kind: "build", task: "x", effort: "High Max" }]), /choose an effort/);
-  assert.deepEqual(checkTasks([{ agent: "openclaw", kind: "build", task: "x", model: "gpt-6" }], { agents: ["openclaw"] })[0].model, undefined);
 });
 
 test("a saved task cannot launch an agent that is no longer available", async () => {

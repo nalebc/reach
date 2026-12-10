@@ -6,14 +6,14 @@ import path from "node:path";
 import { createReach } from "../server/index.mjs";
 
 // "Make everything evented" (2026-10-06): notifications look when told, with
-// a 30 s safety look. An OpenClaw approval tells them too; it used to wait
-// for their look every 5 s.
+// a 30 s safety look, instead of asking every 5 s. A chat that starts waiting
+// for the owner tells them, and that look is what reaches the phone.
 const until = async (check, ms = 2000) => {
   for (const end = Date.now() + ms; !check(); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) return false;
   return true;
 };
 
-test("an OpenClaw approval makes notifications look at once, not on their next beat", async () => {
+test("a chat that needs the owner makes notifications look at once, not on their next beat", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-claw-wake-"));
   let tell = () => {};
   let looks = 0;
@@ -21,15 +21,10 @@ test("an OpenClaw approval makes notifications look at once, not on their next b
     roots: [dir],
     dataDir: path.join(dir, "private"),
     screen: true,
-    openClaw: {
-      onApprovalsChange: (listener) => ((tell = listener), () => {}),
-      overview: async () => (looks++, { connected: true, sessions: [], approvals: [], revision: 0 }),
-      close() {},
-    },
     agentSessions: {
-      list: async () => ({ sessions: [], errors: {}, projects: { codex: [] }, macPrompts: [] }),
+      list: async () => (looks++, { sessions: [], errors: {}, projects: { codex: [] }, macPrompts: [] }),
       listRevision: () => 0,
-      onListChange: () => () => {},
+      onListChange: (listener) => ((tell = listener), () => {}),
     },
     // A phone has push on (notifications look only then).
     notifications: { wakeMs: 10, enabled: () => true },
@@ -40,7 +35,7 @@ test("an OpenClaw approval makes notifications look at once, not on their next b
     const before = looks;
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(looks, before, "no look on a beat");
-    // OpenClaw's Gateway asks to run a command.
+    // A chat stops and asks the owner something.
     tell();
     assert.ok(await until(() => looks > before, 1000), "looked when told");
   } finally {

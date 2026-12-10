@@ -105,6 +105,14 @@ export function quickConnectProvider(
   }>(peer, "/api/chat/providers/quick", body);
 }
 
+export function fetchChatProviderModels(peer: Peer, id: string, signal: AbortSignal) {
+  return request<{ models: ChatProviderModel[]; error?: string }>(
+    peer,
+    `/api/chat/providers/${encodeURIComponent(id)}/models`,
+    { signal },
+  );
+}
+
 export function startApiChat(
   peer: Peer,
   body: {

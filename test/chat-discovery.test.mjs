@@ -6,51 +6,29 @@ test('optional discovery distinguishes installed apps and CLIs from missing ones
   const calls = [];
   const list = await detectAgents({
     platform: 'darwin', env: { SHELL: '/bin/zsh' }, home: '/synthetic',
-    exists: file => file === '/Applications/Cursor.app',
-    run: async (bin, args) => { calls.push([bin, args]); return { stdout: args.at(-1) === 'command -v openclaw' ? '/bin/openclaw' : '' }; },
+    exists: file => file === '/Applications/Antigravity.app',
+    run: async (bin, args) => { calls.push([bin, args]); return { stdout: args.at(-1) === 'command -v cursor-agent' ? '/bin/cursor-agent' : '' }; },
   });
-  assert.equal(list.find(a => a.agent === 'openclaw').installed, true);
-  assert.equal(list.find(a => a.agent === 'openclaw').supported, true);
+  // An app is found where it lives; a CLI by asking the owner's own shell.
+  assert.equal(list.find(a => a.agent === 'antigravity').installed, true);
   assert.equal(list.find(a => a.agent === 'cursor').installed, true);
-  assert.equal(list.find(a => a.agent === 'gemini').installed, false);
-  assert.ok(!calls.some(([, args]) => args.at(-1).includes('cursor-agent')));
-});
-
-test('OpenClaw config discovers its Gateway without probing private sessions', async () => {
-  let calls = 0;
-  const list = await detectAgents({
-    known: [{ agent: 'openclaw', name: 'OpenClaw', cli: 'openclaw', supported: true }],
-    env: { OPENCLAW_CONFIG_PATH: '/custom/openclaw.json' },
-    exists: file => file === '/custom/openclaw.json',
-    run: async () => { calls++; throw Error('should not run'); },
+  assert.deepEqual(calls, [['/bin/zsh', ['-lc', 'command -v cursor-agent']]]);
+  // Neither on this computer: said so, never an error.
+  const none = await detectAgents({
+    platform: 'darwin', env: { SHELL: '/bin/zsh' }, home: '/synthetic',
+    exists: () => false, run: async () => ({ stdout: '' }),
   });
-  assert.equal(list[0].installed, true); assert.equal(calls, 0);
+  assert.deepEqual(none.map(a => [a.agent, a.installed]), [['antigravity', false], ['cursor', false]]);
 });
 
 test('Windows discovery uses its executable locator and never launches a Unix shell', async () => {
   const calls = [];
   const list = await detectAgents({
-    known: [{ agent: 'gemini', name: 'Gemini CLI', cli: 'gemini' }],
+    known: [{ agent: 'cursor', name: 'Cursor', cli: 'cursor-agent' }],
     platform: 'win32', env: {}, home: 'C:/Users/test', exists: () => false,
-    run: async (bin, args) => { calls.push([bin, args]); return { stdout: 'C:\\bin\\gemini.cmd' }; },
+    run: async (bin, args) => { calls.push([bin, args]); return { stdout: 'C:\\bin\\cursor-agent.cmd' }; },
   });
-  assert.deepEqual(calls, [['where.exe', ['gemini']]]); assert.equal(list[0].installed, true);
-});
-
-// OpenClaw on Windows is found as Reach starts it (npm's openclaw.cmd as its
-// openclaw.mjs), where an install made since Reach started puts it too.
-test('Windows discovers OpenClaw as Reach runs it, never by where.exe or a Unix shell', async () => {
-  const known = [{ agent: 'openclaw', name: 'OpenClaw', cli: 'openclaw', supported: true }];
-  const run = async () => assert.fail('no where.exe, no shell');
-  const asked = [];
-  const found = await detectAgents({ known, platform: 'win32', env: { APPDATA: 'C:\\Users\\test\\AppData\\Roaming' }, home: 'C:/Users/test', exists: () => false, run,
-    openClaw: async (options) => (asked.push(options), 'C:\\Users\\test\\AppData\\Roaming\\npm\\node_modules\\openclaw\\openclaw.mjs') });
-  assert.equal(found[0].installed, true); assert.equal(asked[0].home, 'C:/Users/test');
-  const missing = await detectAgents({ known, platform: 'win32', env: {}, home: 'C:/Users/test', exists: () => false, run, openClaw: async () => null, hub: async () => null });
-  assert.equal(missing[0].installed, false);
-  // OpenClaw's own Windows app keeping its Gateway in WSL: there too.
-  const kept = await detectAgents({ known, platform: 'win32', env: {}, home: 'C:/Users/test', exists: () => false, run, openClaw: async () => null, hub: async () => ({ distro: 'OpenClawGateway', port: 18789, token: 't' }) });
-  assert.equal(kept[0].installed, true);
+  assert.deepEqual(calls, [['where.exe', ['cursor-agent']]]); assert.equal(list[0].installed, true);
 });
 
 test('a missing Codex binary prompts installation; a failed connection prompts retry', async () => {

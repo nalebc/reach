@@ -26,6 +26,12 @@ for (const kind of ["agent", "all"]) {
       relays: [], onOpen: () => {}, onNew: () => {}, onAgentChange: () => {},
     }));
     await settle();
+    // The All list opens on Recent, where chats sit under the day they
+    // last moved; folders are one tap away under Projects.
+    if (kind === "all") {
+      [...dom.document.querySelectorAll("button")].find((b) => b.textContent === "Projects").click();
+      await settle();
+    }
     const groups = () => [...dom.document.querySelectorAll(".chat-project-group")];
     assert.equal(groups().length, 10, "even folders beyond the former global cutoff are visible");
     const first = groups()[0];
@@ -63,6 +69,12 @@ for (const kind of ["agent", "all"]) {
       relays: [], onOpen: () => {}, onNew: () => {}, onAgentChange: () => {},
     }));
     await settle();
+    // The All list opens on Recent, where chats sit under the day they
+    // last moved; folders are one tap away under Projects.
+    if (kind === "all") {
+      [...dom.document.querySelectorAll("button")].find((b) => b.textContent === "Projects").click();
+      await settle();
+    }
     const groups = [...dom.document.querySelectorAll(".chat-project-group")];
     assert.equal(groups.length, 1);
     assert.equal(groups[0].querySelectorAll(".chat-card").length, 3);

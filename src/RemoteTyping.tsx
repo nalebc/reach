@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { typingEdit, typingTail } from "./typing-edit";
 import { renewingKeyboardFocus } from "./keyboard-focus";
 import KeyRow, { type RowKey } from "./KeyRow";
+import { Copy } from "lucide-react";
+import { PasteIcon, type ClipKeys } from "./ClipButtons";
 import "./typing-keys.css";
 import {
   mergeTyping,
@@ -26,7 +28,10 @@ export default function RemoteTyping({
   onRetarget,
   reconnectPaused = false,
   onHeld,
+  clip,
 }: {
+  // Copy and Paste in the key row; they press ⌘C/⌘V guarded to this field.
+  clip?: ClipKeys;
   // Tab or Esc can move the computer's focus: confirm the field again,
   // keeping the keyboard open.
   onRetarget?: () => void;
@@ -338,7 +343,30 @@ export default function RemoteTyping({
         armed={armed}
         onArm={arm}
         onKey={rowKey}
-      />
+      >
+        {clip && (
+          <>
+            <button
+              type="button"
+              aria-label="Copy"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => clip.copy(() => key("c", [modifier]))}
+            >
+              <Copy size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label={clip.phone ? "Paste from your phone" : "Paste"}
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => clip.paste(() => key("v", [modifier]))}
+            >
+              <PasteIcon phone={clip.phone} size={16} />
+            </button>
+          </>
+        )}
+      </KeyRow>
     </>
   );
 }

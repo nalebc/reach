@@ -155,7 +155,7 @@ test("actual Chrome retains legacy fallback setup without changing the native wo
     receipt.cases.push({ name: "CORS denied", submitted: false, approved: false });
     await tab.evaluate("stopFixture()"); await tab.navigate("about:blank"); cors = true;
   });
-  await t.test("an explicit separate approval preserves the native workspace and enables both warm handoffs", async () => {
+  await t.test("an explicit separate approval preserves the native workspace and is never used beside the app", async () => {
     await open();
     assert.equal(reach.approvals.list().length, 0, "sign-in is not Reach approval");
     await tab.evaluate("globalThis.work = document.getElementById('work'); runtime.completeSignIn()");
@@ -172,15 +172,17 @@ test("actual Chrome retains legacy fallback setup without changing the native wo
       { native: true, way: "native", work: true, address: true, starts: 1, registrations: 1, logins: 1, authKey: false });
     const tokens = await tab.evaluate("({native:fixture.current.peer.token,browser:JSON.parse(localStorage.getItem('reach.browser.devices'))[0].token})");
     assert.notEqual(tokens.native, tokens.browser);
+    // App first, then the public link: the in-page node is never used beside
+    // the app (docs/CONNECTION_POLICY.md). Here the public door is closed.
     nativeOn = false; await tab.evaluate("dispatchEvent(new Event('online'))");
-    await wait("fixture.changes.join(',')==='browser'");
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    assert.equal(await tab.evaluate("fixture.changes.join(',')"), "");
     nativeOn = true; await tab.evaluate("dispatchEvent(new Event('online'))");
-    await wait("fixture.changes.join(',')==='browser,native'");
     assert.equal(await tab.evaluate("work===document.getElementById('work') && work.value==='Unsent work stays here'"), true);
     assert.equal(calls.filter(call => call.path === "/api/auth/requests" && call.method === "POST").length, 1, "create is never replayed during setup/handoffs");
     assert.ok(calls.filter(call => call.route === "browser").every(call => call.credential !== "native"));
     assert.ok(calls.filter(call => call.route === "native").every(call => call.credential !== "browser-or-other"));
-    receipt.cases.push({ name: "explicit own approval", changes: ["browser", "native"], oneNode: true, nativeWorkPreserved: true, actionReplay: false });
+    receipt.cases.push({ name: "explicit own approval", changes: [], oneNode: true, nativeWorkPreserved: true, actionReplay: false });
     const publicStatus = await tab.evaluate(`fixtureNativeFetch(${JSON.stringify(publicOrigin + "/api/device")}, {headers:{Authorization:'Bearer '+JSON.parse(localStorage.getItem('reach.browser.devices'))[0].token}}).then(response=>({status:response.status}),()=>({browserRead:false}))`);
     assert.deepEqual(publicStatus, { browserRead: false }, "closed public CORS does not admit the owner credential");
     assert.ok(calls.some(call => call.route === "public" && call.path === "/api/device" && call.status === 404), "the public door refuses the actual owner-API preflight on the wire");

@@ -1321,13 +1321,11 @@ export default function Files({
 }
 
 // Why Reach can't hand files to a session, if it can't. Only Claude and Codex
-// take replies through this endpoint; Gemini CLI's sessions are read-only.
+// take replies through this endpoint.
 const cannotReply = (s: AgentSession) =>
   s.agent === "claude" || s.agent === "codex"
     ? ""
-    : s.agent === "gemini"
-      ? "Gemini CLI no longer answers personal Google accounts"
-      : `Reach can’t reply in ${agentLabel(s.agent)} chats yet`;
+    : `Reach can’t reply in ${agentLabel(s.agent)} chats yet`;
 
 // What's picked, in the folder's order.
 const shownPicked = (entries: FileEntry[], picked: string[]) =>

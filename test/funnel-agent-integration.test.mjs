@@ -853,3 +853,23 @@ macTest("the public door: shut to strangers, open to known keys, open to all onl
   assert.equal(gone.status, 401);
   assert.equal(gone.headers["reach-not-run"], "1");
 });
+
+// A preset agent needs this Mac's screen helpers (macOS only, like the other preset tests).
+macTest("an agent is told when the owner gives or takes away Always access", async (t) => {
+  const f = await setup(t);
+  const session = await f.join({
+    preset: "readonly", standing: true,
+    ttlSeconds: undefined, screen: undefined, commandRequests: undefined,
+  });
+  const always = await session.call("/api/device");
+  assert.equal(always.status, 200, JSON.stringify(always.body));
+  assert.equal(always.body.access.standing, true);
+  // The owner gives it an end time instead: the agent sees Always go away and
+  // stops keeping its session past the tab.
+  const until = Date.now() + 7200000;
+  f.reach.auth.changeAccess(session.clientId, { standing: false, expiresAt: until, folders: "keep" });
+  const timed = await session.call("/api/device");
+  assert.equal(timed.status, 200, JSON.stringify(timed.body));
+  assert.equal(timed.body.access.standing, undefined);
+  assert.equal(timed.body.access.expiresAt, until);
+});

@@ -35,9 +35,13 @@ export default function ChatSheet({
     const controls = () =>
       [
         ...(surface.current?.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled):not([hidden]), textarea:not(:disabled), select:not(:disabled), a[href]",
+          "button:not(:disabled), input:not(:disabled):not([hidden]), textarea:not(:disabled), select:not(:disabled), a[href], summary",
         ) || []),
-      ].filter((el) => !el.closest("[hidden]"));
+      ].filter((el) => {
+        if (el.closest("[hidden]")) return false;
+        const closed = el.closest("details:not([open])");
+        return !closed || closed.querySelector(":scope > summary") === el;
+      });
     (
       surface.current?.querySelector<HTMLElement>("textarea") || controls()[0]
     )?.focus();

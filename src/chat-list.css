@@ -639,7 +639,7 @@
   .chat-heading-actions { display: none; }
   .chat-mobile-header {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     min-height: 52px;
   }
@@ -954,5 +954,72 @@
   .chat-library .chat-flow-more {
     padding-left: 34px;
     font-size: 13px;
+  }
+}
+
+/* ── A row, with room to read ──────────────────────────────────────────────
+   This block comes last on purpose: it is the one that decides a row's
+   rhythm, so the rules above it can't quietly win. A chat list is scanned,
+   not read, and the numbers come from the usual places: Apple asks for a
+   44pt touch target and type no smaller than 11pt; Material puts a one-line
+   list item at 56 and a two-line one at 72, so 68 sits between them;
+   Refactoring UI asks that a second line be told apart by weight and colour
+   rather than by being squeezed.
+   So the title and its agent each get their own line with air between them,
+   and nothing is drawn between rows — space separates them, the way the
+   Claude and ChatGPT phone apps do it. ─────────────────────────────────── */
+.chat-library .chat-card {
+  align-items: center;
+  min-height: 60px;
+  gap: 12px;
+  padding: 10px;
+}
+.chat-library .chat-entry-logo {
+  flex: 0 0 32px;
+  height: 32px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--chat-ink) 5%, transparent);
+  opacity: 1;
+}
+/* The title carries the row; the agent under it is told apart by colour and
+   weight, not by shrinking (Refactoring UI). Desktop keeps the 4px the base
+   rule already gives it; only the phone, which had none, is set below. */
+.chat-library .chat-entry-copy > strong {
+  font-weight: 500;
+}
+.chat-library .chat-card:focus-visible {
+  outline: 2px solid var(--chat-ink);
+  outline-offset: -2px;
+}
+.chat-library .chat-entry-tail {
+  align-items: flex-end;
+  gap: 4px;
+  padding-top: 0;
+}
+@media (max-width: 600px) {
+  .chat-library .chat-card {
+    /* The row is the touch target, so it is half again Apple's 44pt
+       minimum; 68 reads as two lines with air, without costing a whole
+       extra row of the screen the way 72 would. */
+    min-height: 68px;
+    padding: 12px 10px;
+    gap: 13px;
+  }
+  .chat-library .chat-entry-copy {
+    gap: 3px;
+  }
+  .chat-library .chat-entry-copy > strong {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.33;
+  }
+  .chat-library .chat-card-time {
+    font-size: 12px;
+  }
+  /* Four 40px circles with 6px between them read as one blob; 8px is the
+     smallest gap that still tells them apart at arm's length. */
+  .app-shell .chat-list-top .chat-mobile-tools {
+    gap: 8px;
   }
 }

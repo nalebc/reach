@@ -33,11 +33,13 @@ import {
 import {
   activateFunnelTransport,
   capturePairingUrl,
-  probeFunnelOrigin,
+  funnelProbe,
+  type FunnelProbe,
   probePrivateOrigin,
 } from "./device-transport";
 import { bindPrivatePeer, installPrivateRouting, installTailnet, usePrivateWay, type TailnetNode } from "./tailnet-transport";
 import { watchNativeStart } from "./start-native";
+import { compactPeers, readPrivatePeers } from "./api";
 import { connectionLoading } from "./connection-loading";
 import reachMascot from "./assets/reach-mascot.svg";
 import {
@@ -607,6 +609,73 @@ async function faceMode(config: StartConfig, wasm: Promise<Response>) {
   await load();
 }
 
+// The Tailscale app's saved approval for this computer, on this phone.
+function hasAppApproval(config: StartConfig) {
+  const host = new URL(config.origin).hostname;
+  return compactPeers(readPrivatePeers("native")).some(peer => {
+    try { return new URL(peer.url).hostname === host; } catch { return false; }
+  });
+}
+
+const UNAVAILABLE_AFTER = 12000;
+// App first, then the public link; again soon, then every few seconds, and
+// at once when the phone comes back online or to the front. With
+// `untilUnavailable`, gives up (false) once nothing answered for a while, so a
+// phone that never had any route can still be offered a sign-in.
+function keepTrying(
+  ways: { app(): Promise<boolean>; public(): Promise<boolean> },
+  { untilUnavailable = false }: { untilUnavailable?: boolean } = {},
+) {
+  return new Promise<boolean>((resolve) => {
+    let timer = 0, tries = 0, busy = false, done = false, told = false;
+    const started = Date.now();
+    const finish = (opened = true) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", now);
+      window.removeEventListener("pageshow", now);
+      window.removeEventListener("focus", now);
+      document.removeEventListener("visibilitychange", now);
+      startupConnection.signal.removeEventListener("abort", stop);
+      resolve(opened);
+    };
+    const stop = () => finish();
+    const attempt = async () => {
+      if (done || busy) return;
+      if (workspaceStarted || startupConnection.signal.aborted) return finish();
+      clearTimeout(timer);
+      if (document.hidden) return;
+      busy = true;
+      try {
+        if (await ways.app() || await ways.public()) return finish();
+      } catch { /* The next try asks again. */ }
+      finally { busy = false; }
+      if (done) return;
+      tries++;
+      // Nothing answers for a while (computer asleep, Reach stopped): say so
+      // instead of a connecting screen that looks frozen. Trying goes on.
+      if (!told && Date.now() - started >= UNAVAILABLE_AFTER) {
+        if (untilUnavailable) return finish(false);
+        told = true;
+        render({
+          title: "Reach isn’t available right now",
+          detail: "Make sure your computer is on and Reach is running. Reach opens by itself as soon as it answers.",
+          action: { label: "Try again", onClick: now },
+        });
+      }
+      timer = window.setTimeout(attempt, Math.min(5000, 1000 * tries));
+    };
+    const now = () => { void attempt(); };
+    window.addEventListener("online", now);
+    window.addEventListener("pageshow", now);
+    window.addEventListener("focus", now);
+    document.addEventListener("visibilitychange", now);
+    startupConnection.signal.addEventListener("abort", stop, { once: true });
+    timer = window.setTimeout(attempt, 1000);
+  });
+}
+
 async function main() {
   // Signing in with Face ID again: this browser's old device goes first.
   forgetIfFresh();
@@ -696,6 +765,16 @@ async function main() {
     first && first !== config.origin
       ? { ...config, origin: first, instance: "" }
       : config;
+  const openPrivate = async () => {
+    if (!claimWorkspace()) return;
+    capturePairingUrl(true);
+    rememberPrivateConfig(config);
+    installPrivateRouting();
+    usePrivateWay("native");
+    delete document.documentElement.dataset.connection;
+    setHomeOrigin(config.home || location.origin);
+    await openReach(() => import("./main"), view);
+  };
   // 1. Try private Tailscale first with a fast bounded probe (<=850ms).
   if ((guest || !config.home) && (await probeDirect(target))) {
     location.replace(
@@ -705,8 +784,9 @@ async function main() {
     );
     return;
   }
+  let nativeStart: ReturnType<typeof watchNativeStart> | null = null;
   if (!guest && config.home === location.origin) {
-    const native = watchNativeStart(config, (peer) => {
+    const native = nativeStart = watchNativeStart(config, (peer) => {
       if (!claimWorkspace()) return;
       capturePairingUrl(true);
       rememberPrivateConfig(config);
@@ -733,14 +813,7 @@ async function main() {
         location.replace(directUrl(config, { pathname: location.pathname, hash: originalHash }));
         return;
       }
-      if (!claimWorkspace()) return;
-      capturePairingUrl(true);
-      rememberPrivateConfig(config);
-      installPrivateRouting();
-      usePrivateWay("native");
-      delete document.documentElement.dataset.connection;
-      setHomeOrigin(config.home);
-      await openReach(() => import("./main"), view);
+      await openPrivate();
       return;
     }
   }
@@ -749,13 +822,7 @@ async function main() {
     ? `https://${new URL(guest.invites[0].origin).hostname}`
     : ownOrigin(config);
   const legacyTailnetMock = !!(globalThis as { reachTailnet?: unknown }).reachTailnet;
-  if (
-    !legacyTailnetMock &&
-    (await probeFunnelOrigin(publicOrigin, {
-      timeoutMs: 1500,
-      expectedInstance: guest ? "" : config.instance,
-    }))
-  ) {
+  const openPublic = async () => {
     if (!claimWorkspace()) return;
     if (!guest) capturePairingUrl(true);
     rememberPrivateConfig(config);
@@ -763,7 +830,43 @@ async function main() {
     document.documentElement.dataset.connection = "funnel";
     setHomeOrigin(publicOrigin);
     await openReach(() => import("./main"), view);
+  };
+  const publicProbe = async (timeoutMs: number): Promise<FunnelProbe> => legacyTailnetMock ? "absent" : funnelProbe(publicOrigin, {
+    timeoutMs,
+    expectedInstance: guest ? "" : config.instance,
+  });
+  const publicAnswers = async (timeoutMs: number) => (await publicProbe(timeoutMs)) === "ok";
+  const firstPublic = await publicProbe(1500);
+  if (firstPublic === "ok") {
+    await openPublic();
     return;
+  }
+  // A phone with the Tailscale app's approval never starts the in-page node
+  // (35 MB; on iOS it got the page killed). Keep trying the app, then the
+  // public link, until one answers. The user only sees Reach connecting.
+  // A phone with no in-page sign-in of its own (first open, or the public link
+  // only) does the same while the public link is just slow; the browser's own
+  // Tailscale sign-in is offered only after nothing has answered for a while,
+  // or at once when this computer has no public link gateway (older Reach).
+  const ownNode = !!storeFor("reach.tailnet:").getState("_current-profile");
+  if (!guest && (hasAppApproval(config) || (!ownNode && firstPublic === "silent"))) {
+    const opened = await keepTrying({
+      app: async () => {
+        await nativeStart?.check();
+        if (workspaceStarted) return true;
+        const hit = await probePrivateOrigin([config.home, config.origin], { timeoutMs: 850, expectedInstance: config.instance });
+        if (!hit || workspaceStarted) return workspaceStarted;
+        if (hit !== location.origin) location.replace(directUrl(config, { pathname: location.pathname, hash: originalHash }));
+        else await openPrivate();
+        return true;
+      },
+      public: async () => {
+        if (!await publicAnswers(2500) || workspaceStarted) return workspaceStarted;
+        await openPublic();
+        return true;
+      },
+    }, { untilUnavailable: !hasAppApproval(config) });
+    if (opened || workspaceStarted || startupConnection.signal.aborted) return;
   }
   // 3. Compatibility fallback for older hosts without the signed Funnel device gateway.
   let used = false;

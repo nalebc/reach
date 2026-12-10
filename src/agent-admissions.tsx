@@ -10,6 +10,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { post, request, type Peer } from "./api";
+import { usePageVisible } from "./page-visible";
 import { requestDeadline } from "./request-deadline";
 import {
   faceIdError,
@@ -92,12 +93,16 @@ export function useAgentAdmissions(
   try {
     fingerprint = changes ? JSON.parse(changes).agentAdmissions : undefined;
   } catch {}
+  const visible = usePageVisible();
   useEffect(() => {
     setAdmissions([]);
     setOpened(null);
   }, [peer.url, peer.token, enabled]);
   useEffect(() => {
-    if (!enabled) return;
+    // Away, this reads nothing: a phone in a pocket asked the Mac who was
+    // waiting every three seconds. Back, it reads once straight away, so the
+    // list is never the one from before the phone was put down (Dec 6).
+    if (!enabled || !visible) return;
     const controller = new AbortController();
     let fetching = false;
     const refresh = async () => {
@@ -136,7 +141,7 @@ export function useAgentAdmissions(
       controller.abort();
       clearInterval(timer);
     };
-  }, [peer.url, peer.token, enabled, fingerprint]);
+  }, [peer.url, peer.token, enabled, fingerprint, visible]);
   const selected = enabled ? opened : null;
   const items: NeedItem[] = enabled
     ? admissions.map((admission) => ({

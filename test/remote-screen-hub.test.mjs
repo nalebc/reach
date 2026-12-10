@@ -476,3 +476,51 @@ test("on Windows a guest never gets FFmpeg's video: still images instead, with w
   const own = async () => ({ source: "windows", file: "x.exe", label: "H.264", why: "" });
   assert.equal((await videoFor("h264", { platform: "win32", choose: own, privateView: true })).format, "h264");
 });
+
+// Bug bash #7, on the protocol the phone actually uses (the modern hub, not
+// the older ScreenBroadcast). A phone that went away without closing (locked,
+// out of signal) acknowledges nothing, and a viewer with nothing pending is
+// never failed for silence: it held one of the four places until TCP noticed
+// minutes later, and the phone's own reconnect was refused with "Four screen
+// viewers are already connected." Reach now asks a quiet viewer whether it is
+// there, and one unanswered ask frees its place.
+test("a quiet screen viewer is asked whether it is there, and one unanswered ask frees its place", async () => {
+  const hub = new RemoteScreenHub({}, async () => () => ({ next: async () => video(true), stop() {} }));
+  // A socket that answers pings, unless it has gone away: closing it takes it
+  // out of the hub's list, as server/index.mjs does on close.
+  const phone = (answers = true) => {
+    const ws = socket();
+    ws.pings = 0;
+    ws.ping = () => { ws.pings++; if (answers) for (const run of ws.pongs) run(); };
+    ws.pongs = [];
+    ws.on = (event, run) => { if (event === "pong") ws.pongs.push(run); };
+    ws.terminate = () => { ws.readyState = 3; hub.remove(ws); };
+    return ws;
+  };
+  const options = { display: "1", format: "h264" };
+  const here = [phone(), phone(), phone()];
+  const gone = phone(false);
+  for (const ws of [...here, gone]) await hub.add(ws, () => true, options);
+  assert.equal(hub.viewers.size, 4, "all four places taken");
+  await assert.rejects(hub.add(phone(), () => true, options), { status: 429 });
+
+  const [group] = hub.groups.values();
+  const quiet = () => { for (const [, v] of group.viewers) v.askedAt = Date.now() - 10001; };
+  // Asked once: every phone still there answers, the one that went away can't.
+  quiet();
+  await until(() => gone.pings >= 1);
+  assert.ok(here.every((ws) => ws.pings >= 1), "every viewer is asked");
+  assert.equal(group.viewers.get(gone).alive, false, "the one that went away never answered");
+  assert.ok(here.every((ws) => group.viewers.get(ws).alive), "the others did");
+  // Asked again with no answer: only that viewer's place is freed.
+  quiet();
+  await until(() => !hub.viewers.has(gone));
+  assert.equal(gone.readyState, 3, "its socket is ended, which frees its place");
+  assert.equal(hub.viewers.size, 3);
+  for (const ws of here) assert.ok(hub.viewers.has(ws), "nobody else is dropped");
+  // And the phone can come back.
+  const back = phone();
+  await hub.add(back, () => true, options);
+  assert.ok(hub.viewers.has(back), "its reconnect is accepted");
+  hub.stop();
+});

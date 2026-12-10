@@ -34,6 +34,8 @@ const tools = [
     icon: MessageCircle,
   },
 ];
+// Chat is a tab of its own: a Home shortcut, but not listed again in Tools.
+const onTabs = new Set(["sessions"]);
 const PIN_KEY = "reach.pinnedTools";
 
 // Preferences stay on this client. Access is checked again on every render,
@@ -244,13 +246,11 @@ export default function ToolsPage({
   pinned,
   onNavigate,
   onTogglePin,
-  waiting = 0,
 }: Props & {
   onTogglePin: (id: string) => void;
-  waiting?: number;
 }) {
   const [feedback, setFeedback] = useState("");
-  const shown = tools.filter((t) => pageAccessible(t.id, features));
+  const shown = tools.filter((t) => !onTabs.has(t.id) && pageAccessible(t.id, features));
   return (
     <section className="tools-page" aria-labelledby="tools-title">
       <header>
@@ -272,11 +272,7 @@ export default function ToolsPage({
                   </span>
                   <span className="tool-copy">
                     <strong>{label}</strong>
-                    <small>
-                      {id === "sessions" && waiting
-                        ? `${waiting} ${waiting === 1 ? "conversation needs" : "conversations need"} you`
-                        : description}
-                    </small>
+                    <small>{description}</small>
                   </span>
                   <ChevronRight size={18} aria-hidden="true" />
                 </button>

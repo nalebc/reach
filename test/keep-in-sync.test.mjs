@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import { createCodexDaemon, parseDaemonVersion, olderVersion, serviceVersionOf } from "../server/agent-sessions/codex-daemon.mjs";
 import { createCodexSessions } from "../server/agent-sessions/codex.mjs";
-import { agentSource, codexServiceSource, createKeepInSync, describe, openClawSource, syncNotification } from "../server/keep-in-sync.mjs";
+import { agentSource, codexServiceSource, createKeepInSync, describe, syncNotification } from "../server/keep-in-sync.mjs";
 import { sealNotification, notificationPush } from "../server/notification-items.mjs";
 import { spawnable } from "../server/agent-cli.mjs";
 import { createReach } from "../server/index.mjs";
@@ -168,7 +168,6 @@ function syncWith({ dataDir = null, working = [], behind = true, update } = {}) 
         working: () => working,
       }),
       agentSource("claude", { updates: { status: async () => ({ state: "current", installed: "2.1.295", latest: "2.1.295" }) }, update: async () => ran.push("claude") }),
-      openClawSource({ tooOld: () => null }),
     ],
   });
   return { sync, ran };

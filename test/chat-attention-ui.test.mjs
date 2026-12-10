@@ -9,10 +9,10 @@ const peer = {
   url: "https://reach.test",
   token: "test",
 };
-const health = ["codex", "claude", "openclaw"].map((agent) => ({
+const health = ["codex", "claude", "antigravity"].map((agent) => ({
   agent,
   // As the Mac names it (server/agent-sessions KNOWN_AGENTS).
-  ...(agent === "openclaw" && { name: "OpenClaw" }),
+  ...(agent === "antigravity" && { name: "Antigravity" }),
   installed: true,
   signedIn: true,
   supported: true,
@@ -53,12 +53,6 @@ let dom,
 const routes = {
   "/api/push": () => ({ key: "test" }),
   "/api/notifications": () => ({ items, unavailable: [] }),
-  "/api/sessions/openclaw/overview": () => ({
-    connected: true,
-    sessions: [],
-    approvals: [],
-    version: null,
-  }),
 };
 before(async () => {
   dom = await startDom({ routes });
@@ -207,11 +201,13 @@ test("incoming requests highlight the phone app picker and other app shortcut wi
   );
 });
 
-test("the global inbox counts background OpenClaw requests and opens the exact chat from the phone bell", async () => {
+test("the global inbox counts a request from a chat the open app isn't showing and opens that exact chat", async () => {
+  // Its chat isn't in the list on screen (another folder, another day): the
+  // bell still counts it and opens it, not whatever is open.
   items = [
-    notification("openclaw", "agent:main:whatsapp:group:123", {
-      id: "openclaw:approval-1",
-      title: "OpenClaw needs your approval",
+    notification("claude", "away-in-another-folder", {
+      id: "chat:claude:away-in-another-folder",
+      title: "Claude Code needs your approval",
     }),
   ];
   let opened;
@@ -221,13 +217,13 @@ test("the global inbox counts background OpenClaw requests and opens the exact c
     },
   });
   assert.equal(
-    attention("OpenClaw").querySelector(".chat-attention-count").textContent,
+    attention("Claude Code").querySelector(".chat-attention-count").textContent,
     "1",
   );
   assert.match(bell().getAttribute("aria-label"), /1 need your attention/);
   await openAppMenu();
   assert.equal(
-    mobileApp("OpenClaw").getAttribute("aria-description"),
+    mobileApp("Claude Code").getAttribute("aria-description"),
     "1 request needs you",
   );
   $(".chat-app-current").click();
@@ -241,8 +237,8 @@ test("the global inbox counts background OpenClaw requests and opens the exact c
   await settle();
   assert.deepEqual(opened, {
     page: "sessions",
-    agent: "openclaw",
-    id: "agent:main:whatsapp:group:123",
+    agent: "claude",
+    id: "away-in-another-folder",
   });
   assert.deepEqual(calls, []);
 });
@@ -262,7 +258,7 @@ test("a request represented in both live feeds counts once, and an inbox wake cl
   assert.equal($(".notification-count"), null);
 });
 
-test("Codex stays highlighted while browsing OpenClaw, and double tapping Allow once sends the exact revision once", async () => {
+test("Codex stays highlighted while browsing another app, and double tapping Allow once sends the exact revision once", async () => {
   const id = "chat:codex:current:prompt:command";
   const revision = "a".repeat(64);
   items = [
@@ -281,12 +277,13 @@ test("Codex stays highlighted while browsing OpenClaw, and double tapping Allow 
       },
     }),
   ];
-  // Use the actual app menu so this also covers the transition to OpenClaw.
+  // Use the actual app menu so this also covers the move to another app.
   await mount([session("codex", "current")]);
   await openAppMenu();
-  mobileApp("OpenClaw").click();
+  mobileApp("Antigravity").click();
   await settle();
-  assert.ok($(".claw-library"));
+  const browsing = () => dom.window.localStorage.getItem("reach.chatAgent");
+  assert.equal(browsing(), "antigravity");
   assert.equal(
     attention("Codex").querySelector(".chat-attention-count").textContent,
     "1",
@@ -307,7 +304,7 @@ test("Codex stays highlighted while browsing OpenClaw, and double tapping Allow 
     },
   ]);
   assert.equal(attention("Codex"), null);
-  assert.ok($(".claw-library"));
+  assert.equal(browsing(), "antigravity", "answering it never moved the app");
 });
 
 test("a stale permission keeps its badge and displays the rejection instead of claiming it was approved", async () => {

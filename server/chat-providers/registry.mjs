@@ -137,6 +137,17 @@ export const PROVIDER_PRESETS = [
     ],
   },
   {
+    id: "experiential",
+    name: "Experiential Labs",
+    kind: "api",
+    protocol: "openai",
+    baseUrl: "https://api.experientiallabs.ai/api/v1",
+    envKey: "EXPLABS_API_KEY",
+    requiresKey: true,
+    description: "Hosted model gateway",
+    defaultModels: [],
+  },
+  {
     id: "xai",
     name: "xAI (Grok)",
     kind: "api",
@@ -583,7 +594,7 @@ export async function fetchProviderModels(provider, { fetchImpl = fetch, timeout
       : [];
   const models = raw
     .map((m) => {
-      const id = String(m?.id || m?.name || "").trim();
+      const id = String((provider.preset === "experiential" ? m?.canonical_slug : "") || m?.id || m?.name || "").trim();
       if (!id) return null;
       const name = String(m?.display_name || m?.name || m?.model_spec?.name || id).trim();
       const desc =
@@ -907,7 +918,7 @@ export function createChatProviders({
       if (!raw) throw Object.assign(new Error("Paste an API key or server URL first."), { status: 400 });
 
       // Support pasting a local/remote OpenAI-compatible URL directly in the same box!
-      if (/^https?:\/\//i.test(raw)) {
+      if (!preferredPreset && /^https?:\/\//i.test(raw)) {
         const cleanUrl = normalizeBaseUrl(raw, "openai");
         const parsed = new URL(cleanUrl);
         const hostLabel = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost"
@@ -925,106 +936,41 @@ export function createChatProviders({
         return { provider: resolveInternal(saved.id) ? toPublic(resolveInternal(saved.id)) : saved, modelCount: tested.modelCount, models: tested.models };
       }
 
-      const exactId = detectPresetIdFromKey(raw);
-      const apiPresets = PROVIDER_PRESETS.filter((p) => p.kind === "api");
-      if (exactId) {
-        const preset = PRESET_BY_ID.get(exactId);
-        const saved = this.upsert({
-          id: preset.id,
-          preset: preset.id,
-          name: preset.name,
-          kind: "api",
-          protocol: preset.protocol,
-          baseUrl: preset.baseUrl,
-          apiKey: raw,
-        });
-        const tested = await this.test({ id: saved.id }).catch(() => ({
-          modelCount: preset.defaultModels?.length || 0,
-          models: preset.defaultModels || [],
-        }));
-        return {
-          provider: toPublic(resolveInternal(saved.id)),
-          modelCount: tested.modelCount,
-          models: tested.models,
-          detectedPreset: preset.id,
-        };
+      const id = preferredPreset || detectPresetIdFromKey(raw);
+      const preset = PRESET_BY_ID.get(id);
+      if (!preset || preset.kind !== "api") {
+        throw Object.assign(new Error("Choose the provider that issued this API key."), { status: 400 });
       }
-
-      // Ambiguous key (e.g. sk-... or raw token used by Venice, OpenAI, DeepSeek, Mistral, Together, etc.):
-      // probe candidate endpoints in parallel so the user never has to guess which provider to pick!
-      const priorityOrder = [
-        ...(preferredPreset ? [preferredPreset] : []),
-        "venice",
-        "openai",
-        "deepseek",
-        "openrouter",
-        "anthropic",
-        "mistral",
-        "together",
-        "groq",
-        "xai",
-        "fireworks",
-        "perplexity",
-        "cohere",
-        "huggingface",
-        "cerebras",
-        "nvidia",
-        "moonshot",
-      ];
-      const seen = new Set();
-      const candidates = priorityOrder
-        .filter((id) => !seen.has(id) && seen.add(id))
-        .map((id) => PRESET_BY_ID.get(id))
-        .filter(Boolean);
-
-      const probeResults = await Promise.all(
-        candidates.map(async (preset) => {
-          try {
-            const models = await fetchProviderModels(
-              {
-                id: preset.id,
-                preset: preset.id,
-                protocol: preset.protocol,
-                baseUrl: preset.baseUrl,
-                apiKey: raw,
-              },
-              { fetchImpl, timeoutMs: 4000 },
-            );
-            return models.length > 0 ? { preset, models } : null;
-          } catch {
-            return null;
-          }
-        }),
-      );
-
-      const winner = probeResults.find(Boolean);
-      if (winner) {
-        const saved = this.upsert({
-          id: winner.preset.id,
-          preset: winner.preset.id,
-          name: winner.preset.name,
-          kind: "api",
-          protocol: winner.preset.protocol,
-          baseUrl: winner.preset.baseUrl,
-          apiKey: raw,
-        });
-        modelCache.set(saved.id, { at: now(), models: winner.models, reachable: true, error: "" });
-        return {
-          provider: toPublic(resolveInternal(saved.id)),
-          modelCount: winner.models.length,
-          models: winner.models.slice(0, 80),
-          detectedPreset: winner.preset.id,
-        };
+      const input = {
+        id,
+        preset: id,
+        name: preset.name,
+        kind: "api",
+        protocol: preset.protocol,
+        baseUrl: preset.baseUrl,
+        apiKey: raw,
+      };
+      let models;
+      try {
+        // Gateway model catalogs can be public. Verify the key separately.
+        if (id === "experiential" || id === "openrouter") {
+          await fetchJson(buildSafeProviderEndpoint(input, "/key"), {
+            headers: { Authorization: `Bearer ${cleanString(raw)}` },
+            fetchImpl,
+          });
+        }
+        models = await fetchProviderModels(input, { fetchImpl });
+      } catch {
+        throw Object.assign(new Error(`Could not verify the API key or load models from ${preset.name}.`), { status: 400 });
       }
-
-      // If a preferred preset was given (or fallback to Venice/OpenAI), surface a clear message.
-      const fallback = PRESET_BY_ID.get(preferredPreset) || apiPresets[0];
-      throw Object.assign(
-        new Error(
-          `Could not verify that key automatically against Venice, OpenAI, Claude, DeepSeek, or OpenRouter. Check the key or pick ${fallback?.name || "a provider"} manually.`,
-        ),
-        { status: 400 },
-      );
+      const saved = this.upsert(input);
+      modelCache.set(saved.id, { at: now(), models, reachable: true, error: "" });
+      return {
+        provider: toPublic(resolveInternal(saved.id)),
+        modelCount: models.length,
+        models: models.slice(0, 80),
+        detectedPreset: id,
+      };
     },
   };
 }

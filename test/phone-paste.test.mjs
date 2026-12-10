@@ -17,8 +17,8 @@ const recorder = () => {
 test("a Windows PC gets ctrl+V, a Mac ⌘V", async () => {
   const pc = recorder();
   assert.equal(
-    await pasteFromPhone(Promise.resolve("hi"), pc.send, "win32"),
-    "pasted",
+    (await pasteFromPhone(Promise.resolve("hi"), pc.send, "win32")).from,
+    "phone",
   );
   assert.deepEqual(pc.sent.at(-1), {
     type: "key",
@@ -53,4 +53,25 @@ test("a refused read or text too long sends nothing and says why", async () => {
     /too long/,
   );
   assert.deepEqual(r.sent, []);
+});
+
+test("an empty phone, or the text Reach last saw there, pastes the computer's own clipboard", async () => {
+  for (const [text, lastSeen] of [["", undefined], ["same", "same"]]) {
+    const r = recorder();
+    const done = await pasteFromPhone(Promise.resolve(text), r.send, "darwin", { lastSeen });
+    assert.equal(done.from, "computer");
+    assert.deepEqual(r.sent, [{ type: "key", key: "v", modifiers: ["meta"] }]);
+  }
+});
+
+test("new phone text goes onto the computer, then the given paste key", async () => {
+  const r = recorder();
+  let pressed = 0;
+  const done = await pasteFromPhone(Promise.resolve("new"), r.send, "darwin", {
+    lastSeen: "old",
+    press: () => pressed++,
+  });
+  assert.deepEqual(done, { from: "phone", text: "new" });
+  assert.deepEqual(r.sent, [{ type: "clipboard-write", text: "new" }]);
+  assert.equal(pressed, 1);
 });

@@ -68,7 +68,7 @@ function burstTrace() {
         ["eventType", ["change", "rename", "other"]],
         ["root", ["codex", "claude", "other"]],
         ["category", ["probe", "queue", "history", "transcript", "other"]],
-        ["agent", ["codex", "claude", "gemini", "other"]],
+        ["agent", ["codex", "claude", "other"]],
         ["newsKind", ["queue", "history", "settings", "rollout", "status", "app", "projects", "other"]],
       ]) if (Object.hasOwn(values, key)) event[key] = allowed.includes(values[key]) ? values[key] : "other";
       const counter = counters[kind];
@@ -157,7 +157,6 @@ async function nativeBurst(t, mode = "native") {
     claudeProjects,
     claudeSessions: path.join(root, "claude-sessions"),
     claudeAppRecords: path.join(root, "claude-app-records"),
-    geminiHome: path.join(root, "gemini"),
     debounceMs: 40,
   });
   const news = [];
@@ -261,7 +260,7 @@ for (const spread of [false, true]) {
     const callbacks = new Map(), news = [], delivered = [], oracle = queueDeliveryOracle();
     let modelMs = 0, deliveryID = 0, activeDeliveryID = null;
     const watcher = createAgentWatch({
-      codexHome: "/c", claudeProjects: "/p", claudeSessions: "/s", claudeAppRecords: "/r", geminiHome: "/g", debounceMs: 40,
+      codexHome: "/c", claudeProjects: "/p", claudeSessions: "/s", claudeAppRecords: "/r", debounceMs: 40,
       watch: (dir, _options, listener) => (callbacks.set(dir, listener), { close() {} }),
     });
     t.after(() => watcher.close());
@@ -362,7 +361,6 @@ test("an agent that isn't installed is simply not watched", () => {
       claudeProjects: path.join(root, "claude"),
       claudeSessions: path.join(root, "claude-sessions"),
       claudeAppRecords: path.join(root, "claude-app-records"),
-      geminiHome: path.join(root, "gemini"),
     });
     watch.onChange(() => {});
     watch.close();
@@ -415,32 +413,6 @@ test("the Codex app saving its choices (the permission mode it's in) is news", (
   watch.close();
 });
 
-for (const windowsPaths of [false, true]) {
-test(`Gemini JSON and JSONL writes and project changes wake histories in one burst${windowsPaths ? " (Windows path model)" : ""}`, async t => {
-  // Exercise Windows separator handling on every host, through the same
-  // production watch/filter/debounce path. No native provider files run.
-  if (windowsPaths) t.mock.method(path, "join", path.win32.join);
-  const callbacks = new Map(), news = [], geminiHome = "/g";
-  const transcripts = path.join(geminiHome, "tmp");
-  const watcher = createAgentWatch({
-    geminiHome, debounceMs: 20,
-    watch: (dir, options, listener) => (callbacks.set(dir, listener), { close() {} }),
-  });
-  t.after(() => watcher.close());
-  watcher.onChange(n => news.push(n));
-  callbacks.get(transcripts)("change", path.join("app", "chats", "session-2026-10-08T00-00-11111111.jsonl"));
-  assert.deepEqual(news, [{ agent: "gemini", kind: "history" }]);
-  callbacks.get(transcripts)("rename", path.join("app", "chats", "session-2026-10-08T00-00-22222222.json"));
-  callbacks.get(transcripts)("change", path.join("app", "logs.json"));
-  callbacks.get(geminiHome)("change", "oauth_creds.json");
-  assert.equal(news.length, 1);
-  await new Promise(r => setTimeout(r, 35));
-  assert.equal(news.length, 2);
-  callbacks.get(geminiHome)("change", "projects.json");
-  assert.deepEqual(news.at(-1), { agent: "gemini", kind: "projects" });
-});
-}
-
 test("a folder that appears after Reach starts (an agent installed later) is watched once it's there", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-watch-"));
   const claudeProjects = path.join(root, "claude");
@@ -449,7 +421,6 @@ test("a folder that appears after Reach starts (an agent installed later) is wat
     claudeProjects,
     claudeSessions: path.join(root, "claude-sessions"),
     claudeAppRecords: path.join(root, "claude-app-records"),
-    geminiHome: path.join(root, "gemini"),
     debounceMs: 40,
     retryMs: 50,
   });
@@ -486,7 +457,6 @@ test("a missing-root watcher that fails silently is retried after an agent is in
     claudeProjects,
     claudeSessions: path.join(root, "claude-sessions"),
     claudeAppRecords: path.join(root, "claude-app-records"),
-    geminiHome: path.join(root, "gemini"),
     debounceMs: 40,
     retryMs: 50,
   });
@@ -515,8 +485,7 @@ for (const replacement of ["remove and recreate", "move away", "atomic replaceme
     const news = [];
     const watcher = createAgentWatch({
       codexHome: path.join(root, "codex"), claudeProjects: projects,
-      claudeSessions: path.join(root, "sessions"), claudeAppRecords: path.join(root, "records"),
-      geminiHome: path.join(root, "gemini"), retryMs: 50, debounceMs: 20,
+      claudeSessions: path.join(root, "sessions"), claudeAppRecords: path.join(root, "records"), retryMs: 50, debounceMs: 20,
     });
     watcher.onChange(n => news.push(n));
     const writeUntilHeard = async () => {
@@ -559,7 +528,7 @@ for (const replacement of ["remove and recreate", "move away", "atomic replaceme
 test("one failed watcher gets one retry, and closing cancels every pending retry", async () => {
   const calls = new Map(), watchers = new Map();
   const watch = createAgentWatch({
-    codexHome: "/c", claudeProjects: "/p", claudeSessions: "/s", claudeAppRecords: "/r", geminiHome: "/g",
+    codexHome: "/c", claudeProjects: "/p", claudeSessions: "/s", claudeAppRecords: "/r",
     retryMs: 40,
     watch: dir => {
       calls.set(dir, (calls.get(dir) || 0) + 1);
@@ -591,8 +560,7 @@ test("a queued root event after close cannot emit errors or transcript news", as
   });
   const watcher = createAgentWatch({
     codexHome: path.join(root, "codex"), claudeProjects: root,
-    claudeSessions: path.join(root, "sessions"), claudeAppRecords: path.join(root, "records"),
-    geminiHome: path.join(root, "gemini"), retryMs: 40,
+    claudeSessions: path.join(root, "sessions"), claudeAppRecords: path.join(root, "records"), retryMs: 40,
   });
   const news = [];
   watcher.onChange(n => news.push(n));

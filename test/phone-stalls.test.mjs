@@ -18,6 +18,10 @@ test("a report keeps only its known fields, each bounded; anything else is dropp
     text: "a chat's words", label: "Secret plan.txt", cookie: "x" }), at);
   assert.deepEqual(Object.keys(kept).sort(), ["at", "build", "dialogs", "focused", "inert", "interactive", "kind", "ms", "page", "pinned", "receivedAt", "route", "target", "under", "visible"]);
   assert.equal(kept.under, "div[dialog].stuck-overlay");
+  // Whether the control was disabled or switched on: kept, only as yes or no.
+  const control = cleanStall(report({ kind: "repeat-taps", interactive: true, disabled: true, pressed: false }), at);
+  assert.deepEqual([control.disabled, control.pressed], [true, false]);
+  assert.equal(cleanStall(report({ disabled: "yes", pressed: 1 }), at).disabled, undefined);
   // A field holding words, not Reach's own names, is emptied.
   assert.equal(cleanStall(report({ target: 'button "Pay $5"' }), at).target, undefined);
   assert.equal(cleanStall(report({ page: "x".repeat(41) }), at).page, "");

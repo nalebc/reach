@@ -101,11 +101,21 @@ watchStalls(async (reports) => { const answer = window.__answer || "taken"; if (
   for (let i = 0; i < 3; i++) { await tap(140, 130); await pause(150); }
   const pressed = await until((r) => r.kind === "repeat-taps" && r.under === "button.tool-open", "three taps on the button");
   assert.equal(pressed[0].interactive, true);
+  assert.equal(pressed[0].disabled, false, "a control that could answer");
+  // The same button disabled: the report says so (Nov 29: which repeated
+  // taps hit a control that couldn't answer).
+  await tab.evaluate(`document.querySelector(".tool-open").disabled = true`);
+  await pause(4100);
+  for (let i = 0; i < 3; i++) { await tap(140, 130); await pause(150); }
+  await until((r) => r.kind === "repeat-taps" && r.disabled === true, "three taps on the disabled button");
+  await tab.evaluate(`document.querySelector(".tool-open").disabled = false`);
 
   // A tap the page swallowed: no click ever came.
   await tab.evaluate(`document.querySelector(".eats-click").addEventListener("touchend", (e) => e.preventDefault())`);
   await tap(140, 330);
-  const [swallowed] = await until((r) => r.kind === "no-click", "a tap without a click");
+  // Match this tap's own report: taps on the disabled button above can also
+  // end without a click, and a slow runner may report them late.
+  const [swallowed] = await until((r) => r.kind === "no-click" && r.under === "div.eats-click", "a tap without a click");
   assert.equal(swallowed.under, "div.eats-click");
 
   // Nothing of the page's words or labels in any report.

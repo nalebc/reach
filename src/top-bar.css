@@ -164,7 +164,7 @@
     box-shadow: 0 1px var(--bar-line);
   }
   .app-shell .chat-mobile-header {
-    grid-template-columns: var(--bar-button) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     height: var(--bar-height);
     min-height: 0;
   }

@@ -39,7 +39,7 @@ function mock(agents) {
     calls.push([init.method || "GET", route, body]);
     if (route === "/api/browser/agents") return reply({ agents: agents(), at: Date.now() });
     if (route === "/api/agents/browser-requests" || route === "/api/agents/browser-terminal-history" || route === "/api/agents/admissions") return reply([]);
-    if (route === "/api/agents/browser-options") return reply({ terminals: [], desktopAvailable: true, presetApps: [{ ...chrome, running: true, protected: false }, { id: "/System/Applications/Messages.app", name: "Messages", bundleId: "com.apple.MobileSMS", running: true, protected: false }] });
+    if (route === "/api/agents/browser-options") return reply({ terminals: [], desktopAvailable: true, presetApps: [{ ...chrome, running: true, protected: false }, { id: "/System/Applications/Messages.app", name: "Messages", bundleId: "com.apple.MobileSMS", running: true, protected: false }], maxFunnelSeconds: 86400, standingAllowed: true });
     if (route === "/api/browser/agents/pause") return reply({ clientId: body.clientId, paused: body.paused });
     if (route === "/api/browser/agents/reopen") return reply({ clientId: body.clientId, joinBy: Date.now() + 900000 });
     if (route.startsWith("/api/guests/") && route.endsWith("/access")) return reply({ id: "muse-1", scopes: [], policy: { preset: body.preset } });
@@ -143,4 +143,72 @@ test("an older Full control grant explains re-invitation and offers no pause or 
   await dom.waitFor(() => /Create a new invitation to approve unrestricted access/.test(view.container.textContent));
   assert.equal(button(view.container, "Pause"), undefined);
   assert.equal(button(view.container, "Edit access"), undefined);
+});
+
+// Editing an agent's time is not limited to what it was invited for: every
+// duration the invitation offers is here, up to Always. "If granted 30 min I
+// can grant forever if I want."
+const durationsIn = (sheet) =>
+  dom.waitFor(() => {
+    const group = sheet.querySelector('[aria-label="How long access lasts"]');
+    return group && button(group, "Always") ? group : null;
+  });
+const timed = ({ policy = {}, ...extra } = {}) => session("muse-1", {
+  preset: "readonly",
+  browserTransport: "funnel",
+  expiresAt: Date.now() + 1800000,
+  ...extra,
+  policy: { invite: true, browser: true, preset: "readonly", roots: ["/Users/me"], ...policy },
+});
+const openEditor = async (client) => {
+  const view = await dom.render(editor(client));
+  views.add(view);
+  return dom.waitFor(() => dom.document.querySelector('[aria-label="Edit agent access"]'));
+};
+const savedBody = (calls) =>
+  dom.waitFor(() => calls.find(([method, route]) => method === "POST" && route === "/api/guests/muse-1/access"));
+
+test("Edit access offers longer than the invitation, and Always", async () => {
+  const agent = timed();
+  const calls = mock(() => [agent]);
+  const sheet = await openEditor(agent);
+  const durations = await durationsIn(sheet);
+  assert.deepEqual(
+    [...durations.querySelectorAll("button")].map((entry) => entry.textContent.trim()),
+    ["15 min", "30 min", "1 hr", "4 hr", "1 day", "Always"],
+  );
+  await click(button(durations, "1 day"));
+  await click(button(sheet, "Save"));
+  const saved = await savedBody(calls);
+  assert.ok(saved[2].expiresAt > Date.now() + 23 * 3600000, "a day, well past the 30 minutes it was invited for");
+  assert.equal(saved[2].standing, undefined);
+});
+
+test("Always from the editor sends no end time, and an end time drops Always", async () => {
+  const agent = timed();
+  const calls = mock(() => [agent]);
+  const sheet = await openEditor(agent);
+  const durations = await durationsIn(sheet);
+  await click(button(durations, "Always"));
+  assert.equal(button(durations, "Always").getAttribute("aria-pressed"), "true");
+  assert.equal(sheet.querySelector('[aria-label="Access ends"]').disabled, true);
+  assert.match(sheet.textContent, /no end time: you end it from agents, or it ends itself after a week unused/i);
+  await click(button(sheet, "Save"));
+  const saved = await savedBody(calls);
+  assert.equal(saved[2].standing, true);
+  assert.equal(saved[2].expiresAt, undefined);
+});
+
+test("an Always agent opens on Always and can be given an end time again", async () => {
+  const agent = timed({ policy: { standing: true }, expiresAt: Date.now() + 10 * 365 * 86400000 });
+  const calls = mock(() => [agent]);
+  const sheet = await openEditor(agent);
+  const durations = await durationsIn(sheet);
+  assert.equal(button(durations, "Always").getAttribute("aria-pressed"), "true");
+  await click(button(durations, "1 hr"));
+  assert.equal(button(durations, "Always").getAttribute("aria-pressed"), "false");
+  await click(button(sheet, "Save"));
+  const saved = await savedBody(calls);
+  assert.equal(saved[2].standing, false);
+  assert.ok(saved[2].expiresAt > Date.now() + 50 * 60000 && saved[2].expiresAt < Date.now() + 70 * 60000);
 });

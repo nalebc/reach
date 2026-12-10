@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CornerUpRight, X } from "lucide-react";
 import type { Peer } from "./api";
 import { AgentLogo, type AgentLogos } from "./agent-logos";
+import { canContinue } from "../server/agent-sessions/auto-continue.mjs";
 import {
   agentLabel,
   cancelQueuedMessage,
@@ -41,8 +42,10 @@ export default function StrandedMessages({
     };
   }, [peer, sessions]);
   if (!messages.length) return null;
+  // Only chats Reach can write in: a message sent to one it only reads
+  // (Antigravity, Cursor) would be stranded all over again.
   const recent = (sessions || [])
-    .filter((s) => !s.archived && s.agent !== "gemini")
+    .filter((s) => !s.archived && canContinue(s.agent))
     .slice(0, 6);
   const act = async (m: StrandedMessage, work: () => Promise<unknown>) => {
     setBusy(m.id);

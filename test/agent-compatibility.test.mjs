@@ -64,18 +64,17 @@ test("an agent older than Reach works with is named, with the version to update 
   assert.equal((await at("codex-cli 0.148.0", "start")("codex", "/fake")).status, "available");
   assert.match((await at("2.1.300 (Claude Code)", "--input-format")("claude", "/fake")).reason, /Update Reach/, "newer and missing: Reach must change");
 });
-test("the floors: OpenClaw from 2026.2.26; a version Reach can't read is never too old", () => {
-  assert.equal(OLDEST_WORKING.openclaw, "2026.2.26");
-  assert.deepEqual(tooOld("openclaw", "2026.2.25"), {
-    version: "2026.2.25",
+test("the floors: a version Reach can't read is never too old", () => {
+  assert.deepEqual(tooOld("codex", "0.147.0"), {
+    version: "0.147.0",
     status: "incompatible",
-    agent: "openclaw",
-    to: "2026.2.26",
-    reason: "OpenClaw 2026.2.25 is older than Reach works with. Update it to 2026.2.26 or newer to use it here.",
+    agent: "codex",
+    to: "0.148.0",
+    reason: "Codex 0.147.0 is older than Reach works with. Update it to 0.148.0 or newer to use it here.",
   });
-  for (const version of ["2026.2.26", "2026.3.13", "2026.10.2", null, "", "dev", "2026.2"])
-    assert.equal(tooOld("openclaw", version), null, String(version));
-  assert.equal(tooOld("gemini", "0.0.1"), null, "no floor, never too old");
+  for (const version of ["0.148.0", "0.149.1", "1.0.0", null, "", "dev", "0.148"])
+    assert.equal(tooOld("codex", version), null, String(version));
+  assert.equal(tooOld("antigravity", "0.0.1"), null, "no floor, never too old");
   // The error says the same, with what a phone may read; the generic one stays.
   const error = tooOldError(tooOld("codex", "0.147.0"));
   assert.equal(error.message, "Codex 0.147.0 is older than Reach works with. Update it to 0.148.0 or newer to use it here.");
@@ -84,7 +83,8 @@ test("the floors: OpenClaw from 2026.2.26; a version Reach can't read is never t
   assert.equal(error.retryable, false);
   assert.equal(error.uncertain, false);
   assert.deepEqual(error.update, { agent: "codex", from: "0.147.0", to: "0.148.0" });
-  assert.equal(tooOldError({ agent: "openclaw", to: "2026.2.26" }).message, "OpenClaw is older than Reach works with. Update it to 2026.2.26 or newer to use it here.");
+  // Without a version read: still named, still says what to update to.
+  assert.equal(tooOldError({ agent: "claude", to: "2.1.259" }).message, "Claude Code is older than Reach works with. Update it to 2.1.259 or newer to use it here.");
   assert.equal(reportTooOld({ status: "incompatible", reason: "Required agent commands are unavailable. Update Reach or use the screen or terminal." }), null);
   assert.equal(reportTooOld({ status: "available", version: "2.1.300" }), null);
 });

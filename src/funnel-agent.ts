@@ -160,6 +160,10 @@ export function createFunnelAgent(dependencies: {
   const preparations = new Map<string, Promise<FunnelState>>();
   const exchanges = new Map<string, Promise<FunnelState>>();
   const random = () => base64url(crypto.getRandomValues(new Uint8Array(24)));
+  const stored = (place: Pick<Storage, "getItem">): FunnelState | null => {
+    try { return JSON.parse(place.getItem(funnelStorageKey) || "null"); }
+    catch { return null; }
+  };
   const read = (): FunnelState | null => {
     const value = JSON.parse(storage.getItem(funnelStorageKey) || keep.getItem(funnelStorageKey) || "null");
     return value?.origin === origin &&
@@ -170,10 +174,14 @@ export function createFunnelAgent(dependencies: {
   };
   const save = (state: FunnelState) => {
     const value = JSON.stringify(state);
+    // Always access survives the tab (keep); a timed one never outlives it.
     const place = state.standing ? keep : storage;
     place.setItem(funnelStorageKey, value);
     if (place.getItem(funnelStorageKey) !== value) throw storageError();
     if (place !== storage) storage.removeItem(funnelStorageKey);
+    // The owner can take Always away: this session then stops outliving the
+    // tab. Another session's Always access in lasting storage is never touched.
+    else if (keep !== storage && stored(keep)?.id === state.id) keep.removeItem(funnelStorageKey);
   };
   async function forget(state?: FunnelState | null) {
     const current = state || read();
@@ -575,6 +583,10 @@ export function createFunnelAgent(dependencies: {
       if (Number.isFinite(expiresAt) && expiresAt > now() && latest?.id === current.id && latest.session) {
         await keys.write(latest.id, await keyFor(latest), expiresAt + DAY);
         latest.session.expiresAt = expiresAt;
+        // The owner can turn Always on or off from Edit access; follow it, so
+        // the session is kept exactly as long as it is meant to last.
+        if (device.access?.standing === true) latest.standing = true;
+        else delete latest.standing;
         save(latest);
       }
     }

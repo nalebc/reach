@@ -9,15 +9,6 @@ const peer = {
   token: "t",
   platform: "darwin",
 };
-const claw = {
-  key: "agent:main:reach-swipe",
-  title: "OpenClaw plan",
-  agentId: "main",
-  channel: "webchat",
-  writable: true,
-  updatedAt: Date.now(),
-  status: "idle",
-};
 const feed = {
   sessions: ["codex", "claude"].map((agent) => ({
     agent,
@@ -27,10 +18,11 @@ const feed = {
     updatedAt: Date.now(),
     status: "idle",
   })),
-  health: ["codex", "claude", "openclaw", "gemini"].map((agent) => ({
+  health: ["codex", "claude", "antigravity", "cursor"].map((agent) => ({
     agent,
     // As the Mac names it (server/agent-sessions KNOWN_AGENTS).
-    ...(agent === "openclaw" && { name: "OpenClaw" }),
+    ...(agent === "antigravity" && { name: "Antigravity" }),
+    ...(agent === "cursor" && { name: "Cursor" }),
     installed: true,
     signedIn: true,
     supported: true,
@@ -64,18 +56,6 @@ before(async () => {
           items: 0,
         };
       },
-      "/api/sessions/openclaw/overview": () => ({
-        connected: true,
-        sessions: [claw],
-        approvals: [],
-      }),
-      "/api/sessions/openclaw/history": () => ({
-        session: claw,
-        items: [],
-        approvals: [],
-        streaming: "",
-        error: "",
-      }),
     },
   });
   dom.window.innerWidth = 393;
@@ -182,7 +162,7 @@ for (const width of [320, 393, 768]) {
           await idle();
           assert.equal(
             selected(),
-            fraction < 0.5 ? "claude" : direction < 0 ? "openclaw" : "codex",
+            fraction < 0.5 ? "claude" : direction < 0 ? "antigravity" : "codex",
           );
           await view.unmount();
           view = null;
@@ -283,7 +263,7 @@ test("page swipes follow the app menu in both directions, including OpenClaw, an
   swipe();
   await idle();
   assert.equal(selected(), "codex");
-  for (const app of ["claude", "openclaw", "gemini"]) {
+  for (const app of ["claude", "antigravity", "cursor"]) {
     const { move, end } = swipe();
     assert.equal(move.defaultPrevented, true);
     assert.equal(end.defaultPrevented, true);
@@ -292,8 +272,8 @@ test("page swipes follow the app menu in both directions, including OpenClaw, an
   }
   swipe();
   await idle();
-  assert.equal(selected(), "gemini");
-  for (const app of ["openclaw", "claude", "codex", "all"]) {
+  assert.equal(selected(), "cursor");
+  for (const app of ["antigravity", "claude", "codex", "all"]) {
     swipe(undefined, 130, 0, 100);
     await idle();
     assert.equal(selected(), app);
@@ -373,21 +353,6 @@ test("app rails, fields, menus, and new-chat sheets keep their gestures", async 
   assert.ok($('[role="dialog"]'));
 });
 
-test("an OpenClaw conversation keeps its swipes; provider swipes return after closing it", async () => {
-  await mount("openclaw");
-  await dom.waitFor(() => $(".claw-library .claw-chat"));
-  $(".claw-library .claw-chat").click();
-  await dom.waitFor(() => $(".claw-conversation"));
-  swipe($(".claw-conversation"), 130, 0, 100);
-  await settle();
-  assert.equal(selected(), "openclaw");
-  $('[aria-label="Back to previous view"]').click();
-  await dom.waitFor(() => $(".chat-workspace"));
-  swipe(undefined, 130, 0, 100);
-  await idle();
-  assert.equal(selected(), "claude");
-});
-
 test("the page follows the finger, reveals real adjacent chats, and promotes the same preview only after settling", async () => {
   await mount();
   const page = $(".chat-workspace");
@@ -464,11 +429,10 @@ test("reversing a drag reveals the app on the new side; slow deliberate drags st
   touch(page, "touchstart", [point(180)]);
   touch(page, "touchmove", [point(100)]);
   await settle();
-  assert.equal($(".chat-page-pane.neighbor").dataset.app, "openclaw");
+  assert.equal($(".chat-page-pane.neighbor").dataset.app, "antigravity");
   touch(page, "touchmove", [point(380)]);
   await settle();
   assert.equal($(".chat-page-pane.neighbor").dataset.app, "codex");
-  assert.equal($(".chat-page-pane.neighbor .claw-library"), null);
   await settle(850);
   touch(page, "touchend", [], [point(380)]);
   await idle();
@@ -480,15 +444,15 @@ test("an external app change or unmount cancels a pending slide rather than navi
   swipe();
   $(".chat-app-current").click();
   await settle();
-  $('.chat-mobile-app-menu [aria-label="OpenClaw"]').click();
+  $('.chat-mobile-app-menu [aria-label="Antigravity"]').click();
   await settle(360);
-  assert.equal(selected(), "openclaw");
+  assert.equal(selected(), "antigravity");
   assert.equal($(".chat-page-pane.neighbor"), null);
   swipe(undefined, 130, 0, 100);
   await view.unmount();
   view = null;
   await settle(360);
-  assert.equal(selected(), "openclaw");
+  assert.equal(selected(), "antigravity");
 });
 
 test("reduced motion retains direct finger tracking and settles without an animated release", async () => {

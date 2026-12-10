@@ -238,3 +238,29 @@
   color: inherit;
   font-size: 13px;
 }
+
+.cp-quick {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-color: rgb(255 255 255 / 0.12);
+  background: rgb(255 255 255 / 0.035);
+}
+.cp-key-entry {
+  display: flex;
+  gap: 8px;
+}
+.cp-key-entry input {
+  flex: 1 1 0;
+}
+.cp-key-entry input,
+.cp-quick select {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.cp-manual > summary {
+  padding: 12px 0;
+  color: var(--chat-muted, #a7a7ad);
+  cursor: pointer;
+}

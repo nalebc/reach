@@ -27,11 +27,49 @@ export type StallReport = {
   target?: string;
   under?: string;
   interactive?: boolean;
+  // The control under the finger was disabled, or switched on (aria-pressed):
+  // whether repeated taps hit a control that couldn't answer (Nov 29).
+  disabled?: boolean;
+  pressed?: boolean;
+  // Only on the live screen, and only for a tap: how old the picture on the
+  // canvas was, whether control was on, and whether its connection was
+  // ready. Repeated taps on the picture are by far the commonest report
+  // (1087 of 1824 by Dec 6) and said nothing about why the tap did nothing.
+  frameAge?: number;
+  controlling?: boolean;
+  inputReady?: boolean;
   build: string;
 };
 type Context = { page: () => string; route: () => string };
+// What the live screen was doing, set by src/Screen.tsx while it is open and
+// cleared when it closes. Numbers and flags only: never what is on screen.
+// frameAge is left out when no picture has arrived yet: 0 would read as a
+// perfectly fresh one.
+export type ScreenFacts = { frameAge: number | null; controlling: boolean; inputReady: boolean };
+let screenNow: (() => ScreenFacts) | null = null;
+export function reportScreen(facts: (() => ScreenFacts) | null) {
+  screenNow = facts;
+  return () => {
+    if (screenNow === facts) screenNow = null;
+  };
+}
+// The live screen's state for a report, if the live screen is what's open.
+function screenFacts(): Partial<StallReport> {
+  const facts = screenNow?.();
+  if (!facts) return {};
+  return {
+    ...(typeof facts.frameAge === "number" ? { frameAge: Math.max(0, Math.round(facts.frameAge)) } : {}),
+    controlling: facts.controlling,
+    inputReady: facts.inputReady,
+  };
+}
 
 const STALL_MS = 1000;
+// A gap this long is the phone asleep or locked without the page being told
+// (an iPhone's Home Screen app): every "stall" of 35 s to 30 min on Screen came
+// with no late tap at all (Nov 29). A real freeze while it's used shows as
+// slow-input: taps reaching the page late.
+const ASLEEP_MS = 30_000;
 const SLOW_INPUT_MS = 500;
 const NO_CLICK_MS = 700;
 const REPEAT_TAPS = 3, REPEAT_WINDOW_MS = 4000;
@@ -135,7 +173,7 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
     const steady = seenEpoch === shownEpoch;
     seenEpoch = shownEpoch;
     if (!steady || document.visibilityState !== "visible") return;
-    if (gap >= STALL_MS) report(snapshot("stall", gap, context));
+    if (gap >= STALL_MS && gap < ASLEEP_MS) report(snapshot("stall", gap, context));
     if (++beats % 5 === 0) beat("visible");
   };
   const timer = setInterval(tick, TICK_MS);
@@ -162,7 +200,16 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
     const at = start.at;
     taps = [...taps.filter((time) => at - time < REPEAT_WINDOW_MS), at];
     const under = document.elementFromPoint(event.clientX, event.clientY);
-    const facts = () => ({ target: describe(start.target), under: describe(under), interactive: !!under?.closest(INTERACTIVE) });
+    const facts = () => {
+      const control = under?.closest(INTERACTIVE);
+      const pressed = control?.getAttribute("aria-pressed");
+      return {
+        ...screenFacts(),
+        target: describe(start.target), under: describe(under), interactive: !!control,
+        ...(control ? { disabled: control.matches(":disabled, [aria-disabled=true]") } : {}),
+        ...(pressed === "true" || pressed === "false" ? { pressed: pressed === "true" } : {}),
+      };
+    };
     if (taps.length >= REPEAT_TAPS) {
       taps = [];
       report(snapshot("repeat-taps", REPEAT_WINDOW_MS, context, facts()));

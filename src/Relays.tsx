@@ -27,12 +27,11 @@ type ChatRef = { agent: string; id: string; title?: string };
 // to when it started at once.
 export type RelayStarted = { relay: Relay; opened?: { agent: string; id: string } };
 
-// The agents that can take a step now: installed, signed in, with usage.
-// OpenClaw takes relays, reviews and workflow tasks, never a team (teams:
-// docs/ACROSS_AGENTS.md).
-export const relayAgents = (health: AgentHealth[], { openclaw = true } = {}) =>
-  ["codex", "claude", ...(openclaw ? ["openclaw"] : [])].filter((a) =>
-    health.some((h) => h.agent === a && h.installed && !h.needs?.length && (a === "openclaw" ? h.connected === true : h.signedIn && h.usable !== false)),
+// The agents that can take a step now: installed, signed in, with usage
+// (teams: docs/ACROSS_AGENTS.md).
+export const relayAgents = (health: AgentHealth[]) =>
+  ["codex", "claude"].filter((a) =>
+    health.some((h) => h.agent === a && h.installed && !h.needs?.length && h.signedIn && h.usable !== false),
   );
 // The other agent first (the point of a second opinion), then the same one.
 const othersFirst = (agent: string, agents: string[]) => [...agents.filter((a) => a !== agent), ...agents.filter((a) => a === agent)];
@@ -45,7 +44,6 @@ export function stepWords(step: RelayStep, chain: Relay["chain"] = [], n = 0, st
   if (step.kind === "build") return `${who} builds it`;
   if (step.kind === "review") return `${who} reviews it`;
   if (step.kind === "send") return `to “${step.to?.title || "a chat"}”`;
-  if (step.kind === "post") return "posted back to the chat that asked";
   const before = chain[n - 1]?.agent || (n >= 2 ? steps[n - 2]?.agent || steps[n - 2]?.to?.agent : chain[0]?.agent);
   return `the review goes back to ${before ? agentLabel(before) : "the builder"}`;
 }
@@ -301,8 +299,6 @@ export function SecondOpinionSheet({
   peer,
   session,
   item,
-  cwd,
-  postTo,
   health,
   logos,
   onClose,
@@ -311,11 +307,6 @@ export function SecondOpinionSheet({
   peer: Peer;
   session: AgentSession;
   item?: string;
-  // The folder to work in, for a chat that has none (OpenClaw's).
-  cwd?: string;
-  // An OpenClaw chat with a person on WhatsApp or Telegram: the app's name,
-  // offered as a switch to post the answer back there.
-  postTo?: string;
   health: AgentHealth[];
   logos: AgentLogos;
   onClose: () => void;
@@ -325,8 +316,6 @@ export function SecondOpinionSheet({
   const [reviewer, setReviewer] = useState(agents[0] || "");
   const canReturn = session.agent === "codex" || session.agent === "claude";
   const [back, setBack] = useState(canReturn);
-  // Off until chosen, each time (the owner's choice per relay, Oct 8).
-  const [postBack, setPostBack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const from = agentLabel(session.agent);
@@ -341,8 +330,6 @@ export function SecondOpinionSheet({
           steps,
           now: true,
           ...(item ? { item } : {}),
-          ...(cwd ? { cwd } : {}),
-          ...(postTo && postBack ? { postBack: true } : {}),
         }),
       );
     } catch (e) {
@@ -374,12 +361,6 @@ export function SecondOpinionSheet({
             <label className="relay-switch">
               <input type="checkbox" role="switch" checked={back} disabled={busy} onChange={(e) => setBack(e.target.checked)} />
               <span>Send the review back here</span>
-            </label>
-          )}
-          {postTo && (
-            <label className="relay-switch">
-              <input type="checkbox" role="switch" checked={postBack} disabled={busy} onChange={(e) => setPostBack(e.target.checked)} />
-              <span>Post the answer on {postTo}</span>
             </label>
           )}
           {problem && <p className="relay-problem" role="alert">{problem}</p>}
@@ -416,10 +397,8 @@ export function RelaySheet({
   working,
   hasReply,
   sessions,
-  cwd,
   item,
   finish = false,
-  postTo,
   health,
   logos,
   onClose,
@@ -430,20 +409,16 @@ export function RelaySheet({
   working: boolean;
   hasReply: boolean;
   sessions: AgentSession[];
-  cwd?: string;
   // From one reply further up: it goes on now, from that reply.
   item?: string;
   // "When this finishes…" (the chat's menu, the chip above the box): only
   // when this turn ends; now is Continue now in… or a reply's own Hand off.
   finish?: boolean;
-  // As SecondOpinionSheet's: the app the last answer can be posted on.
-  postTo?: string;
   health: AgentHealth[];
   logos: AgentLogos;
   onClose: () => void;
   onStarted: (started: RelayStarted) => void;
 }) {
-  const [postBack, setPostBack] = useState(false);
   const agents = relayAgents(health);
   const from = session.agent;
   const first = othersFirst(from, agents)[0];
@@ -481,7 +456,7 @@ export function RelaySheet({
           : s,
     );
     try {
-      onStarted(await startRelay(peer, { from: { agent: from, id: session.id }, steps: out, now: !!item || when === "now", ...(item ? { item } : {}), ...(cwd ? { cwd } : {}), ...(postTo && postBack ? { postBack: true } : {}) }));
+      onStarted(await startRelay(peer, { from: { agent: from, id: session.id }, steps: out, now: !!item || when === "now", ...(item ? { item } : {}) }));
     } catch (e) {
       setProblem((e as Error).message);
       setBusy(false);
@@ -590,12 +565,6 @@ export function RelaySheet({
             </div>
           )}
           <Rules />
-          {postTo && (
-            <label className="relay-switch">
-              <input type="checkbox" role="switch" checked={postBack} disabled={busy} onChange={(e) => setPostBack(e.target.checked)} />
-              <span>Post the last answer on {postTo}</span>
-            </label>
-          )}
           {problem && <p className="relay-problem" role="alert">{problem}</p>}
           <button className="relay-go" disabled={!ready || busy} onClick={() => void go()}>
             {busy ? <LoaderCircle size={16} className="spin" /> : finish ? "Hand off when it finishes" : item || (when === "now" && !working && hasReply) ? "Hand off now" : "Hand off after reply"}
@@ -644,7 +613,13 @@ export function AutoContinueSheet({ peer, session, health, logos = {}, on = null
     } catch { return null; }
   };
   // On: its own order first (when it switches). Off: the one remembered.
-  const first = () => (on?.priority && on.priority.length > 1 ? on.priority : remembered());
+  // A saved or stored order may name a provider Reach no longer continues in
+  // (an older Reach saved it): those are dropped, never shown or sent.
+  const known = (list: string[] | null | undefined) => {
+    const kept = (list || []).filter((a) => CONTINUE_PRIORITY.includes(a));
+    return kept.length > 1 ? kept : null;
+  };
+  const first = () => known(on?.priority && on.priority.length > 1 ? on.priority : remembered());
   const [mode, setMode] = useState<"here" | "switch">(() => {
     if (on?.priority) return on.priority.length > 1 ? "switch" : "here";
     try {
@@ -774,7 +749,6 @@ export function AutoContinueSheet({ peer, session, health, logos = {}, on = null
             </li>;
           })}
         </ol>
-        {included.includes("openclaw") && <p className="continue-note">OpenClaw uses its own tools and may not reach this project.</p>}
       </>
     )}
     {!ready && <p className="relay-problem">Pick another provider Reach can continue in.</p>}

@@ -181,7 +181,7 @@ test("actual browser watcher bootstraps only its existing approval through real 
     document.cookie = ${JSON.stringify(`reach-door=${door.key}; Path=/; Secure; SameSite=Lax`)};
   })()`);
   const start = async fresh => tab.evaluate(`(() => {
-    const peer = JSON.parse(localStorage.getItem("reach.devices"))[0], device = ${JSON.stringify(device)};
+    const peer = [...JSON.parse(localStorage.getItem("reach.devices") || "[]"), ...JSON.parse(localStorage.getItem("reach.browser.devices") || "[]")][0], device = ${JSON.stringify(device)};
     globalThis.f = { current: ${fresh ? "null" : "{ peer, device }"}, changes: [], currentReads: 0 };
     globalThis.stopWatch = BootstrapFixture.watchPrivateRecovery({ current: () => { f.currentReads++; return f.current; }, selected: () => peer,
       handoff(change) { f.changes.push(change.mode); f.current = { peer: change.peer, device: change.device }; } });
@@ -199,71 +199,56 @@ test("actual browser watcher bootstraps only its existing approval through real 
     assert.deepEqual(info.tailnet, manifest); assert.equal(info.origin, privateOrigin);
     receipt.cases.push({ name: "private metadata", tailnetManifestPresent: true, launcherSuppliedTailnet: false });
   });
-  await t.test("watcher prepares actual fixed runtime assets and keeps native preference through both handoffs", async () => {
-    await start(false); await wait("globalThis.runtime?.starts === 1");
-    assert.deepEqual(await tab.evaluate("({ mode: BootstrapFixture.privateWay(), changes: f.changes, registrations: runtime.registrations, logins: runtime.logins, authKey: runtime.hasAuthKey })"),
-      { mode: "native", changes: [], registrations: 1, logins: 0, authKey: false });
-    nativeMode = "public-closed"; await tab.evaluate('dispatchEvent(new Event("online"))'); await wait('f.changes.join(",") === "browser"');
-    nativeMode = "native"; await tab.evaluate('dispatchEvent(new Event("online"))'); await wait('f.changes.join(",") === "browser,native"');
-    assert.equal(calls.some(call => call.route === "controlled-browser-private" && call.method === "OPTIONS"), true, "actual Chrome enforced cross-port preflight");
-    assert.equal(calls.some(call => call.path === "/tailnet/" + manifest.wasm && call.status === 200), true);
-    assert.equal(calls.some(call => call.path === "/tailnet/" + manifest.exec && call.status === 200), true);
-    receipt.cases.push({ name: "native metadata and warm recovery", changes: ["browser", "native"], fixedFixtureAssetsDelivered: true, productionTailnetRuntime: false, enrollment: false });
+  // App first, then the public link: the app owner's watcher never prepares
+  // the in-page node beside the app, and losing the app never hands off to it.
+  await t.test("the app owner's watcher never prepares or uses the in-page node", async () => {
+    const before = calls.length;
+    await start(false); await discoverySince(before);
+    await new Promise(resolve => setTimeout(resolve, 800));
+    assert.equal(await tab.evaluate("!!globalThis.runtime"), false, "no standby node beside the app");
+    nativeMode = "public-closed"; await tab.evaluate('dispatchEvent(new Event("online"))');
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    assert.deepEqual(await tab.evaluate("({ mode: BootstrapFixture.privateWay(), changes: f.changes, runtime: !!globalThis.runtime })"), { mode: "native", changes: [], runtime: false });
+    nativeMode = "native"; await tab.evaluate('dispatchEvent(new Event("online"))');
+    assert.equal(calls.slice(before).some(call => call.path.startsWith("/tailnet/")), false, "no in-page runtime is downloaded");
+    receipt.cases.push({ name: "app owner keeps to the app", changes: [], standbyNode: false });
     await tab.evaluate("stopWatch()");
   });
-  await t.test("a resumed slow relay settles once instead of being disconnected by every recovery poll", async () => {
-    nativeMode = "native";
-    await navigate("/?slow-relay=1");
-    try {
-      await start(false); await wait("globalThis.runtime?.starts === 1");
-      await tab.evaluate("runtime.reconnectMs = 2300");
-      nativeMode = "public-closed";
-      await tab.evaluate('dispatchEvent(new Event("online"))');
-      // A new timing case, within the unchanged45s parent bound: one1.8s
-      // refused probe, then the existing5s polling interval can use the relay.
-      await wait('f.changes.join(",") === "browser"', 8500);
-      assert.deepEqual(await tab.evaluate("({ changes: f.changes, wakes: runtime.wakes, registrations: runtime.registrations, logins: runtime.logins, authKey: runtime.hasAuthKey })"),
-        { changes: ["browser"], wakes: 1, registrations: 1, logins: 0, authKey: false });
-      nativeMode = "native";
-      await tab.evaluate('dispatchEvent(new Event("online"))');
-      await wait('f.changes.join(",") === "browser,native"');
-      receipt.cases.push({ name: "slow relay resume", reconnectMs: 2300, controlledRelayTiming: true, productionTailnetRuntime: false, changes: ["browser", "native"], oneWakePerNetworkGeneration: true });
-    } finally {
-      await tab.evaluate("stopWatch(); if (globalThis.runtime) runtime.reconnectMs = 0");
-      nativeMode = "native";
-    }
-  });
   for (const stalled of ["headers", "body"]) {
-    await t.test(`a native health probe stalled in ${stalled} aborts and recovers through its approved browser`, async () => {
+    await t.test(`a native health probe stalled in ${stalled} aborts, and the app owner never falls to the in-page node`, async () => {
       nativeMode = "native";
       await navigate("/?native-stalled=" + stalled);
       try {
-        await start(false); await wait("globalThis.runtime?.starts === 1");
+        const start0 = calls.length;
+        await start(false); await discoverySince(start0);
         const before = calls.length, began = Date.now();
         nativeMode = "native-hung-" + stalled;
         await tab.evaluate('dispatchEvent(new Event("online"))');
-        await wait('f.changes.join(",") === "browser"');
+        for (const until = Date.now() + 5000; !calls.slice(before).some(call => call.route === "native-hung-" + stalled && call.path === "/api/health" && call.responseClosed);) {
+          assert.ok(Date.now() < until, "the browser's actual timed abort closes the held native response");
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
         const recoveryMs = Date.now() - began;
-        assert.ok(calls.slice(before).some(call => call.route === "native-hung-" + stalled && call.path === "/api/health" && call.responseClosed), "the browser's actual timed abort closes the held native response");
-        assert.deepEqual(await tab.evaluate("({ registrations: runtime.registrations, logins: runtime.logins, authKey: runtime.hasAuthKey })"), { registrations: 1, logins: 0, authKey: false });
+        assert.deepEqual(await tab.evaluate("({ changes: f.changes, runtime: !!globalThis.runtime })"), { changes: [], runtime: false });
         nativeMode = "native";
         await tab.evaluate('dispatchEvent(new Event("online"))');
-        await wait('f.changes.join(",") === "browser,native"');
-        receipt.cases.push({ name: "native stalled " + stalled, actualHeldHttpResponse: true, recoveryMs, changes: ["browser", "native"], enrollment: false });
+        receipt.cases.push({ name: "native stalled " + stalled, actualHeldHttpResponse: true, recoveryMs, changes: [], enrollment: false });
       } finally {
         await tab.evaluate("stopWatch()");
         nativeMode = "native";
       }
     });
   }
-  await t.test("metadata with a temporarily absent client manifest cannot permanently disable standby recovery", async () => {
+  // From here on: an owner who never had the Tailscale app (in-page node only).
+  await tab.evaluate('localStorage.removeItem("reach.devices")');
+  await t.test("metadata with a temporarily absent client manifest cannot permanently disable browser-only recovery", async () => {
     nativeMode = "native";
     fs.unlinkSync(path.join(tailnet, "tailnet.json"));
     await navigate("/?manifest-pending=1");
     try {
       assert.equal(await tab.evaluate('fixtureNativeFetch("/reach-start.json").then(response => response.json()).then(info => info.tailnet)'), null);
       const before = calls.length;
-      await start(false); await discoverySince(before);
+      await start(true); await discoverySince(before);
       // Fixed assets become available after the initial valid native metadata.
       fs.writeFileSync(path.join(tailnet, "tailnet.json"), JSON.stringify(manifest));
       nativeMode = "public-closed";
@@ -313,7 +298,8 @@ test("actual browser watcher bootstraps only its existing approval through real 
       const before = calls.length; await start(true);
       const discovery = await discoverySince(before);
       assert.deepEqual(discovery.map(call => ({ status: call.status, cookiePresent: call.cookiePresent })), [{ status: 200, cookiePresent: true }]);
-      await wait(refused === "missing-alternate" ? "f.currentReads >= 2" : refused === "cors-refused" ? "globalThis.runtime?.errors >= 1" : "globalThis.runtime?.settled >= 2");
+      // With no saved approval at all, recovery returns at its first read.
+      await wait(refused === "missing-alternate" ? "f.currentReads >= 1" : refused === "cors-refused" ? "globalThis.runtime?.errors >= 1" : "globalThis.runtime?.settled >= 2");
       const result = await tab.evaluate("({ changes: f.changes, mode: BootstrapFixture.privateWay(), logins: globalThis.runtime?.logins || 0, authKey: globalThis.runtime?.hasAuthKey || false })");
       assert.deepEqual(result, { changes: [], mode: "native", logins: 0, authKey: false });
       if (refused === "missing-alternate") assert.equal(await tab.evaluate("!!globalThis.runtime"), false, "no approved alternate means no node construction");

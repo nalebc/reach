@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { partLabel, partLabels } from "../server/agent-sessions/message-parts.mjs";
 import { parseClaudeTranscript } from "../server/agent-sessions/claude-transcript.mjs";
 import { codexItem } from "../server/agent-sessions/codex.mjs";
-import { geminiItems } from "../server/agent-sessions/gemini.mjs";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { audioKind, createVoice, memoName } from "../server/agent-sessions/voice.mjs";
 
 // Dictation in the Claude and ChatGPT apps arrives as text. A voice note an
-// agent took as is (a channel's voice note, Gemini's inline audio) or a PDF
+// agent took as is (a forwarded voice note) or a PDF
 // arrives as a piece of its own; a message of only that vanished from the
 // chat, and an odd shape could break the history.
 const ID = "11111111-2222-4333-8444-555555555555";
@@ -67,20 +66,6 @@ test("Codex: a message of only a voice note is kept and named; content that isn'
   assert.equal(codexItem({ item: { type: "userMessage", id: "m3", content: { type: "audio" } }, turnId: "t" }), null);
   assert.equal(codexItem({ item: { type: "userMessage", id: "m4", content: "words" }, turnId: "t" }), null);
 });
-
-test("Gemini: inline audio is a voice message, pictures still count as pictures", () => {
-  const items = geminiItems([
-    { id: "u1", type: "user", timestamp: at(1), content: [{ inlineData: { mimeType: "audio/ogg", data: "AA==" } }] },
-    { id: "u2", type: "user", timestamp: at(2), content: [{ text: "Look" }, { inlineData: { mimeType: "image/png", data: "AA==" } }] },
-  ]);
-  assert.deepEqual(items.map((i) => [i.text, i.images || 0, i.attachments || []]), [
-    ["", 0, ["Voice message"]],
-    ["Look", 1, []],
-  ]);
-});
-
-// A memo recorded in the composer: its words come back to read over; when it
-// can't become words, the reason, so the recording is attached instead.
 
 test("recordings are known by their bytes, not their name", () => {
   const head = (s, pad = 16) => Buffer.concat([Buffer.from(s, "latin1"), Buffer.alloc(pad)]).subarray(0, pad);

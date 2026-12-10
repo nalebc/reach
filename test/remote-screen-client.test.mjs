@@ -131,8 +131,8 @@ test("the stream starts at a size a phone decodes reliably, on H.264; tablets ke
   const { view } = await watch();
   assert.equal(PHONE_START_WIDTH, 1920);
   assert.deepEqual(
-    { format: auth(0).format, maxWidth: auth(0).maxWidth },
-    { format: "h264", maxWidth: 1920 },
+    { format: auth(0).format, maxWidth: auth(0).maxWidth, maxFps: auth(0).maxFps },
+    { format: "h264", maxWidth: 1920, maxFps: 30 },
   );
   await view.unmount();
   Object.defineProperty(dom.window.screen, "width", { value: 1024, configurable: true });
@@ -140,6 +140,7 @@ test("the stream starts at a size a phone decodes reliably, on H.264; tablets ke
   try {
     const tablet = await watch();
     assert.equal(auth(0).maxWidth, Math.min(3840, 1366 * 3), "its full resolution");
+    assert.equal(auth(0).maxFps, undefined, "and its full frame rate");
     await tablet.view.unmount();
   } finally {
     Object.defineProperty(dom.window.screen, "width", { value: 440, configurable: true });
@@ -167,7 +168,7 @@ test("a failed decoder is replaced on the same connection, from the next keyfram
   socket.frame(2, delta);
   first.fails();
   const told = socket.sent.find((m) => m.type === "diagnostic");
-  assert.match(told.text, /decoder restarted \(1 this minute\): Video decoder: Decoder failure/);
+  assert.match(told.text, /decoder restarted \(1 in five minutes\): Video decoder: Decoder failure/);
   assert.match(told.text, /screen 1320×2868 avc1\.64002a · after 1 frames · 2 chunks since its keyframe, the last a delta · \d+ queued then/, "the log says what failed");
   socket.frame(3, delta);
   assert.equal(FakeDecoder.all.length, 2, "a new decoder");

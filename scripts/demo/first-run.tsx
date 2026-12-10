@@ -29,8 +29,6 @@ if (view === "homescreen") {
 const nothing = [
   { agent: "codex", name: "Codex", installed: false, signedIn: false, supported: true },
   { agent: "claude", name: "Claude Code", installed: false, signedIn: false, supported: true, app: { installed: false, signedIn: false } },
-  { agent: "openclaw", name: "OpenClaw", installed: false, signedIn: false, supported: true },
-  { agent: "gemini", name: "Gemini CLI", installed: false, signedIn: false, supported: false },
 ];
 window.fetch = async (input) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);

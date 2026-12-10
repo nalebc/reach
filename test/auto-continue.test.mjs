@@ -90,14 +90,14 @@ test("auto-continue validates its destination and trigger", async t => {
     await assert.rejects(h.relays.start({ ...h.body, ...extra }), { status: 400 });
 });
 
-function priorityStage(t, { priority = ["codex", "claude", "gemini", "openclaw"], source = "codex", health: offered, notify } = {}) {
+function priorityStage(t, { priority = ["codex", "claude"], source = "codex", health: offered, notify } = {}) {
   const h = setup(t);
   if (notify) h.options.notify = notify;
-  const pages = Object.fromEntries(["codex", "claude", "openclaw"].map(agent => [agent, {
+  const pages = Object.fromEntries(["codex", "claude"].map(agent => [agent, {
     session: { title: "Work", cwd: "/work", status: "idle" },
     items: [{ id: `${agent}-u`, role: "user", kind: "text", text: "Finish" }],
   }]));
-  const health = offered || ["codex", "claude", "gemini", "openclaw"].map(agent => ({ agent, installed: true, signedIn: true, usable: true, connected: true, canTakeMoves: true }));
+  const health = offered || ["codex", "claude"].map(agent => ({ agent, installed: true, signedIn: true, usable: true }));
   const moves = [], sends = [];
   h.options.sessions = {
     list: async () => ({ sessions: [] }),
@@ -116,7 +116,7 @@ function priorityStage(t, { priority = ["codex", "claude", "gemini", "openclaw"]
   return { ...h, relays, pages, health, moves, sends, body, limit, settle: () => h.settle(relays) };
 }
 
-test("priority continues once, skips read-only Gemini, and never moves the continued chat again", async t => {
+test("priority continues once, and never moves the continued chat again", async t => {
   const h = priorityStage(t);
   await h.relays.start(h.body);
   h.limit("codex");
@@ -129,15 +129,16 @@ test("priority continues once, skips read-only Gemini, and never moves the conti
 });
 
 test("custom order is honored and availability is checked when usage runs out", async t => {
-  const h = priorityStage(t, { priority: ["codex", "openclaw", "claude", "gemini"] });
-  h.health.find(x => x.agent === "openclaw").connected = false;
+  const h = priorityStage(t, { priority: ["claude", "codex"] });
+  // Unavailable when it was set up, free when the usage actually runs out:
+  // it's checked then, not when the order was saved.
+  h.health.find(x => x.agent === "claude").usable = false;
   await h.relays.start(h.body);
-  h.health.find(x => x.agent === "openclaw").connected = true;
+  h.health.find(x => x.agent === "claude").usable = true;
   h.limit("codex");
   await h.settle();
-  assert.deepEqual(h.moves.map(m => m.options.to), ["openclaw"]);
-  assert.equal(h.sends.length, 1);
-  assert.match(h.sends[0].body.text, /Don't send anything to WhatsApp/);
+  assert.deepEqual(h.moves.map(m => m.options.to), ["claude"]);
+  assert.equal(h.sends.length, 0, "a move resumes the chat itself");
 });
 
 test("auto-continue is refused on a chat that is already a continuation", async t => {
@@ -164,7 +165,9 @@ test("unavailable providers are skipped without creating a chat", async t => {
   await h.relays.start(h.body);
   h.limit("codex");
   await h.settle();
-  assert.deepEqual(h.moves.map(m => m.options.to), ["openclaw"]);
+  assert.equal(h.moves.length, 0, "no chat is made for a provider that can't take it");
+  assert.equal(h.relays.list()[0].state, "waiting");
+  assert.equal(h.relays.list()[0].holding, true);
 });
 
 test("priority is preserved across a restart before the move", async t => {
@@ -197,7 +200,7 @@ test("malformed, duplicate, unsupported, or ambiguous priorities are rejected", 
   const h = priorityStage(t);
   // Without this chat's own provider, or not an order at all. This chat
   // alone is an order (it continues here): see the test below.
-  for (const priority of [[], ["claude"], ["codex", "codex"], ["codex", "unknown"], ["claude", "gemini"], "codex"])
+  for (const priority of [[], ["claude"], ["codex", "codex"], ["codex", "unknown"], ["claude", "openclaw"], "codex"])
     await assert.rejects(h.relays.start({ ...h.body, priority }), { status: 400 });
   await assert.rejects(h.relays.start({ ...h.body, steps: [{ kind: "build", agent: "claude" }] }), { status: 400 });
 });
@@ -231,32 +234,29 @@ test("usage meters Reach can't read are unavailable, not empty and fine", async 
 
 // Oct 9: none free when usage runs out → it waits; the first one back takes it.
 test("with no provider free, it waits and the first one back takes the work", async t => {
-  const h = priorityStage(t, { priority: ["codex", "claude", "openclaw"] });
-  for (const x of h.health) if (x.agent !== "openclaw") x.usable = false;
-  h.health.find(x => x.agent === "openclaw").connected = false;
+  const h = priorityStage(t, { priority: ["codex", "claude"] });
+  for (const x of h.health) x.usable = false;
   await h.relays.start(h.body);
   h.limit("codex");
   await h.settle();
   assert.equal(h.moves.length, 0);
   assert.equal(h.relays.list()[0].state, "waiting");
   assert.equal(h.relays.list()[0].holding, true);
-  h.health.find(x => x.agent === "openclaw").connected = true;
+  h.health.find(x => x.agent === "claude").usable = true;
   await h.relays.check();
   assert.equal(h.moves.length, 0, "read again at most once a minute");
   h.advance(60 * 1000);
   await h.relays.check();
-  assert.deepEqual(h.moves.map(m => m.options.to), ["openclaw"]);
+  assert.deepEqual(h.moves.map(m => m.options.to), ["claude"]);
   assert.equal(h.relays.list()[0].state, "done");
 });
 
 test("when several come back at once, the order decides; this chat's own provider counts", async t => {
-  const h = priorityStage(t, { priority: ["claude", "codex", "openclaw"] });
+  const h = priorityStage(t, { priority: ["claude", "codex"] });
   for (const x of h.health) x.usable = false;
-  h.health.find(x => x.agent === "openclaw").connected = false;
   await h.relays.start(h.body);
   h.limit("codex");
   await h.settle();
-  h.health.find(x => x.agent === "openclaw").connected = true;
   h.health.find(x => x.agent === "codex").usable = true;
   h.advance(60 * 1000);
   await h.relays.check();
@@ -360,7 +360,6 @@ test("unknown usage never continues here before its reset time", async t => {
 test("a held watch expires after a day and lets go when continued by hand", async t => {
   const h = priorityStage(t);
   for (const x of h.health) x.usable = false;
-  h.health.find(x => x.agent === "openclaw").connected = false;
   await h.relays.start(h.body);
   h.limit("codex");
   await h.settle();

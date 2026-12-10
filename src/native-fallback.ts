@@ -2,7 +2,7 @@ import { guestPeers, peerFromDevice, readPrivatePeers, sameComputer, upsertPeer,
 import { browserApprovalIdentity, browserNodeIdentityCurrent, observeBrowserNode, savedBrowserProfile, setupBrowserNode } from "./browser-node";
 import { parseStartConfig, type StartConfig } from "./start-flow";
 import { prepareOfflineShell } from "./offline-shell";
-import { nativeTailnetFetch, privatePeerWay, privateWay, tailnetFetch, type TailnetNode } from "./tailnet-transport";
+import { nativeTailnetFetch, privatePeerWay, privateWay, tailnetFetch, type TailnetNode, type WakeTrigger } from "./tailnet-transport";
 import { storageBlocked } from "./storage-fallback";
 
 type Current = { peer: Peer; device: Device };
@@ -227,10 +227,10 @@ export function createFallbackSetup(options: { current(): Current | null; change
     })().finally(() => { receipt.creating = undefined; });
     await receipt.creating;
   };
-  const wake = () => {
+  const wake = (trigger: WakeTrigger = "return") => {
     if (!live() || halted || !receipt.node) return;
     try {
-      receipt.node.wake();
+      receipt.node.wake(trigger);
       if (receipt.node.status().self.state === "Running") void connected();
     } catch {
       halted = true;
@@ -249,7 +249,7 @@ export function createFallbackSetup(options: { current(): Current | null; change
   const online = () => {
     if (document.hidden) { hidden(); networkPending = true; return; }
     hiddenAt = undefined; networkPending = false;
-    wake();
+    wake("network");
   };
   const storageChanged = (event: StorageEvent) => {
     if (event.key === null || event.key === "reach.devices" || event.key === "reach.browser.devices" || event.key?.startsWith("reach.tailnet:")) {

@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { agentName, clipMiddle } from "./move.mjs";
-import { agentChats, CLAW_NOTE, startMode } from "./relays.mjs";
+import { startMode } from "./relays.mjs";
 import { changesText, materialBlock, turnMaterial } from "./chat-context.mjs";
 import { usageLimited } from "./turn-watch.mjs";
 import path from "node:path";
@@ -21,11 +21,6 @@ import { createOutcomes, newOutcomeRef, outcomeInput, OUTCOME_LIMITS } from "./o
 import { createOutcomeCoordinator } from "./outcome-coordinator.mjs";
 
 export const WORKFLOW_AGENTS = ["codex", "claude"];
-// Task agents when Reach has OpenClaw's Gateway. OpenClaw takes tasks (the
-// cheap research or writing step), in a new chat of Reach's of its own, not
-// in the folder; it doesn't plan (it can't look through the project, and
-// Reach can't keep it to reading).
-export const WORKFLOW_AGENTS_CLAW = [...WORKFLOW_AGENTS, "openclaw"];
 // Codex and Claude Code as tasks may be given to them now (health() in
 // agent-sessions/index.mjs): installed, signed in, not out of usage, nothing
 // still needed on the computer (Git for Windows, an update), and a command
@@ -91,7 +86,7 @@ const oneLine = (value, max) => words(value, max * 4).replace(/\s+/g, " ").trim(
 const plain = (value) => String(value || "").replace(/[\s"<>“”]+/g, " ").trim().slice(0, 160);
 const agentOf = (value) => {
   const a = String(value || "").toLowerCase();
-  return a.startsWith("codex") ? "codex" : a.startsWith("claude") ? "claude" : a.startsWith("openclaw") ? "openclaw" : a;
+  return a.startsWith("codex") ? "codex" : a.startsWith("claude") ? "claude" : a;
 };
 
 // The tasks as given (from the phone, or a planner's draft), checked: at most
@@ -109,11 +104,11 @@ export function checkTasks(list, { draft = false, agents = WORKFLOW_AGENTS } = {
     if (!agents.includes(agent)) throw bad(`Task ${n + 1}: ${named}.`);
     const kind = String(t?.kind || "").toLowerCase();
     if (!KINDS.includes(kind)) throw bad(`Task ${n + 1}: a build or a review.`);
-    // Its model and effort (none: the agent's default). OpenClaw has neither
-    // in Reach. Only the shape here; whether the agent offers them is
-    // checked against its catalog when the plan is read and when it starts.
-    const model = agent === "openclaw" || t?.model == null || t?.model === "" ? "" : String(t.model);
-    const effort = agent === "openclaw" || t?.effort == null || t?.effort === "" ? "" : String(t.effort);
+    // Its model and effort (none: the agent's default). Only the shape here;
+    // whether the agent offers them is checked against its catalog when the
+    // plan is read and when it starts.
+    const model = t?.model == null || t?.model === "" ? "" : String(t.model);
+    const effort = t?.effort == null || t?.effort === "" ? "" : String(t.effort);
     if (model && !MODEL_ID.test(model)) throw bad(`Task ${n + 1}: choose a model this agent offers.`);
     if (effort && !EFFORT.test(effort)) throw bad(`Task ${n + 1}: choose an effort this model offers.`);
     return {
@@ -218,20 +213,20 @@ function modelList(agents, catalogs) {
 
 // How the planner picks each task's model and effort: by how hard the task
 // is to get right, not by how long it is.
-const modelRules = (claw) => [
+const modelRules = () => [
   `Pick each task's "model" and "effort" from the list above for how hard the task is to get right, not how long it is:`,
   `- Highest effort its model lists, on the strongest model: design or architecture choices, changes that cross many files, security, sign-in, permissions, money or private data, data migrations, concurrency or state that's easy to break, a bug whose cause isn't known, and a final review meant to catch subtle mistakes.`,
   `- Middle levels: a feature or fix with a clear goal in a few files, tests for behaviour that's already decided, a routine review of a build.`,
   `- Lowest level, or a smaller, faster model: mechanical work (renames, copy and doc updates, config or version bumps, formatting), summaries, gathering facts.`,
-  `When unsure, take the middle. A review of risky work is at least as high as the build it checks. Don't put every task at the top: it costs the person time and usage. Use only the ids and levels listed for that task's agent (an effort must be one its model lists). Leave "model" and "effort" out to use the agent's configured default model${claw ? ", and always leave them out for OpenClaw" : ""}. In your summary, say which tasks you set high or low and why, in a few words each.`,
+  `When unsure, take the middle. A review of risky work is at least as high as the build it checks. Don't put every task at the top: it costs the person time and usage. Use only the ids and levels listed for that task's agent (an effort must be one its model lists). Leave "model" and "effort" out to use the agent's configured default model. In your summary, say which tasks you set high or low and why, in a few words each.`,
 ].join("\n");
 
 // What the planner is asked: the work as you described it, then how to
 // answer. It reads only (it starts as a reviewer does). With the agents'
 // model catalogs (agent → models), it picks a model and effort per task.
-export function plannerMessage({ text, openClaw = false, agents = openClaw ? WORKFLOW_AGENTS_CLAW : WORKFLOW_AGENTS, catalogs = {} }) {
+export function plannerMessage({ text, agents = WORKFLOW_AGENTS, catalogs = {} }) {
   if (!agents.length) throw bad("No workflow agents are available on this computer.");
-  const coders = agents.filter((agent) => agent !== "openclaw");
+  const coders = [...agents];
   const first = coders[0] || agents[0];
   const second = coders[1] || first;
   const models = modelList(coders, catalogs);
@@ -256,38 +251,27 @@ export function plannerMessage({ text, openClaw = false, agents = openClaw ? WOR
     "```json\n" + JSON.stringify(example, null, 2) + "\n```",
     [
       `Each task has "title" (a few words), "task" (everything its agent needs: the goal, the files, what done looks like; it starts with no context except the replies of the tasks before it), "agent" (${agents.map((agent) => JSON.stringify(agent)).join(" or ")}), "kind" ("build" changes files; "review" only reads and reports) and "together" (true to start with the task above instead of after it; builds still run one at a time).`,
-      ...(agents.includes("openclaw")
-        ? [
-            `OpenClaw works outside this folder and can't see its files: give it research or writing that doesn't need the code (its reply goes on to the next task), and the code to ${coders.map(agentName).join(" or ")}.`,
-          ]
-        : []),
       models
         ? `Use only the agents listed above. Each task may also have "model" and "effort", from the models below.`
         : `Use only the agents listed above. Do not ask for other agents or specific models: each task uses its agent's configured default model.`,
       `At most ${WORKFLOW_LIMITS.tasks} tasks. The person reads and edits the plan before anything runs. If they ask you to change it, reply with the whole plan again as a new JSON block.`,
     ].join(" "),
-    ...(models ? [`Models:\n${models}`, modelRules(agents.includes("openclaw"))] : []),
+    ...(models ? [`Models:\n${models}`, modelRules()] : []),
   ].join("\n\n");
 }
 
 // A task's message: what to do first (its opening words mark the turn), then
 // where it stands, then what the tasks before it finished with, as material.
 export function taskMessage({ workflow, task, n, total, before = [] }) {
-  const claw = task.agent === "openclaw";
   const parts = [
     task.task.trim(),
     `This is task ${n} of ${total} in the workflow “${plain(workflow.title)}” in Reach. ${
-      claw
-        ? task.kind === "review"
-          ? "Check what's below; don't change anything."
-          : "Do it with your own tools."
-        : task.kind === "review"
-          ? "Read and check; don't change any files."
-          : "Make the changes in this folder."
-    } When you're done, reply with what you ${claw ? "found or did" : "did, what changed"} and anything left: Reach passes your reply on to the tasks after this one.`,
+      task.kind === "review"
+        ? "Read and check; don't change any files."
+        : "Make the changes in this folder."
+    } When you're done, reply with what you did, what changed and anything left: Reach passes your reply on to the tasks after this one.`,
   ];
-  // OpenClaw's last words: where it stands, and that its reply stays here.
-  const end = claw ? [CLAW_NOTE.replace("not in that folder", `not in the folder ${plain(workflow.cwd)}`)] : [];
+  const end = [];
   if (!before.length) return [...parts, ...end].join("\n\n");
   // The material fits the agents' message limit: the longest part is cut
   // first, and when every part is short, the oldest tasks are left out.
@@ -331,14 +315,10 @@ const stagesOf = (tasks) => {
 const settled = (t) => t.state === "done" || t.state === "skipped";
 const troubled = (t) => t.state === "stopped" || t.state === "uncertain";
 const atWork = (t) => t.state === "working" || t.state === "starting";
-// A build that holds its folder: OpenClaw works in its own place.
 
 export function createWorkflows({
   // The chats (agent-sessions/index.mjs): list, read, start, stop.
   sessions: chats,
-  // OpenClaw's client (../openclaw.mjs), when Reach has its Gateway: it
-  // takes tasks too (relays.mjs agentChats).
-  openClaw = null,
   // The relay engine (relays.mjs): watch, get, cancel, onChange.
   relays,
   file = null,
@@ -361,8 +341,8 @@ export function createWorkflows({
   setEvery = setInterval,
   clearEvery = clearInterval,
 } = {}) {
-  const sessions = agentChats(chats, openClaw);
-  const agents = openClaw ? WORKFLOW_AGENTS_CLAW : WORKFLOW_AGENTS;
+  const sessions = chats;
+  const agents = WORKFLOW_AGENTS;
   const available = async () => availableAgents ? (await availableAgents()).filter((agent) => agents.includes(agent)) : [...agents];
   // The models each coding agent offers now (agent → models); one that
   // can't be read offers none, so nothing is picked for it.
@@ -371,11 +351,6 @@ export function createWorkflows({
     const out = {};
     for (const agent of list.filter((a) => WORKFLOW_AGENTS.includes(a))) out[agent] = await models(agent).then((c) => (Array.isArray(c) ? c : []), () => []);
     return out;
-  };
-  // OpenClaw's client asks again before each Gateway call.
-  const allowed = (owner) => () => {
-    const reason = authorized(owner);
-    if (reason) throw bad(reason, 403);
   };
   let workflows = [];
   if (file)
@@ -430,7 +405,7 @@ export function createWorkflows({
     try { return outcomes.pendingTask(w.outcomeRef, w) === t.id; }
     catch { return t.state === 'uncertain'; }
   };
-  const holdsBuild = (w, t) => t.kind === 'build' && t.agent !== 'openclaw' && occupies(w, t);
+  const holdsBuild = (w, t) => t.kind === 'build' && occupies(w, t);
   const nextId = (w) => `t${(w.seq = (w.seq || 0) + 1)}`;
   const touch = (w) => {
     w.updatedAt = now();
@@ -601,7 +576,7 @@ export function createWorkflows({
     if (reason) { unsent(); return pause(w, reason); }
     t.state = "starting";
     t.updatedAt = now();
-    // Each try its own (OpenClaw's request id: one chat per try).
+    // Each try its own.
     const attempt = t.attempt || 0;
     t.attempt = attempt + 1;
     save();
@@ -616,7 +591,7 @@ export function createWorkflows({
       const cwd = folder(w.outcomeRef ? coordinator.workspace(w, t) : w.cwd);
       if (!(await available()).includes(t.agent)) throw bad(`${agentName(t.agent)} is unavailable. Choose an available agent for this task.`);
       // Its model and effort, as the agent offers them now (else it stops).
-      const picked = t.agent !== "openclaw" && (t.model || t.effort) ? fitModel(t, (await catalogs([t.agent]))[t.agent]) : {};
+      const picked = t.model || t.effort ? fitModel(t, (await catalogs([t.agent]))[t.agent]) : {};
       if (t.model && picked.model !== t.model) throw bad(`${agentName(t.agent)} doesn't offer the model ${plain(t.model)} now. Choose another for this task.`);
       if (t.effort && picked.effort !== t.effort) throw bad(`The effort ${plain(t.effort)} isn't offered for this task's model now. Choose another.`);
       const mode = await startMode({ kind: t.kind, agent: t.agent }, modes);
@@ -642,8 +617,7 @@ export function createWorkflows({
         ...(picked.effort ? { effort: picked.effort } : {}),
         ...mode,
         ...(t.agent === "codex" ? { name } : {}),
-        // Once per try: asked again (a dropped answer), the same chat.
-        ...(t.agent === "openclaw" ? { requestId: `wf-${w.id}-${t.id}-${attempt}`, authorize: allowed(w.owner) } : { keepOut: true }),
+        keepOut: true,
       });
     } catch (e) {
       if (w.outcomeRef) {
@@ -708,7 +682,7 @@ export function createWorkflows({
       if (t.state !== "waiting") continue;
       const working = workflows.flatMap((x) => x.tasks.filter(t => occupies(x, t)));
       if (working.length >= WORKFLOW_LIMITS.working) return;
-      if (t.kind === "build" && t.agent !== "openclaw" && workflows.some((x) => x.tasks.some(other => holdsBuild(x, other) &&
+      if (t.kind === "build" && workflows.some((x) => x.tasks.some(other => holdsBuild(x, other) &&
           (x.outcomeRef ? coordinator.workspace(x, other) : x.cwd) === w.cwd))) continue;
       await start(w, t, at);
     }

@@ -16,8 +16,6 @@ import { createSignIn } from "./sign-in.mjs";
 import { createFileSearch } from "./file-search.mjs";
 import { findCodexExecutable } from "../capabilities.mjs";
 import { findWindowsCli } from "../agent-cli.mjs";
-import { findOpenClaw } from "../openclaw-windows.mjs";
-import { hubGateway } from "../openclaw-hub.mjs";
 import { createClaudeHost, claudeMode, SWITCHABLE_MODES } from "./claude-host.mjs";
 import { createLogos } from "./logos.mjs";
 import { claudeAppAccess, claudeAppRunning, claudeAppShown, createClaudeImports, createClaudeRefresh, idleSeconds, screenLocked } from "./claude-import.mjs";
@@ -36,9 +34,7 @@ import { apps as platformApps, openLinkOnWindows } from "../platform.mjs";
 import { computerWord } from "../computer-word.mjs";
 import { desktopBinary } from "../desktop-native.mjs";
 import { prepareOwners, useOwnersFolder } from "../windows-owners.mjs";
-import { agentName, createMoves, handoff, moveTurns, openClawNotes, resumeText } from "./move.mjs";
-import { forkNotes } from "./portable-history.mjs";
-import { createGeminiSessions } from "./gemini.mjs";
+import { agentName, createMoves, handoff, moveTurns, resumeText } from "./move.mjs";
 import { createAgentWatch } from "./agent-watch.mjs";
 import { createCodexMethods, createSlashCommands } from "./commands.mjs";
 
@@ -70,30 +66,18 @@ const CLAUDE_WAITS = {
   "goal proposal": "Claude proposed a session goal.",
 };
 
-// Optional apps appear in Chat only when this computer has their app, CLI,
-// or (for an independently running OpenClaw Gateway) local configuration.
+// Optional apps appear in Chat only when this computer has their app or CLI.
 export const KNOWN_AGENTS = [
-  { agent: "openclaw", name: "OpenClaw", cli: "openclaw", supported: true },
-  { agent: "gemini", name: "Gemini CLI", cli: "gemini" },
   { agent: "antigravity", name: "Antigravity", app: "/Applications/Antigravity.app" },
   { agent: "cursor", name: "Cursor", app: "/Applications/Cursor.app", cli: "cursor-agent" },
 ];
 let detected = null;
-// OpenClaw on Windows: as Reach starts it (npm's openclaw.cmd as its
-// openclaw.mjs), also where an install made since Reach started puts it, or
-// the Gateway OpenClaw's own Windows app keeps in WSL (openclaw-hub.mjs).
-export function detectAgents({ known = KNOWN_AGENTS, run = exec, exists = fs.existsSync, fresh = false, platform = process.platform, env = process.env, home = os.homedir(), openClaw = findOpenClaw, hub = hubGateway } = {}) {
-  const cacheable = known === KNOWN_AGENTS && run === exec && exists === fs.existsSync && env === process.env && openClaw === findOpenClaw && hub === hubGateway;
+export function detectAgents({ known = KNOWN_AGENTS, run = exec, exists = fs.existsSync, fresh = false, platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+  const cacheable = known === KNOWN_AGENTS && run === exec && exists === fs.existsSync && env === process.env;
   if (cacheable && !fresh && detected && Date.now() - detected.at < 60000) return detected.value;
   const value = Promise.all(
     known.map(async ({ agent, name, app, cli, supported = false }) => {
       let installed = !!app && platform === "darwin" && exists(app);
-      if (agent === "openclaw") {
-        const config = env.REACH_OPENCLAW_CONFIG || env.OPENCLAW_CONFIG_PATH || path.join(env.OPENCLAW_STATE_DIR || path.join(home, ".openclaw"), "openclaw.json");
-        installed ||= exists(config);
-        if (!installed && platform === "win32")
-          return { agent, name, installed: !!(await openClaw({ env, home }).catch(() => null)) || !!(await hub({ env, home }).catch(() => null)), signedIn: false, supported };
-      }
       if (!installed && cli)
         installed = await run(platform === "win32" ? "where.exe" : env.SHELL || "/bin/sh", platform === "win32" ? [cli] : ["-lc", `command -v ${cli}`], { timeout: 5000 }).then(
           ({ stdout }) => !!stdout.trim(),
@@ -215,6 +199,10 @@ export function createAgentSessions({
   recoveryAllowed = () => true,
   teamExtras = () => null,
   dataDir = path.join(os.homedir(), ".reach"),
+  // Chats Reach reads but doesn't host here (Antigravity, API chats): each
+  // { history(id) } gives a whole chat as the others' items, so it can fork
+  // into Codex or Claude Code like a native one.
+  sources = {},
   daemon = createCodexDaemon({ dataDir }),
   codex = createCodexSessions({ daemon }),
   // The Codex app's own IPC (codex-desktop.mjs): settings, turns and its
@@ -222,11 +210,6 @@ export function createAgentSessions({
   codexDesktop = createCodexDesktop(),
   codexLive = createCodexLive({ daemon, desktop: codexDesktop, resumeExtras: (id) => teamExtras("codex", id) }),
   claude = createClaudeSessions({ locateCli: () => locateClaude() }),
-  // Gemini CLI's sessions, read from its own files (gemini.mjs); none of
-  // this Mac's in tests.
-  gemini = createGeminiSessions(
-    process.env.NODE_TEST_CONTEXT ? { home: path.join(os.tmpdir(), "reach-no-gemini"), locate: async () => null } : {},
-  ),
   live = liveClaudeSessions,
   // background: deliver the link without bringing the app forward. A
   // Windows PC opens it with its own handler (platform.mjs); the app may come
@@ -355,9 +338,6 @@ export function createAgentSessions({
   // The Mac's own dialogs (privacy prompts, password requests), shown on the
   // phone and answered at the Mac (mac-prompts.mjs).
   macPrompts = createMacPrompts({ dataDir }),
-  // OpenClaw's Gateway (../openclaw.mjs), when Reach has one: chats move to
-  // and from it too.
-  openClaw = null,
   // News the moment an agent's app writes it, from its own files
   // (agent-watch.mjs); never in tests.
   agentWatch = process.env.NODE_TEST_CONTEXT ? null : createAgentWatch(),
@@ -422,7 +402,7 @@ export function createAgentSessions({
           };
         },
       });
-  const adapters = { codex, claude, gemini };
+  const adapters = { codex, claude };
   const fileSearch = createFileSearch();
   const adapter = (agent) => {
     if (!Object.hasOwn(adapters, agent))
@@ -968,19 +948,13 @@ export function createAgentSessions({
         })
         .catch(() => {});
   });
-  // Who replies in each agent's chats from Reach. Gemini CLI's are read
-  // only: Google stopped serving it to personal accounts (verified Oct 5,
-  // its own answer: "no longer supported … migrate to … Antigravity").
+  // Who replies in each agent's chats from Reach.
   const hosts = { codex: codexLive, claude: claudeHost };
   const host = (agent) => {
     adapter(agent);
     if (!hosts[agent])
       throw Object.assign(
-        new Error(
-          agent === "gemini"
-            ? "Gemini CLI no longer answers personal Google accounts (Google moved them to Antigravity). Continue this chat in another app."
-            : `Reach can't reply in ${agentName(agent)} chats yet.`,
-        ),
+        new Error(`Reach can't reply in ${agentName(agent)} chats yet.`),
         { status: 409 },
       );
     return hosts[agent];
@@ -1070,8 +1044,6 @@ export function createAgentSessions({
       // reply before the file has it, and the app or a terminal can write
       // to it while Reach's process idles (both waited for the 30 s look).
       touch("claude", news.id);
-    } else if (news.agent === "gemini") {
-      touchOpen("gemini");
     }
   });
   // Each agent's working/waiting status, from what its host knows.
@@ -1226,35 +1198,16 @@ export function createAgentSessions({
     for (const [key, v] of codexWhole) if (Date.now() - v.at > 60000) codexWhole.delete(key);
     return value;
   };
-  // An OpenClaw chat as the others' items (the OpenClaw space shows its own).
-  const clawHistory = async (key) => {
-    if (!openClaw) throw Object.assign(new Error("OpenClaw isn't connected to Reach."), { status: 404 });
-    const h = await openClaw.history(key, 1000);
-    return {
-      session: { title: h.session?.title || "", cwd: os.homedir(), model: h.session?.model || "" },
-      incomplete: h.mayHaveOlder === true || h.incompleteForFork === true,
-      items: (h.items || []).map((m) => ({
-        id: String(m.id),
-        role: m.tool ? "tool" : ["user", "assistant"].includes(m.role) ? m.role : "system",
-        kind: m.tool ? "tool" : "text",
-        text: String(m.text || ""),
-        at: m.at,
-      })),
-      memory: null,
-    };
-  };
   const history = async (agent, id) => {
-    const result = await (agent === "claude"
+    const result = await (Object.hasOwn(sources, agent)
+      ? sources[agent].history(id)
+      : agent === "claude"
       ? claude.history(id)
-      : agent === "openclaw"
-        ? clawHistory(id)
-        : agent === "gemini"
-          ? gemini.history(id)
-          : codexHistory(id));
+      : codexHistory(id));
     return { ...result, items: result.items.map(item => item.images ? { ...item, imageOrigin: item.imageOrigin || { agent, id, item: item.id } } : item) };
   };
   // The apps a chat can move between.
-  const movable = () => ["codex", "claude", ...(openClaw && openClaw.canMove?.() !== false ? ["openclaw"] : [])];
+  const movable = () => ["codex", "claude"];
   // Where a chat was when it moved: up to its last item then (or as many
   // items as it had, should that one read differently now).
   const cutAt = (items, from) => {
@@ -1302,8 +1255,8 @@ export function createAgentSessions({
   const moving = new Set();
   // Every chat on this computer, with its status (see list() below).
   const buildList = async () => {
-    const [c, k, p, g] = await Promise.allSettled([codexList(), claude.list(), codex.projects?.() ?? [], gemini.list()]);
-    const sessions = [...(c.value || []), ...(k.value || []), ...(g.value || [])];
+    const [c, k, p] = await Promise.allSettled([codexList(), claude.list(), codex.projects?.() ?? []]);
+    const sessions = [...(c.value || []), ...(k.value || [])];
     // Only live protocol requests have an answer channel. Transcript text
     // and pre-review checks never become actionable approval cards.
     for (const s of sessions) {
@@ -1343,7 +1296,6 @@ export function createAgentSessions({
       errors: {
         ...(c.status === "rejected" && !notInstalled(c.reason) ? { codex: c.reason?.message || "Codex sessions are unavailable." } : {}),
         ...(k.status === "rejected" && !notInstalled(k.reason) ? { claude: k.reason?.message || "Claude sessions are unavailable." } : {}),
-        ...(g.status === "rejected" && !notInstalled(g.reason) ? { gemini: g.reason?.message || "Gemini CLI sessions are unavailable." } : {}),
       },
     };
   };
@@ -1399,7 +1351,7 @@ export function createAgentSessions({
     },
     async moveOnly(agent, id, { to, authorize = () => {}, cwd = "", through = null, fork = false } = {}) {
       authorize();
-      if (!movable().includes(agent)) adapter(agent);
+      if (!movable().includes(agent) && !Object.hasOwn(sources, agent)) adapter(agent);
       // Never into an agent too old for Reach (a Claude Code chat would be
       // written, then refuse to go on): said with the version to update to.
       const report =
@@ -1407,7 +1359,7 @@ export function createAgentSessions({
         : to === "codex" ? await Promise.resolve(daemon.compatibility?.()).catch(() => null)
         : to === "claude" ? await Promise.resolve(claudeCompatibility()).catch(() => null)
         : null;
-      const aged = to === "openclaw" ? openClaw?.tooOld?.() : reportTooOld(report);
+      const aged = reportTooOld(report);
       if (aged?.to) throw tooOldError({ agent: to, version: aged.version, to: aged.to });
       if ((!fork && to === agent) || !movable().includes(to)) throw Object.assign(new Error("Choose an app that can continue chats."), { status: 400 });
       const key = `${agent}:${id}`;
@@ -1416,7 +1368,6 @@ export function createAgentSessions({
       try {
         if (agent === "codex") codexWhole.delete(id);
         const source = await history(agent, id);
-        if (fork && source.incomplete) throw Object.assign(new Error("OpenClaw hasn't provided the complete history. This chat cannot be forked without losing context."), { status: 409 });
         authorize();
         let { items, memory } = source;
         if (through) {
@@ -1425,10 +1376,8 @@ export function createAgentSessions({
           items = items.slice(0, point + 1);
           if (memory && memory.from > point) memory = null;
         }
-        // A priority continuation remembers the original project even while
-        // passing through OpenClaw, whose chats have no project folder.
-        const session = agent === "openclaw" && cwd ? { ...source.session, cwd } : source.session;
-        const from = agentName(agent);
+        const session = source.session;
+        const from = source.session?.providerName || agentName(agent);
         const title = session.title || "";
         if (fork && to === agent && (agent === "codex" || agent === "claude")) {
           let target;
@@ -1493,7 +1442,8 @@ export function createAgentSessions({
         const context = { items: memory ? items.slice(memory.from) : complete, summary: memory?.summary || "" };
         if (to === "codex") {
           ({ threadId: target } = await codexLive.forkHistory({
-            cwd: session.cwd,
+            // Antigravity and API chats have no folder: Codex starts in home.
+            cwd: typeof session.cwd === "string" && path.isAbsolute(session.cwd) ? session.cwd : os.homedir(),
             name: title,
             items: complete,
             from,
@@ -1501,10 +1451,6 @@ export function createAgentSessions({
             authorize,
           }));
           nativeHistory = true;
-        } else if (to === "openclaw") {
-          if (fork && complete.some(item => item.images)) throw Object.assign(new Error("OpenClaw cannot preserve these attachments in a fork. Choose Codex or Claude Code."), { status: 409 });
-          const notes = fork ? forkNotes(complete, from) : openClawNotes(turns, { note, from });
-          ({ key: target } = await openClaw.fork({ title, notes, label: `${fork ? "Forked" : "Moved"} from ${from}` }, authorize));
         } else {
           ({ id: target } = await claude.write({ cwd: session.cwd, title, items: complete, from, context, gitBranch: session.branch || "", authorize }));
           nativeHistory = true;
@@ -2006,7 +1952,6 @@ export function createAgentSessions({
     async models(agent) {
       adapter(agent);
       if (agent === "codex") return codex.models();
-      if (agent === "gemini") return { models: [], modes: [], mode: null };
       const [list, modes] = await Promise.all([claudeHost.models(), claudeHost.modes?.().catch(() => []) || []]);
       // No default effort: Claude Code names none in its catalog, and the
       // settings' effortLevel ("high") wasn't it (chats that named none ran
@@ -2309,28 +2254,7 @@ export function createAgentSessions({
         ...(i === 1 && results[2].status === "fulfilled" ? { app: results[2].value } : {}),
       }));
       const others = await detect({ fresh }).catch(() => []);
-      // Gemini CLI: its chats are read here (gemini.mjs), so it's one Reach
-      // supports, whatever the generic detection says.
-      const gem = await gemini.health().catch(() => null);
-      const merged = others.map((o) =>
-        o.agent === "gemini" && gem?.installed
-          ? { ...o, ...gem, name: o.name || "Gemini CLI", supported: true }
-          : // OpenClaw: whether its Gateway can take a moved chat (2026.3.13 can't),
-            // and one too old for Reach to join (older than 2026.2.26).
-            o.agent === "openclaw" && openClaw
-            ? (() => {
-                const old = openClaw.tooOld?.();
-                return {
-                  ...o,
-                  canTakeMoves: openClaw.canMove?.() !== false,
-                  connected: openClaw.connected?.() === true,
-                  ...(old?.to ? { tooOld: { ...(old.version ? { version: old.version } : {}), to: old.to }, needs: ["update"] } : {}),
-                };
-              })()
-            : o,
-      );
-      if (gem?.installed && !merged.some((o) => o.agent === "gemini")) merged.push({ ...gem, name: "Gemini CLI", supported: true });
-      return [...driven, ...merged];
+      return [...driven, ...others];
     },
     // Slash commands the agent offers after "/" (Claude Code's from its handshake).
     // (Claude Code's from its handshake in the chat's folder; Codex's own

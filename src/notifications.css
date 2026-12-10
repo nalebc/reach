@@ -352,11 +352,6 @@
   font-size: 22px;
   cursor: pointer;
 }
-.claw-thread-head .notification-count {
-  display: grid;
-  font-size: 10px;
-  color: #171b16;
-}
 .notification-empty {
   display: flex;
   align-items: center;

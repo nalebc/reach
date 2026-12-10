@@ -251,7 +251,7 @@ test("createAntigravitySessions reads Antigravity brain transcripts into unified
   }
 });
 
-test("autoConnectKey detects exact prefixes, probes ambiguous keys in parallel, and connects local URLs in 1 click", async () => {
+test("quick connect detects exact prefixes, requires a provider for ambiguous keys, and connects local URLs", async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-autoconnect-"));
   try {
     const fetchImpl = async (url, init) => {
@@ -284,8 +284,8 @@ test("autoConnectKey detects exact prefixes, probes ambiguous keys in parallel, 
     assert.equal(groqRes.provider.id, "groq");
     assert.equal(groqRes.modelCount, 1);
 
-    // 2. Ambiguous sk-... key probed in parallel and matched to DeepSeek
-    const dsRes = await registry.autoConnectKey("sk-ambiguous-deepseek-key");
+    await assert.rejects(registry.autoConnectKey("sk-ambiguous-deepseek-key"), /Choose the provider/);
+    const dsRes = await registry.autoConnectKey("sk-ambiguous-deepseek-key", { preferredPreset: "deepseek" });
     assert.equal(dsRes.provider.id, "deepseek");
     assert.equal(dsRes.models[0].id, "deepseek-chat");
 
@@ -298,7 +298,41 @@ test("autoConnectKey detects exact prefixes, probes ambiguous keys in parallel, 
   }
 });
 
-test("EverythingChat renders unified Anything Chat launchpad, opens Antigravity & API chats cleanly without crashes, and switches API models mid-chat", async () => {
+test("gateway setup verifies only the chosen provider and exposes its full model catalog", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-gateway-"));
+  const calls = [];
+  const host = "https://api.experientiallabs.ai/api/v1";
+  const registry = createChatProviders({
+    dataDir,
+    env: {},
+    fetchImpl: async (url, init) => {
+      calls.push(String(url));
+      if (url === `${host}/key`) {
+        return new Response("{}", { status: init.headers.Authorization === "Bearer test-key" ? 200 : 401 });
+      }
+      if (url === `${host}/models`) {
+        return Response.json({ data: Array.from({ length: 100 }, (_, i) => ({
+          id: `vendor/model-${i}`,
+          canonical_slug: `model-${i}`,
+        })) });
+      }
+      throw new Error("Unexpected provider request");
+    },
+  });
+  try {
+    await assert.rejects(registry.autoConnectKey("invalid-key", { preferredPreset: "experiential" }), /Could not verify/);
+    assert.equal((await registry.list({ discover: false })).some((item) => item.id === "experiential"), false);
+    const result = await registry.autoConnectKey("test-key", { preferredPreset: "experiential" });
+    assert.equal(result.provider.name, "Experiential Labs");
+    assert.equal(result.modelCount, 100);
+    assert.equal((await registry.listModels("experiential")).models.at(-1).id, "model-99");
+    assert.deepEqual(calls, [`${host}/key`, `${host}/key`, `${host}/models`]);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("EverythingChat renders unified chat list, opens Antigravity & API chats cleanly without crashes, and switches API models mid-chat", async () => {
   const { startDom, settle } = await import("./dom/harness.mjs");
   const peer = { id: "mac", name: "Studio", url: "https://reach.test", token: "t", platform: "darwin" };
   const agId = "22222222-3333-4444-5555-666666666666";
@@ -466,9 +500,9 @@ test("EverythingChat renders unified Anything Chat launchpad, opens Antigravity 
     };
     view = await dom.render(dom.React.createElement(EverythingChat, { peer, feed }));
 
-    // 1. Unified Anything Chat home shows both Antigravity & Venice cards + launchpad
-    await dom.waitFor(() => dom.document.querySelector(".ac-hero"));
-    assert.match(dom.document.body.textContent, /Anything Chat/);
+    // 1. Unified Anything Chat home shows both Antigravity & Venice cards and a Providers entry point
+    await dom.waitFor(() => dom.document.querySelector(".hub-provider-button"));
+    assert.match(dom.document.querySelector(".hub-provider-button").textContent, /Providers/);
     assert.match(dom.document.body.textContent, /Antigravity architecture review/);
     assert.match(dom.document.body.textContent, /Venice brainstorm/);
 
@@ -484,7 +518,7 @@ test("EverythingChat renders unified Anything Chat launchpad, opens Antigravity 
 
     // Go back to Anything Chat list
     dom.document.querySelector('[aria-label="Back to previous view"]').click();
-    await dom.waitFor(() => dom.document.querySelector(".ac-hero"));
+    await dom.waitFor(() => dom.document.querySelector(".hub-provider-button"));
 
     // 3. Opening API (Venice) chat shows composer + mid-chat model/provider switcher
     const apiCard = [...dom.document.querySelectorAll(".ac-chat-card")].find((b) =>
@@ -510,7 +544,7 @@ test("EverythingChat renders unified Anything Chat launchpad, opens Antigravity 
   }
 });
 
-test("createAntigravitySessions drives live agy turns, streams deltas, and Gemini/Antigravity chats reply interactively", async () => {
+test("createAntigravitySessions drives live agy turns and streams deltas", async () => {
   const { EventEmitter } = await import("node:events");
   const { PassThrough } = await import("node:stream");
   const { startDom, typeInto } = await import("./dom/harness.mjs");
@@ -575,86 +609,47 @@ test("createAntigravitySessions drives live agy turns, streams deltas, and Gemin
     assert.ok(spawned[1].args.includes("--conversation"));
     await new Promise((r) => setTimeout(r, 40));
 
-    // Verify UI composer is active for both Antigravity (canReply: true) and Gemini CLI (continuing into Antigravity)
-    const peer = { id: "mac", name: "Studio", url: "https://reach.test", token: "t", platform: "darwin" };
-    const gemId = "44444444-5555-6666-7777-888888888888";
-    const movedAgId = "55555555-6666-7777-8888-999999999999";
-    let movedBody = null;
-    const dom = await startDom({
-      mobile: true,
-      routes: {
-        "/api/sessions/logos": () => ({ version: "1", logos: {} }),
-        "/api/sessions/commands": () => ({ commands: [] }),
-        "/api/sessions/stranded": () => ({ messages: [] }),
-        "/api/sessions/activity": () => ({ chats: [], overlaps: [] }),
-        "/api/chat/providers": () => ({ providers: [], presets: [] }),
-        "/api/sessions/models": () => catalog,
-        [`/api/sessions/gemini/${gemId}`]: () => ({
-          version: "g1",
-          session: { agent: "gemini", id: gemId, title: "Gemini CLI thread", cwd: "/work", origin: "cli", inApp: false, updatedAt: Date.now(), createdAt: Date.now(), status: "idle", archived: false },
-          items: [{ id: "u1", role: "user", kind: "text", text: "Initial Gemini prompt" }],
-          before: null,
-        }),
-        [`/api/sessions/gemini/${gemId}/live`]: async () => {
-          await new Promise((r) => setTimeout(r, 30));
-          return { version: 1, running: false, streaming: "", status: "idle", items: 1, prompts: [], waiting: [] };
-        },
-        [`/api/sessions/gemini/${gemId}/move`]: (init) => {
-          movedBody = JSON.parse(init.body);
-          return { agent: "antigravity", id: movedAgId, resumed: true };
-        },
-        [`/api/sessions/antigravity/${movedAgId}`]: () => ({
-          version: "a1",
-          session: { agent: "antigravity", id: movedAgId, title: "Gemini CLI thread", cwd: "/work", origin: "reach", inApp: true, updatedAt: Date.now(), createdAt: Date.now(), status: "idle", archived: false, model: "gemini-4-neon-high", providerName: "Antigravity" },
-          items: [
-            { id: "u1", role: "user", kind: "text", text: "Answer right here" },
-            { id: "a1", role: "assistant", kind: "text", text: "Answered via Antigravity!" },
-          ],
-          before: null,
-        }),
-        [`/api/sessions/antigravity/${movedAgId}/live`]: async () => {
-          await new Promise((r) => setTimeout(r, 30));
-          return { version: 2, running: false, streaming: "", status: "idle", items: 2, prompts: [], waiting: [] };
-        },
-      },
-    });
-    let view;
-    try {
-      dom.window.localStorage.setItem("reach.chatAgent", "all");
-      const { default: EverythingChat } = await dom.load("/src/EverythingChat.tsx");
-      const feed = {
-        sessions: [
-          { agent: "gemini", id: gemId, title: "Gemini CLI thread", cwd: "/work", origin: "cli", inApp: false, updatedAt: Date.now(), createdAt: Date.now(), status: "idle", preview: "Initial Gemini prompt", archived: false },
-        ],
-        errors: {},
-        health: [
-          { agent: "gemini", name: "Gemini CLI", installed: true, signedIn: true, supported: true },
-          { agent: "antigravity", name: "Antigravity", installed: true, signedIn: true, usable: true, supported: true, canReply: true },
-        ],
-        healthChecked: true,
-        failure: "",
-        reload: async () => {},
-        recheck: () => {},
-      };
-      view = await dom.render(dom.React.createElement(EverythingChat, { peer, feed }));
-      const gemCard = await dom.waitFor(() =>
-        [...dom.document.querySelectorAll(".ac-chat-card, .chat-card")].find((el) => el.textContent.includes("Gemini CLI thread")),
-      );
-      gemCard.click();
-      const input = await dom.waitFor(() => dom.document.querySelector('textarea[aria-label="Message"]'));
-      await typeInto(input, "Answer right here");
-      const sendBtn = await dom.waitFor(() => dom.document.querySelector('[aria-label="Send"]:not(:disabled)'));
-      sendBtn.click();
-      await dom.waitFor(() => movedBody !== null);
-      assert.equal(movedBody.to, "antigravity");
-      assert.equal(movedBody.text, "Answer right here");
-      await dom.waitFor(() => /Answered via Antigravity!/.test(dom.document.body.textContent));
-      assert.ok(dom.document.querySelector('textarea[aria-label="Message"]'), "Antigravity composer stays open for further replies");
-    } finally {
-      await view?.unmount();
-      await dom.close();
-    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a connected provider's models beyond the preview can be searched and sent in a new chat", async () => {
+  const { startDom, settle, typeInto } = await import("./dom/harness.mjs");
+  const peer = { id: "mac", name: "Studio", url: "https://reach.test", token: "t", platform: "darwin" };
+  const models = Array.from({ length: 100 }, (_, i) => ({ id: `model-${i}`, name: `Model ${i}` }));
+  const provider = { id: "experiential", preset: "experiential", name: "Experiential Labs", configured: true, models: models.slice(0, 80), defaultModel: "model-0" };
+  let sent;
+  const dom = await startDom({
+    routes: {
+      "/api/chat/providers/experiential/models": () => ({ models }),
+      "/api/sessions": (init) => {
+        sent = JSON.parse(init.body);
+        return { session: { id: "new-chat", agent: "api" } };
+      },
+    },
+  });
+  let view;
+  try {
+    const { default: AnythingNewChat } = await dom.load("/src/AnythingNewChat.tsx");
+    view = await dom.render(dom.React.createElement(AnythingNewChat, {
+      peer, providers: [provider], loading: false, preferredProviderId: provider.id,
+      onOpenProviders() {}, onStarted() {},
+    }));
+    const model = dom.document.querySelector(".ac-model-row select");
+    await dom.waitFor(() => model.querySelector('option[value="model-99"]'));
+    await typeInto(dom.document.querySelector('input[type="search"]'), "Model 99");
+    await settle();
+    assert.deepEqual([...model.options].map((option) => option.value), ["model-0", "model-99"]);
+    model.value = "model-99";
+    model.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    await typeInto(dom.document.querySelector(".ac-new textarea"), "Hello");
+    await settle();
+    dom.document.querySelector(".ac-new button[type=submit]").click();
+    await dom.waitFor(() => sent);
+    assert.deepEqual(sent, { agent: "api", providerId: "experiential", model: "model-99", text: "Hello" });
+  } finally {
+    await view?.unmount();
+    await dom.close();
   }
 });

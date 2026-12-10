@@ -122,15 +122,22 @@ function PresetAccessEditor({ peer, device, client, onClose, onSaved }: AccessEd
   const [write, setWrite] = useState(client.policy?.write === true);
   const [hidden, setHidden] = useState<string[]>((client.policy?.hidden || []).map((app) => app.id));
   const [catalog, setCatalog] = useState<PresetApp[] | null>(null);
+  const [limits, setLimits] = useState<{ maxFunnelSeconds?: number; standingAllowed?: boolean }>({});
   const [openRow, setOpenRow] = useState<string | null>(null);
-  const [until, setUntil] = useState(localTime(client.expiresAt || Date.now()));
+  const standingNow = client.policy?.standing === true;
+  const [always, setAlways] = useState(standingNow);
+  const [until, setUntil] = useState(localTime(standingNow ? Date.now() + 3600000 : client.expiresAt || Date.now()));
   const [expiryChanged, setExpiryChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    request<{ presetApps?: PresetApp[] }>(peer, "/api/agents/browser-options")
-      .then((result) => active && setCatalog(result.presetApps || []))
+    request<{ presetApps?: PresetApp[]; maxFunnelSeconds?: number; standingAllowed?: boolean }>(peer, "/api/agents/browser-options")
+      .then((result) => {
+        if (!active) return;
+        setCatalog(result.presetApps || []);
+        setLimits({ maxFunnelSeconds: result.maxFunnelSeconds, standingAllowed: result.standingAllowed });
+      })
       .catch((e) => active && setError(e.message));
     return () => { active = false; };
   }, [peer.url, peer.token]);
@@ -138,6 +145,12 @@ function PresetAccessEditor({ peer, device, client, onClose, onSaved }: AccessEd
   const hideable: PickerApp[] = (catalog || []).filter((app) => !app.protected).map((app) => ({ id: app.id, name: app.name }));
   const named = (ids: string[]) => ids.map((id) => ({ id, name: catalog?.find((app) => app.id === id)?.name }));
   const missing = preset === "apps" && !apps.length ? "Pick at least one app." : preset === "files" && !folders.length ? "Pick at least one folder." : "";
+  // The same durations the invitation offers: a preset invitation may run a
+  // full day, and Always has no end time at all. An invitation given half an
+  // hour can be given longer, or Always, from here.
+  const funnel = client.browserTransport === "funnel";
+  const dayAllowed = !funnel || (limits.maxFunnelSeconds ?? 3600) >= 86400;
+  const alwaysAllowed = limits.standingAllowed === true;
   const toggleRow = (row: string) => setOpenRow((value) => (value === row ? null : row));
   const save = async () => {
     if (busy || missing) return;
@@ -149,7 +162,13 @@ function PresetAccessEditor({ peer, device, client, onClose, onSaved }: AccessEd
         ...(preset === "apps" ? { apps: apps.map((id) => ({ id })) } : {}),
         ...(preset === "files" ? { write } : {}),
         ...(preset === "readonly" ? { hidden: hidden.map((id) => ({ id })) } : {}),
-        ...(expiryChanged ? { expiresAt: new Date(until).getTime() } : {}),
+        ...(always
+          ? { standing: true }
+          : standingNow
+            ? { standing: false, expiresAt: new Date(until).getTime() }
+            : expiryChanged
+              ? { expiresAt: new Date(until).getTime() }
+              : {}),
       });
       onSaved();
     } catch (e) { setError((e as Error).message); }
@@ -209,12 +228,37 @@ function PresetAccessEditor({ peer, device, client, onClose, onSaved }: AccessEd
               {catalog === null ? <p className="ag-quiet">Loading apps…</p> : <AppPicker peer={peer} apps={hideable} chosen={hidden} onChange={setHidden} chosenWords="Hidden from it" chipsLabel="Hidden apps" />}
             </AccessRow>
           )}
-          <div className="ag-row">
+          <div className="ag-row ag-row-ends">
             <label className="ag-row-head ag-row-static">
               <span className="ag-row-icon"><Terminal /></span>
               <span className="ag-row-label">Ends</span>
-              <input type="datetime-local" aria-label="Access ends" className="ag-mode" value={until} onChange={(e) => { setUntil(e.target.value); setExpiryChanged(true); }} />
+              <input
+                type="datetime-local"
+                aria-label="Access ends"
+                className="ag-mode"
+                disabled={always}
+                value={always ? "" : until}
+                onChange={(e) => { setUntil(e.target.value); setAlways(false); setExpiryChanged(true); }}
+              />
             </label>
+            <div className="ag-quick" role="group" aria-label="How long access lasts">
+              {[15, 30, 60, ...(dayAllowed ? [240, 1440] : [])].map((minutes) => (
+                <button
+                  key={minutes}
+                  type="button"
+                  aria-pressed={!always && until === localTime(Date.now() + minutes * 60000)}
+                  onClick={() => { setUntil(localTime(Date.now() + minutes * 60000)); setAlways(false); setExpiryChanged(true); }}
+                >
+                  {minutes < 60 ? `${minutes} min` : minutes === 1440 ? "1 day" : `${minutes / 60} hr`}
+                </button>
+              ))}
+              {alwaysAllowed && (
+                <button type="button" aria-pressed={always} onClick={() => { setAlways(true); setExpiryChanged(false); }}>
+                  Always
+                </button>
+              )}
+            </div>
+            {always && <p className="ag-quiet">No end time: you end it from Agents, or it ends itself after a week unused.</p>}
           </div>
         </div>
         <ErrorLine error={error || missing} />

@@ -34,6 +34,7 @@ import {
   Share,
   ShieldCheck,
   SquarePen,
+  Pencil,
   ListChecks,
   GitFork,
   AtSign,
@@ -48,7 +49,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { post, type Peer } from "./api";
+import { type Peer } from "./api";
 import AgentMarkdown from "./AgentMarkdown";
 import { createDraftSync } from "./draft-sync";
 import { attachedFiles, mentionedChats, visibleUserText } from "../server/agent-sessions/message-text.mjs";
@@ -182,15 +183,6 @@ const SKIN = {
     compose: ClaudeNewChat,
     where: Laptop,
     disclaimer: "Claude is AI and can make mistakes.",
-  },
-  // Gemini CLI's sessions, in the Gemini app's look; its own prompt words.
-  gemini: {
-    placeholder: "Type your message or @path/to/file",
-    app: "Gemini CLI",
-    menu: TextAlignStart,
-    compose: SquarePen,
-    where: Terminal,
-    disclaimer: "",
   },
   api: {
     placeholder: "Message…",
@@ -601,7 +593,7 @@ function ErrorNote({
   detail?: string;
 }) {
   const link = usageLink(agent, { text, detail });
-  // Claude's card is Claude's; Codex and Gemini CLI say it in one quiet line.
+  // Claude's card is Claude's; Codex says it in one quiet line.
   if (agent !== "claude")
     return (
       <div className="as-error codex">
@@ -818,6 +810,31 @@ function ModelMenu({
       {notice && <p className="as-mode-menu-locked" role="status">{notice}</p>}
       <CodexEffortStrip {...shared} onPick={(next) => onPick(next, true)} onConfigure={() => setConfiguring(true)} />
     </ComposerMenu>
+  );
+}
+
+// A thought between steps, as the Claude app shows it: one quiet line you tap
+// to read. Closed to start, so a chat whose agent thinks before every step
+// (Antigravity) still reads as a conversation rather than a wall of grey.
+function Thought({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        className="as-thought"
+        aria-expanded={open}
+        aria-label={open ? "Hide the thinking" : "Show the thinking"}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        Thought process
+      </button>
+      {open && (
+        <div className="as-assistant as-thinking">
+          <AgentMarkdown text={text} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1800,6 +1817,8 @@ export default function AgentSessionView({
   const [modeError, setModeError] = useState("");
   const savingMode = useRef<object | null>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
   const pickedMode = useRef<{ mode: string; at: number } | null>(null);
   const { view: live, seenAt: liveSeenAt } = useSessionLive(peer, initial);
   // When the live view last answered (0: not answering now), for reads.
@@ -2317,11 +2336,7 @@ export default function AgentSessionView({
     !!claudeHealth && !claudeHealth.installed && !claudeHealth.error &&
     !(info.inApp && claudeHealth.app?.open);
   const blocked =
-    agent === "gemini"
-      ? agCanReply
-        ? ""
-        : "Gemini CLI no longer answers personal Google accounts (Google moved them to Antigravity). Continue this chat in another app from ⋯."
-      : agent === "claude"
+    agent === "claude"
       ? elsewhere === "terminal"
         ? `Running in a terminal on your ${word}. Reply there or from the Terminal tab.`
         : elsewhere && elsewhere !== "claude-app"
@@ -2366,7 +2381,7 @@ export default function AgentSessionView({
   const continueIn =
     outOfUsage || claudeLimit || stoppedOnLimit || liveUsageLink
       ? moveTargets(agent, health)
-          .filter((to) => to !== "openclaw" && !moveBlocked(to, health, word))
+          .filter((to) => !moveBlocked(to, health, word))
           .map((to) => ({ agent: to, name: agentLabel(to) }))
       : [];
   // Moved there with its history, and told to keep going; the new chat opens.
@@ -2568,23 +2583,6 @@ export default function AgentSessionView({
     atBottom.current = true;
     try {
       await draftSync.current?.settle();
-      if (agent === "gemini" && agCanReply) {
-        const moved = await post<{ agent: AgentName; id: string }>(
-          peer,
-          `/api/sessions/gemini/${encodeURIComponent(initial.id)}/move`,
-          {
-            to: "antigravity",
-            resume: true,
-            text: message.text,
-            ...(choice.model ? { model: choice.model } : {}),
-            ...(choice.effort ? { effort: choice.effort } : {}),
-          },
-        );
-        if (!currentSend()) return;
-        setPending([]);
-        onSelect(movedChat(initial, moved));
-        return;
-      }
       const r = await sendMessage(peer, initial, {
         text: message.text,
         images: ready.filter((a) => !a.file).map((a) => a.id!),
@@ -2985,19 +2983,18 @@ export default function AgentSessionView({
                   <button type="submit" disabled={!renaming.trim()}>Save</button>
                 </form>
               ) : (
-                <strong className="as-details-title">
-                  {info.title}
-                  {(agent === "claude" || agent === "codex" || agent === "api") && (
-                    <button className="as-icon" aria-label="Rename chat" onClick={() => setRenaming(info.title || "")}>
-                      <SquarePen size={14} />
-                    </button>
-                  )}
-                </strong>
+                <strong className="as-details-title">{info.title}</strong>
               )}
               <small>
                 {[info.providerName || agentLabel(agent), info.model, info.branch, projectName(info.cwd)].filter(Boolean).join(" · ")}
               </small>
             </div>}
+            {!continuing && !automation && renaming === null && (agent === "claude" || agent === "codex" || agent === "api") && (
+              <button className="relay-menu-item" role="menuitem" onClick={() => setRenaming(info.title || "")}>
+                <Pencil size={18} />
+                <span className="move-item-text"><span>Rename</span></span>
+              </button>
+            )}
             {!automation && <MoveItems
               peer={peer}
               session={{ ...info, through: forkPoint }}
@@ -3293,10 +3290,7 @@ export default function AgentSessionView({
                 detail={b.item.detail}
               />
             ) : b.item.kind === "thinking" ? (
-              // A thought between steps, in grey, as the Claude app shows it.
-              <div key={b.item.id} className="as-assistant as-thinking">
-                <AgentMarkdown text={b.item.text} />
-              </div>
+              <Thought key={b.item.id} text={b.item.text} />
             ) : b.item.kind === "notice" ? (
               <p key={b.item.id} className="as-divider">
                 {b.item.text}
@@ -3441,7 +3435,7 @@ export default function AgentSessionView({
                       ? info.held === "terminal" ? "terminal" : "Codex app"
                       : agent === "claude" && info.live?.where !== "terminal"
                         ? "Claude app"
-                        : "terminal" // Gemini CLI runs only in a terminal
+                        : "terminal" // anything else runs only in a terminal
                   }
                   word={word}
                   onScreen={onScreen}
@@ -3549,11 +3543,6 @@ export default function AgentSessionView({
           <p className={`as-hint ${problem ? "bad" : ""}`}>
             {problem || blocked || note}
           </p>
-        )}
-        {agent === "gemini" && onScreen && (
-          <div className="as-prompt-actions">
-            <button onClick={onScreen}>Open live screen</button>
-          </div>
         )}
         {needsSignIn && (
           <AgentAccess
@@ -3822,7 +3811,6 @@ export default function AgentSessionView({
             })}
           />
         )}
-        {/* Gemini CLI chats are read here: no box to type in (it only refused after sending). */}
         {unsentDrafts.length > 0 && (
           <div className="as-unsent-list" aria-label="Unsent messages">
             {unsentDrafts.map((draft) => (
@@ -3866,7 +3854,7 @@ export default function AgentSessionView({
             </button>
           </div>
         )}
-        {((agent !== "gemini" && agent !== "antigravity") || agCanReply) && (
+        {(agent !== "antigravity" || agCanReply) && (
         <div className="as-box">
           <div className="as-field">
             {attachments.length > 0 && (
@@ -3946,11 +3934,7 @@ export default function AgentSessionView({
               rows={1}
               value={text}
               placeholder={
-                agent === "gemini" && agCanReply
-                  ? "Reply with Gemini (continues in Antigravity)…"
-                  : agent === "antigravity"
-                    ? "Message Antigravity…"
-                    : skin.placeholder
+                agent === "antigravity" ? "Message Antigravity…" : skin.placeholder
               }
               onChange={(e) => { setText(e.target.value); if (!sending) draftSync.current?.update(e.target.value); }}
               onPaste={(e) => {
@@ -3975,13 +3959,36 @@ export default function AgentSessionView({
             />
           </div>
           <div className="as-tools">
+            {/* Codex: + holds Plan too, so the box keeps only what's used
+                most; others: + adds files at once. */}
             <button
+              ref={addButton}
               className="as-icon"
-              aria-label="Add files"
-              onClick={() => picker.current?.click()}
+              aria-label={agent === "codex" ? "Add files or Plan" : "Add files"}
+              aria-expanded={agent === "codex" ? adding : undefined}
+              onClick={() => (agent === "codex" ? setAdding(!adding) : picker.current?.click())}
             >
               <Plus size={18} />
             </button>
+            {adding && (
+              <ComposerMenu anchor={addButton.current} label="Add" onClose={() => setAdding(false)}>
+                <button role="menuitem" onClick={() => { setAdding(false); picker.current?.click(); }}>
+                  <span className="as-mode-menu-text"><span>Add files</span></span>
+                </button>
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={planMode === "plan"}
+                  title={heldByApp ? "The Codex app has this chat open: turn Plan on there" : undefined}
+                  onClick={() => { setAdding(false); togglePlan(); }}
+                >
+                  <span className="as-mode-menu-text">
+                    <span>Plan</span>
+                    <small>Make a plan before changing anything</small>
+                  </span>
+                  {planMode === "plan" && <Check size={16} />}
+                </button>
+              </ComposerMenu>
+            )}
             <input
               ref={picker}
               type="file"
@@ -4012,7 +4019,7 @@ export default function AgentSessionView({
                 <span>{pendingMode ? modeName(pendingMode) : modeShown ? modeName(modeShown) : "Default"}</span>
               </button>
             )}
-            {agent === "codex" && (
+            {agent === "codex" && planMode === "plan" && (
               <button
                 className={`as-plan-toggle ${planMode === "plan" ? "on" : ""}`}
                 aria-pressed={planMode === "plan"}

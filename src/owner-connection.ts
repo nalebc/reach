@@ -1,6 +1,5 @@
-import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode } from "./tailnet-transport";
-import { ownerBrowserNode, browserApprovalIdentity, browserNodeIdentityCurrent, browserPeerEligible, savedBrowserProfile } from "./browser-node";
-import { isIos, standalone } from "./home-screen";
+import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode, type WakeTrigger } from "./tailnet-transport";
+import { browserApprovalIdentity, browserNodeIdentityCurrent } from "./browser-node";
 import { compactPeers, peerFetch, readPrivatePeers, upsertPeer, type Peer } from "./api";
 import { parseStartConfig, type StartConfig } from "./start-flow";
 import { offlineBootstrap, prepareOfflineShell } from "./offline-shell";
@@ -176,13 +175,11 @@ export async function resumeOwnerConnection(config: StartConfig, node: TailnetNo
 }
 
 export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => void, {
-  resumeOnly = false, beginBrowser,
-}: { resumeOnly?: boolean; beginBrowser?: (config: StartConfig, node: TailnetNode) => void } = {}) {
+  resumeOnly = false,
+}: { resumeOnly?: boolean } = {}) {
   const lifetime = new AbortController(), source = privateWay();
   let config: StartConfig | null = null, enrollment: ReturnType<typeof ownerEnrollment> | undefined;
   let running = false, again = false, completed = false, retryAt = 0;
-  let browserIdentity: ReturnType<typeof browserApprovalIdentity> = null;
-  let browserCurrent = () => false;
   let baseline: string | null = null;
   let shellPreparation: Promise<boolean> | undefined;
   const target = source === "native" ? "browser" : "native";
@@ -196,34 +193,33 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
     if (running) { again = true; return; }
     running = true;
     try {
-      const previous = saved();
+      // The Tailscale app is this phone's private route; when it is off, the
+      // signed public link takes over (app-watch). The 35 MB in-page node is
+      // never prepared beside the app: on iOS that got the page killed. Only a
+      // page running on its in-page node still adds the app's approval here.
+      const previous = target === "native" ? saved() : undefined;
       if (previous && (previous.token === peer.token || privatePeerWay(previous) === source ||
           readPrivatePeers(source).some(candidate => candidate.token === previous.token)))
         throw Error("This saved approval belongs to the other connection. Review its access before continuing.");
-      // Recovery verifies an existing native approval when the optional app
-      // becomes reachable. It does not need new enrollment.
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]);
       config ||= await offlineBootstrap() || parseStartConfig(await nativeTailnetFetch("/reach-start.json", { signal, cache: "no-store", redirect: "error", credentials: "omit" }).then(responseJSON));
       if (!config || new URL(config.origin).hostname !== location.hostname) throw Error("The computer's connection information is unavailable.");
-      // Save only public startup code while the current owner route is healthy,
-      // including before browser sign-in. App-off reopening must reach that
-      // sign-in flow too; it must not depend on already finishing enrollment.
+      // Save only public startup code while the current owner route is healthy.
+      // App-off reopening reaches the public link through it.
       shellPreparation ||= prepareOfflineShell(config, {
         signal: lifetime.signal, current: () => !lifetime.signal.aborted && privateWay() === source,
       }).then(ready => { if (!ready) shellPreparation = undefined; return ready; });
       // A temporary cache failure must still retry after enrollment finishes,
       // without issuing another approval or touching the current workspace.
       if (completed) return;
-      if (previous && target === "native") { completed = true; report({ state: "ready" }); return; }
+      if (target === "browser" || previous) { completed = true; report({ state: "ready" }); return; }
       enrollment ||= ownerEnrollment(peer, source, config, {
         async save(role, incoming) {
           const name = role === "browser" ? "reach.browser.devices" : "reach.devices";
           const current = () => !lifetime.signal.aborted && privateWay() === source &&
-            readPrivatePeers(source).some(saved => saved.token === peer.token && saved.url === peer.url && saved.id === peer.id) &&
-            (role !== "browser" || !!browserIdentity?.current() && browserCurrent());
+            readPrivatePeers(source).some(saved => saved.token === peer.token && saved.url === peer.url && saved.id === peer.id);
           if (!current()) throw Error("Your connection changed. Reopen Reach to finish setup.");
-          if (role === "browser") incoming = { ...incoming, browserIdentity: await browserIdentity!.binding() };
-          if (!current() || localStorage.getItem(name) !== baseline)
+          if (localStorage.getItem(name) !== baseline)
             throw Error("Your saved connections changed. Reopen Reach to finish setup.");
           const value = JSON.stringify(upsertPeer(readPrivatePeers(role), incoming));
           localStorage.setItem(name, value);
@@ -231,72 +227,16 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
           bindPrivatePeer(incoming, role);
         },
       });
-      // Establish the proof while the source still works, before waiting for
-      // browser sign-in. Its persisted receipt can be used after native loss;
-      // no native bearer is ever sent through the browser node.
-      let prepared = true;
-      if (!previous) {
-        try { await enrollment.prepare(signal, !resumeOnly); }
-        catch (error) {
-          if (!resumeOnly || target !== "browser" || !beginBrowser || (error as { code?: string }).code !== "not-prepared") throw error;
-          prepared = false;
-        }
-      }
+      await enrollment.prepare(signal, !resumeOnly);
       if (lifetime.signal.aborted || privateWay() !== source) return;
-      let fetcher = nativeTailnetFetch;
-      if (target === "browser") {
-        // On iOS Home Screen standalone web apps connected via native Tailscale,
-        // eagerly instantiating the 35 MB Go WASM runtime (~250 MB heap) when no
-        // browser profile exists causes iOS Jetsam to terminate WebContent in the
-        // background, leaving a blank white WKWebView on resume. Offline shell
-        // caching above and P-256 Funnel device keys still protect reopening.
-        if (!resumeOnly && !previous && standalone() && isIos() && !savedBrowserProfile() && !tailnetNode()) {
-          completed = true;
-          report({ state: "ready" });
-          return;
-        }
-        report({ state: "preparing" });
-        const browser = await ownerBrowserNode(config);
-        if (lifetime.signal.aborted) return;
-        if (browser.node.status().self.state !== "Running") {
-          let url = "";
-          try { const parsed = new URL(browser.authURL); if (parsed.protocol === "https:" && parsed.hostname === "login.tailscale.com") url = parsed.href; } catch { /* The node is still preparing sign-in. */ }
-          report({ state: "signin", url });
-          return;
-        }
-        browserIdentity = browserApprovalIdentity();
-        browserCurrent = () => browserNodeIdentityCurrent(browser.node);
-        if (!browserIdentity || !browserCurrent()) throw Error("The browser connection could not be saved. Allow site data and try again.");
-        if (!prepared) {
-          // An old app-only client has no proof to resume. Its browser must
-          // follow normal owner approval; no app credential is transferred.
-          completed = true;
-          beginBrowser!(config, browser.node);
-          return;
-        }
-        if (previous && !await browserPeerEligible(previous)) throw Error("Your saved browser approval belongs to a different connection. Review its access before continuing.");
-        fetcher = ((input, init) => tailnetFetch(browser.node, input, init)) as typeof fetch;
-      }
-      if (previous) {
-        if (!readPrivatePeers(target).some(candidate => candidate.token === previous.token && candidate.url === previous.url &&
-            candidate.browserIdentity === previous.browserIdentity)) throw Error("Your saved connection changed. Reopen Reach to continue.");
-        const device = await fetcher(previous.url + "/api/device", {
-          headers: { Authorization: `Bearer ${previous.token}` }, signal, redirect: "error", credentials: "omit", cache: "no-store",
-        }).then(responseJSON);
-        if (device.id !== peer.id || device.access?.kind !== "device" || !device.access.scopes?.includes("admin") ||
-            (peer.computerId && device.computerId !== peer.computerId)) throw Error("Set up this browser again to restore owner access.");
-        if (!browserIdentity?.current() || !browserCurrent()) throw Error("Your browser connection changed. Reopen Reach to continue.");
-      } else {
-        if (saved()) throw Error("Your saved connection changed. Checking its existing approval before continuing.");
-        baseline = localStorage.getItem(target === "browser" ? "reach.browser.devices" : "reach.devices");
-        await enrollment.join(signal, fetcher);
-      }
+      if (saved()) throw Error("Your saved connection changed. Checking its existing approval before continuing.");
+      baseline = localStorage.getItem("reach.devices");
+      await enrollment.join(signal, nativeTailnetFetch);
       completed = true;
       report({ state: "ready" });
-    } catch (error) {
-      // No native path yet is normal for browser-first owners. Their browser
-      // connection stays available; keep checking for the optional phone app.
-      if (!lifetime.signal.aborted && target === "browser") report({ state: "error", message: error instanceof Error ? error.message : "Connection setup will retry." });
+    } catch {
+      // No app path yet is normal for owners on the in-page node; keep
+      // checking for the optional phone app.
       retryAt = Date.now() + 15000;
     } finally {
       running = false;
@@ -305,12 +245,14 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
   };
   const changed = () => { retryAt = 0; void check(); };
   let resumePending = document.hidden;
-  const wake = () => {
+  const wake = (trigger: WakeTrigger = "return") => {
     if (document.hidden) return;
     resumePending = false;
     // A phone can suspend the standby relay while its VPN or SSO changes.
     // Wake on network/foreground events, never on ordinary state callbacks.
-    if (target === "browser" && !completed) tailnetNode()?.wake();
+    // The reason is passed on: the relay keeps its quiet moment per reason,
+    // so a changed network is still heard right after a return.
+    if (target === "browser" && !completed) tailnetNode()?.wake(trigger);
     changed();
   };
   const hidden = () => { resumePending = true; };
@@ -318,11 +260,12 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
     if (document.hidden) { hidden(); return; }
     // Home Screen restoration can deliver all three events. Repair the relay
     // once per return; repeated wakes close a connection still recovering.
-    if (resumePending) wake();
+    if (resumePending) wake("return");
     else changed();
   };
+  const network = () => wake("network");
   const timer = setInterval(() => void check(), 5000);
-  window.addEventListener("online", wake);
+  window.addEventListener("online", network);
   window.addEventListener("pagehide", hidden);
   window.addEventListener("blur", hidden);
   window.addEventListener("pageshow", resume);
@@ -334,7 +277,7 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
   return () => {
     lifetime.abort();
     clearInterval(timer);
-    window.removeEventListener("online", wake);
+    window.removeEventListener("online", network);
     window.removeEventListener("pagehide", hidden);
     window.removeEventListener("blur", hidden);
     window.removeEventListener("pageshow", resume);

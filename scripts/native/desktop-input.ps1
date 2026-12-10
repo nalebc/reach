@@ -435,6 +435,14 @@ try {
     'scroll' {[ReachDesktopInput]::Scroll([double]$p.dx,[double]$p.dy)}
     'release' {[ReachDesktopInput]::Release()}
     'heartbeat' {$b=$screen.Bounds;$c=[System.Windows.Forms.Cursor]::Position;$result.cursor=@{x=[Math]::Min(1,[Math]::Max(0,($c.X-$b.X)/[Math]::Max(1,$b.Width-1)));y=[Math]::Min(1,[Math]::Max(0,($c.Y-$b.Y)/[Math]::Max(1,$b.Height-1)))}}
+    'selection-peek' {
+     $element=[System.Windows.Automation.AutomationElement]::FocusedElement
+     $pattern=$null
+     if(!$element){$result.state='unknown'}
+     elseif($element.Current.IsPassword){$result.state='secure'}
+     elseif(!$element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$pattern)){$result.state='unknown'}
+     else{$text=(@($pattern.GetSelection() | ForEach-Object {$_.GetText(64)}) -join '');$result.state=if($text.Trim()){'text'}elseif($text){'unknown'}else{'none'}}
+    }
     'selection-read' {
      $element=[System.Windows.Automation.AutomationElement]::FocusedElement
      if(!$element -or $element.Current.IsPassword){Stop-Reach 'Select non-password text on your PC first.'}

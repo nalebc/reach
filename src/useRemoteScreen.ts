@@ -12,10 +12,21 @@ const openDecoders = () => {
   for (const d of decoders) if (d.state === "closed") decoders.delete(d);
   return decoders.size;
 };
-const lastMinute = (times: number[], now: number) => [
-  ...times.filter((at) => now - at < 60000),
+const within = (times: number[], now: number, ms: number) => [
+  ...times.filter((at) => now - at < ms),
   now,
 ];
+const lastMinute = (times: number[], now: number) => within(times, now, 60000);
+// Mid-stream decoder failures are counted over five minutes, not one. On this
+// owner's iPhone they arrive about one a minute, hour after hour (72 of them
+// in a single session of Reach's log, Dec 7, every one of them "decoder
+// restarted (1 this minute)" at 1920×1246). Counted by the minute, the third
+// never came in time: the picture never stepped down, the phone restarted its
+// decoder for good, each restart froze the picture until the next keyframe,
+// and that churn is what has iOS end the page while Screen is open (Nov 29).
+export const HICCUP_WINDOW_MS = 5 * 60000;
+const lastHiccups = (times: number[], now: number) =>
+  within(times, now, HICCUP_WINDOW_MS);
 // How far each stream has stepped down, for as long as this page lives: a
 // computer's stream that made this phone's decoder fail starts at the
 // smaller size next time (the Screen tab reopened, Reconnect), instead of
@@ -29,6 +40,9 @@ export const forgetStepDowns = () => steppedDown.clear();
 // phone shows about 2000 px across even on its side, so 1920 loses little.
 // Tablets and computers keep their full width.
 export const PHONE_START_WIDTH = 1920;
+// At 60 frames a second an iPhone's decoder failed about once a minute and
+// the page was ended by iOS while on Screen (Nov 29): phones ask for 30.
+export const PHONE_MAX_FPS = 30;
 const phoneScreen = () =>
   Math.min(window.screen?.width || 0, window.screen?.height || 0) > 0 &&
   Math.min(window.screen.width, window.screen.height) <= 500;
@@ -107,8 +121,9 @@ export function useRemoteScreen(
   // Decoders that failed before showing a single frame, in the last minute:
   // the third means this phone can't decode the stream, so still images.
   const codecFailures = useRef<number[]>([]);
-  // Decoders that failed mid-stream: each is replaced on the same connection;
-  // only a steady run of them gives up on video.
+  // Decoders that failed mid-stream, over the last five minutes: each is
+  // replaced on the same connection, a run of them steps the picture down,
+  // and only a run at the smallest size gives up on video.
   const hiccups = useRef<number[]>([]);
   // Steps down from this phone's full resolution, only if its decoder can't
   // keep up; remembered for this stream while the page lives.
@@ -402,7 +417,7 @@ export function useRemoteScreen(
       waitKey = true;
       if (firstFrame)
         codecFailures.current = lastMinute(codecFailures.current, now);
-      else hiccups.current = lastMinute(hiccups.current, now);
+      else hiccups.current = lastHiccups(hiccups.current, now);
       // Failing mid-stream again and again at this size: a notch smaller
       // (as when the phone falls behind) before ever giving up on video.
       const smaller = !firstFrame && hiccups.current.length >= 3 && step < 2;
@@ -414,7 +429,7 @@ export function useRemoteScreen(
       const chunk = lastChunk;
       const resets = codecFailures.current.length + hiccups.current.length;
       report(
-        `${giveUp ? "switching to still images" : smaller ? `stepping down from ${chunk.width}×${chunk.height} after ${resets} decoder restarts this minute` : `decoder restarted (${resets} this minute)`}: ${error} · ${where} ${chunk.width}×${chunk.height} ${chunk.codec} · ${firstFrame ? "before its first frame" : `after ${decoded} frames`} · ${sinceKey} chunks since its keyframe, the last a ${chunk.key ? "keyframe" : "delta"} · ${queued} queued then · ${openDecoders()} decoders open · page ${document.hidden ? "hidden" : "visible"} · ${Math.round((now - opened) / 1000)} s in`,
+        `${giveUp ? "switching to still images" : smaller ? `stepping down from ${chunk.width}×${chunk.height} after ${resets} decoder restarts in five minutes` : `decoder restarted (${resets} ${firstFrame ? "this minute" : "in five minutes"})`}: ${error} · ${where} ${chunk.width}×${chunk.height} ${chunk.codec} · ${firstFrame ? "before its first frame" : `after ${decoded} frames`} · ${sinceKey} chunks since its keyframe, the last a ${chunk.key ? "keyframe" : "delta"} · ${queued} queued then · ${openDecoders()} decoders open · page ${document.hidden ? "hidden" : "visible"} · ${Math.round((now - opened) / 1000)} s in`,
       );
       decoded = 0;
       if (firstFrame)
@@ -459,6 +474,7 @@ export function useRemoteScreen(
           quality,
           format,
           ...(maxWidth >= 640 && { maxWidth: Math.min(3840, maxWidth) }),
+          ...(phoneScreen() && { maxFps: PHONE_MAX_FPS }),
           ...(thread && { thread }),
         }),
       );

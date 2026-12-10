@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onAppResume } from "./page-visible";
+import { reportScreen } from "./stall-watch";
 import {
   Monitor,
   Play,
@@ -29,6 +30,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { pasteFromPhone } from "./phone-paste";
+import { PasteIcon, type ClipKeys } from "./ClipButtons";
 import { Device, Peer, post, request } from "./api";
 import { Empty, ErrorLine, PageTitle } from "./ui";
 import { useRemoteScreen } from "./useRemoteScreen";
@@ -175,6 +177,14 @@ export default function Screen({
     [feedback, setFeedback] = useState("");
   const [clipboard, setClipboard] = useState(""),
     [clipboardBusy, setClipboardBusy] = useState(false);
+  // Text is selected on the computer: Copy shows in the bar.
+  const [selected, setSelected] = useState(false);
+  const selectEpoch = useRef(0);
+  // Back from another app, the phone may hold something new: the next Paste
+  // brings it. Otherwise Paste is the computer's own ⌘V.
+  const [phoneFresh, setPhoneFresh] = useState(false);
+  // What Reach last put on or read from the phone's clipboard (memory only).
+  const lastPhone = useRef("");
   const [panel, setPanel] = useState<"clipboard" | "more" | "apps" | "connection" | "touch" | null>(
     null,
   );
@@ -310,6 +320,20 @@ export default function Screen({
     ended,
     canControl && live && visible && !paused,
   );
+  // What a repeated tap on the picture meant: how old the picture was and
+  // whether control was ready (src/stall-watch.ts). Refs, so registering it
+  // costs no render and the report always reads the latest.
+  const facts = useRef({ updated: 0, controlling: false, inputReady: false });
+  facts.current = { updated: stream.updated, controlling: control, inputReady: input.ready };
+  useEffect(
+    () =>
+      reportScreen(() => ({
+        frameAge: facts.current.updated ? Date.now() - facts.current.updated : null,
+        controlling: facts.current.controlling,
+        inputReady: facts.current.inputReady,
+      })),
+    [],
+  );
   const usable =
     control &&
     input.ready &&
@@ -334,6 +358,14 @@ export default function Screen({
       }
       throw Object.assign(Error("Wait for a fresh screen and enable control."), { notSent: true });
     }
+    // Copy or cut on the computer: its clipboard is the newest again.
+    if (
+      action.type === "key" &&
+      (action.key === "c" || action.key === "x") &&
+      Array.isArray(action.modifiers) &&
+      action.modifiers.some((m) => m === "meta" || m === "control")
+    )
+      setPhoneFresh(false);
     return input.send(action);
   };
   // Why a tap on the picture can't reach the computer now, in one line
@@ -447,13 +479,17 @@ export default function Screen({
     const hide = () => {
       setVisible(!document.hidden);
       if (document.hidden) release();
+      else setPhoneFresh(true);
     };
     const pause = () => {
       setVisible(false);
       release();
     };
     const syncVisible = () => {
-      if (!document.hidden) setVisible(true);
+      if (!document.hidden) {
+        setVisible(true);
+        setPhoneFresh(true);
+      }
     };
     const unsubResume = onAppResume(syncVisible);
     const leave = () => {
@@ -839,9 +875,11 @@ export default function Screen({
     setError("");
     try {
       const done = await pasteFromPhone(reading, send, device.platform);
+      if (done.text) lastPhone.current = done.text;
+      setPhoneFresh(false);
       if (mounted.current)
         setFeedback(
-          done === "pasted"
+          done.from === "phone"
             ? "Pasted from your phone"
             : "Nothing to paste on this phone",
         );
@@ -851,27 +889,102 @@ export default function Screen({
       if (mounted.current) setClipboardBusy(false);
     }
   };
-  const copySelectedText = async () => {
-    setClipboardBusy(true);
-    setError("");
-    try {
-      const result = await copyRemoteSelection(
-        async () => (await send({ type: "selection-read" })).text || "",
-      );
-      if (!mounted.current) return;
-      if (result.copied) setFeedback("Selection copied to your phone");
-      else {
-        clearTyping();
-        setClipboard(result.text);
-        setPanel("clipboard");
-        setFeedback("Hold the selected text to copy it");
-      }
-    } catch (e) {
-      if (mounted.current) setError((e as Error).message);
-    } finally {
-      if (mounted.current) setClipboardBusy(false);
-    }
+  const shortcut = (key: string) => ({
+    type: "key" as const,
+    key,
+    modifiers: [device.platform === "win32" ? "control" : "meta"],
+  });
+  const forgetSelection = () => {
+    selectEpoch.current++;
+    setSelected(false);
   };
+  const selectionState = (r: unknown) => (r as { state?: string } | null)?.state;
+  // After a hold-and-drag or a double-click: is text selected now? Asked
+  // read-only (no ⌘C). The app updates its selection just after the
+  // mouse-up: wait, and ask once more if it still says nothing.
+  const checkSelection = async () => {
+    const epoch = ++selectEpoch.current;
+    let shown = false;
+    for (const delay of [50, 150]) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (epoch !== selectEpoch.current || !mounted.current) return;
+      const state = await send({ type: "selection-peek" }).then(selectionState, () => undefined);
+      // Apps that don't say what's selected still get Copy.
+      shown = state === "text" || state === "unknown";
+      if (state !== "none") break;
+    }
+    if (epoch === selectEpoch.current && mounted.current) setSelected(shown);
+  };
+  // One tap copies on the computer (a real ⌘C, for pasting there) and onto
+  // this phone. The phone's write starts inside the tap, as Safari requires.
+  const copy = (press?: () => unknown) => {
+    if (!usable) return;
+    forgetSelection();
+    setError("");
+    const word = computerWord(device.platform);
+    let text = "";
+    void copyRemoteSelection(async () => {
+      const state = await send({ type: "selection-peek" }).then(selectionState, () => undefined);
+      if (state === "none") throw Error(`Nothing is selected on your ${word}.`);
+      if (state === "secure") throw Error("That's a password field: Reach doesn't copy it.");
+      const before = await send({ type: "clipboard-read" }).then((r) => r.text ?? "", () => null);
+      await (press ? press() : send(shortcut("c")));
+      // Wait for the app to put it on the clipboard (the same text twice
+      // never changes it: then what's there is it).
+      for (let i = 0; i < 10; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        text = (await send({ type: "clipboard-read" })).text || "";
+        if (text && text !== before) break;
+      }
+      return fitBytes(text);
+    }).then(
+      (result) => {
+        if (!mounted.current) return;
+        if (result.copied) lastPhone.current = text;
+        setFeedback(result.copied ? "Copied" : `Copied on your ${word}`);
+      },
+      (e: Error) => {
+        if (mounted.current) setError(e.message);
+      },
+    );
+  };
+  // Paste where the cursor is: the computer's own clipboard, or this phone's
+  // when it may hold something new (back from another app).
+  const paste = (press?: () => unknown) => {
+    if (!usable || clipboardBusy) return;
+    forgetSelection();
+    setError("");
+    const keys = press ?? (() => send(shortcut("v")));
+    // Read inside the tap: phones refuse a clipboard read that comes later.
+    const reading = phoneFresh ? navigator.clipboard?.readText?.() : undefined;
+    if (!reading) {
+      void Promise.resolve(keys()).catch((e: Error) => setError(e.message));
+      return;
+    }
+    setPhoneFresh(false);
+    setClipboardBusy(true);
+    pasteFromPhone(reading, send, device.platform, {
+      lastSeen: lastPhone.current,
+      press: keys,
+    })
+      .then(
+        (done) => {
+          if (done.text) lastPhone.current = done.text;
+          if (mounted.current && done.from === "phone")
+            setFeedback("Pasted from your phone");
+        },
+        (e: Error) => {
+          if (!mounted.current) return;
+          // Refused the phone's Paste prompt: the next tap asks again.
+          if (/Allow pasting/.test(e.message)) setPhoneFresh(true);
+          setError(e.message);
+        },
+      )
+      .finally(() => {
+        if (mounted.current) setClipboardBusy(false);
+      });
+  };
+  const clip: ClipKeys = { copy, paste, phone: phoneFresh };
   // The viewer keeps its shape while it connects (aspect, set above): with no
   // picture yet the stream is 0 wide, and the box (with the plug-in scene in
   // it) collapsed to a thin bar. The last screen's shape, or 16:10 at first.
@@ -1079,6 +1192,7 @@ export default function Screen({
             onInteractionStart={startInteraction}
             onInteraction={(repeat) => {
               typingCheck.current++;
+              forgetSelection();
               // Keep a confirmed editor for a repeat; every edit still
               // carries its native focus guard.
               const current = typingRef.current;
@@ -1094,6 +1208,7 @@ export default function Screen({
               return false;
             }}
             onTextTarget={(point) => void detectTyping(point)}
+            onSelect={() => void checkSelection()}
             {...(input.probe && {
               probe: (point: { x: number; y: number }) =>
                 send({ type: "probe", ...point }),
@@ -1138,6 +1253,7 @@ export default function Screen({
                 reconnectPaused={typingTarget.confirmAfterReconnect}
                 onHeld={onHeld}
                 keyRow={mobile}
+                clip={clip}
                 modifier={device.platform === "darwin" ? "meta" : "control"}
                 editorRef={typingEditor}
                 send={send}
@@ -1268,14 +1384,24 @@ export default function Screen({
                   <Keyboard size={19} />
                 </button>
               )}
+              {control && selected && (
+                <button
+                  aria-label="Copy"
+                  title={`Copy on your ${computerWord(device.platform)} and this phone`}
+                  disabled={!usable}
+                  onClick={() => copy()}
+                >
+                  <Copy size={18} />
+                </button>
+              )}
               {control && (
                 <button
-                  aria-label="Paste from your phone"
-                  className="screen-bar-secondary"
+                  aria-label={phoneFresh ? "Paste from your phone" : "Paste"}
+                  title={phoneFresh ? "Paste what's on this phone" : "Paste"}
                   disabled={!usable || clipboardBusy}
-                  onClick={() => void pastePhone()}
+                  onClick={() => paste()}
                 >
-                  <ClipboardPaste size={18} />
+                  <PasteIcon phone={phoneFresh} size={18} />
                 </button>
               )}
               {control && !typing && (
@@ -1435,13 +1561,13 @@ export default function Screen({
                             disabled={!usable || clipboardBusy}
                             onClick={() => {
                               setPanel(null);
-                              void copySelectedText();
+                              copy();
                             }}
                           >
                             <Copy />
                             <span className="gs-label">
                               Copy selected text
-                              <small>Copy highlighted text to your phone</small>
+                              <small>On the {computerWord(device.platform)} and this phone</small>
                             </span>
                           </button>
                         )}

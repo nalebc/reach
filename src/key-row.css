@@ -27,6 +27,21 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+/* Paste's small phone badge: the next paste comes from this phone. */
+.paste-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.paste-icon-phone {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  padding: 1px;
+  border-radius: var(--r-xs);
+  background: var(--lime, #b9efd4);
+  color: #0b1012;
+}
 .key-row button:active,
 .key-row button[aria-pressed="true"] {
   background: var(--lime, #b9efd4);

@@ -6,7 +6,6 @@ import { ALL_SCOPES } from '../../server/core.mjs';
 // Does not launch/restart the owner's Reach or expose any live app data.
 export async function outcomeHttp(t, h) {
   const reach = await createReach({ roots: [h.dir], dataDir: path.join(h.dir, 'http-state'), workflows: h.workflows,
-    openClaw: { overview: async () => ({ connected: false }), close() {} },
     agentSessions: { list: async () => ({ sessions: [], errors: {} }), health: async () => [], models: async () => ({ models: [], modes: [] }) } });
   t.after(() => reach.close());
   await new Promise((resolve, reject) => { reach.server.once('error', reject); reach.server.listen(0, '127.0.0.1', resolve); });

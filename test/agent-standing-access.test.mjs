@@ -130,6 +130,74 @@ test("lowering an Always agent's preset keeps it Always", (t) => {
   assert.equal(changed.policy.standing, true);
 });
 
+test("Edit turns a timed agent into Always, and Always back into a timed end", (t) => {
+  const f = fixture(t);
+  const access = f.join(f.invite({ ttlSeconds: 1800 }), binding());
+  const started = f.record(access.clientId).expiresAt;
+  assert.equal(f.record(access.clientId).policy.standing, undefined);
+
+  // Always from the edit screen: no end time, whatever it was invited for.
+  f.auth.changeAccess(access.clientId, { standing: true, folders: "keep" });
+  const always = f.record(access.clientId);
+  assert.equal(always.policy.standing, true);
+  assert.ok(always.expiresAt > started + 3600_000);
+
+  // And back: an end time clears Always instead of keeping it forever.
+  const until = Date.now() + 7200_000;
+  f.auth.changeAccess(access.clientId, { standing: false, expiresAt: until, folders: "keep" });
+  const timed = f.record(access.clientId);
+  assert.equal(timed.policy.standing, undefined);
+  assert.equal(timed.expiresAt, until);
+});
+
+test("Edit extends a timed agent past the hours it was invited for", (t) => {
+  const f = fixture(t);
+  const access = f.join(f.invite({ ttlSeconds: 1800 }), binding());
+  const until = Date.now() + 86_000_000;
+  f.auth.changeAccess(access.clientId, { expiresAt: until, folders: "keep" });
+  assert.equal(f.record(access.clientId).expiresAt, until);
+  // Beyond a day still needs Always.
+  assert.throws(
+    () => f.auth.changeAccess(access.clientId, { expiresAt: Date.now() + 90_000_000, folders: "keep" }),
+    { status: 400 },
+  );
+});
+
+test("Always in Edit stays with preset invitations, and needs an end time to drop", (t) => {
+  const f = fixture(t);
+  const access = f.join(f.invite({ ttlSeconds: 1800 }), binding());
+  for (const wrong of [{ standing: "yes" }, { standing: 1 }])
+    assert.throws(() => f.auth.changeAccess(access.clientId, { ...wrong, folders: "keep" }), { status: 400 });
+  // Always has no end time to choose, and leaving it needs one.
+  f.auth.changeAccess(access.clientId, { standing: true, folders: "keep" });
+  assert.throws(
+    () => f.auth.changeAccess(access.clientId, { standing: true, expiresAt: Date.now() + 60_000, folders: "keep" }),
+    { status: 400 },
+  );
+  assert.throws(
+    () => f.auth.changeAccess(access.clientId, { standing: false, folders: "keep" }),
+    { status: 400 },
+  );
+  assert.equal(f.record(access.clientId).policy.standing, true);
+});
+
+test("giving an Always agent an end time again leaves it connected until that time", (t) => {
+  const advance = clock(t);
+  const f = fixture(t);
+  const key = binding();
+  const access = f.join(f.invite(), key);
+  advance(11 * 60000); // Longer than the silent minutes an Always agent never renews.
+  assert.ok(f.auth.verifyFunnel(access.token, key), "Always outlives silence");
+  // An end time two hours out: the agent keeps working right through the
+  // change, and stops at the time the owner chose, not before it.
+  f.auth.changeAccess(access.clientId, { standing: false, expiresAt: Date.now() + 7200000, folders: "keep" });
+  assert.ok(f.auth.verifyFunnel(access.token, key), "still connected right after the change");
+  advance(60 * 60000);
+  assert.ok(f.auth.verifyFunnel(access.token, key), "and an hour later");
+  advance(70 * 60000);
+  assert.equal(f.auth.verifyFunnel(access.token, key), null, "ended at the time the owner chose");
+});
+
 test("Stop ends Always access and closes the public link", (t) => {
   const f = fixture(t);
   const key = binding();

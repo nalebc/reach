@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck, SquarePlus, X, Zap } from "lucide-react";
+import { SquarePlus, X, Zap } from "lucide-react";
 import type { Device, Peer } from "./api";
-import { FallbackSetupSheet } from "./FallbackSetup";
-import { canSetUpFallback, fallbackSetupNeeded } from "./native-fallback";
 import { isNative } from "./native";
 import { connectionWay, tailscaleAppLink } from "./connection";
 import { isAndroid, isPhone, justInstalled, standalone, useInstallPrompt } from "./home-screen";
@@ -13,19 +11,17 @@ import "./phone-prompts.css";
 // One suggestion at a time, on Home, just above the bottom bar
 // (docs/FIRST_RUN_MATRIX.md, S and N):
 // - Connected through the public link or browser relay, without Tailscale:
-//   prompt to install/turn on Tailscale for a faster private connection, or
-//   Skip for now.
+//   one line: faster and more secure with the Tailscale app, or Skip for now.
+//   When the app is off, Reach falls to the public link by itself; there is
+//   nothing to set up for that.
 // - With the app, in a phone's browser tab: add Reach to the Home Screen.
 // Each comes back from time to time (nudges.ts) and stops for good once done.
 // Only for your own devices: guests come and go, agents have their own page.
-export default function PhonePrompts({ owner, url, peer, device }: { owner: boolean; url: string; peer?: Peer; device?: Device }) {
+export default function PhonePrompts({ owner, url }: { owner: boolean; url: string; peer?: Peer; device?: Device }) {
   const way = connectionWay(url);
   const install = useInstallPrompt();
   const [shown, setShown] = useState<NudgeName | null>(null);
   const [steps, setSteps] = useState(false);
-  const [settingUp, setSettingUp] = useState(false);
-  const offerFallback = !!peer && !!device && device.ownerConnection !== 1 && canSetUpFallback(peer, device) && fallbackSetupNeeded(peer);
-  useEffect(() => setSettingUp(false), [peer?.token, peer?.url, device?.id, device?.access?.kind, device?.access?.scopes.join("\n")]);
   useEffect(() => {
     // Opened from the Home Screen: it's there; never suggested again.
     if (standalone()) finishNudge("home-screen");
@@ -34,7 +30,6 @@ export default function PhonePrompts({ owner, url, peer, device }: { owner: bool
     if (!owner || isNative) return;
     const pick = (): NudgeName | null => {
       if (way === "public" || way === "browser") return nudgeDue("tailscale-app") ? "tailscale-app" : null;
-      if (way === "app" && offerFallback && nudgeDue("fallback")) return "fallback";
       if (way === "app" && isPhone() && !standalone() && nudgeDue("home-screen")) return "home-screen";
       return null;
     };
@@ -56,10 +51,8 @@ export default function PhonePrompts({ owner, url, peer, device }: { owner: bool
       window.removeEventListener("reach-tailscale-app-on", appOn);
       window.removeEventListener("reach-install-changed", added);
     };
-  }, [owner, way, offerFallback]);
-  if (settingUp && peer && device)
-    return <FallbackSetupSheet peer={peer} device={device} onClose={() => setSettingUp(false)} />;
-  if (!shown || (shown === "fallback" && !offerFallback)) return null;
+  }, [owner, way]);
+  if (!shown || shown === "fallback") return null;
   const later = () => {
     dismissNudge(shown);
     setShown(null);
@@ -71,7 +64,7 @@ export default function PhonePrompts({ owner, url, peer, device }: { owner: bool
         <span className="phone-prompt-icon">
           <Zap size={16} aria-hidden="true" />
         </span>
-        <span className="phone-prompt-text">Private connection · install or turn on Tailscale for lower latency</span>
+        <span className="phone-prompt-text">Public link · faster and more secure with the Tailscale app</span>
         <a className="phone-prompt-go" href={tailscaleAppLink()} target="_blank" rel="noopener noreferrer">
           Use Tailscale
         </a>
@@ -90,21 +83,6 @@ export default function PhonePrompts({ owner, url, peer, device }: { owner: bool
         <a className="phone-prompt-go" href={tailscaleAppLink()} target="_blank" rel="noopener noreferrer">
           Get
         </a>
-        <button className="phone-prompt-close" aria-label="Not now" onClick={later}>
-          <X size={15} />
-        </button>
-      </div>
-    );
-  if (shown === "fallback")
-    return (
-      <div className="phone-prompt" role="note" aria-label="Keep Reach when Tailscale is off">
-        <span className="phone-prompt-icon">
-          <ShieldCheck size={16} aria-hidden="true" />
-        </span>
-        <span className="phone-prompt-text">Keep Reach working when Tailscale is off · one-time setup</span>
-        <button className="phone-prompt-go" onClick={() => setSettingUp(true)}>
-          Set up
-        </button>
         <button className="phone-prompt-close" aria-label="Not now" onClick={later}>
           <X size={15} />
         </button>

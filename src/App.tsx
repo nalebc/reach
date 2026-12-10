@@ -8,7 +8,6 @@ import { onAppResume } from "./page-visible";
 import { reconnectUrl } from "./page-recovery";
 import InterfaceUpdates from "./InterfaceUpdates";
 import ConnectionReport from "./ConnectionReport";
-import FallbackSetup, { FallbackNotice } from "./FallbackSetup";
 import KeepInSync from "./KeepInSync";
 import { OwnerSetupNotice, useOwnerConnection } from "./OwnerConnection";
 import ConnectionStatus from "./ConnectionStatus";
@@ -64,7 +63,6 @@ import {
   Device,
   Session,
   readPeers,
-  readPrivatePeers,
   guestPeers,
   savePeers,
   peersKey,
@@ -109,10 +107,9 @@ import WaitingComputerSheet, { type WaitingComputer } from "./WaitingComputer";
 import MobileNav from "./MobileNav";
 import NewSessionSheet from "./NewSessionSheet";
 import { MonitorPlay } from "lucide-react";
-import { homeOrigin, setHomeOrigin } from "./home-origin";
+import { homeOrigin } from "./home-origin";
 import { ensureDeviceKey } from "./device-transport";
-import { bindPrivatePeer, funnelBrowser, installTailnet, tailnetBrowser, type TailnetNode } from "./tailnet-transport";
-import { tailnetSuffix, type StartConfig } from "./start-flow";
+import { funnelBrowser, tailnetBrowser } from "./tailnet-transport";
 import { watchPrivateRecovery } from "./app-watch";
 import { keepDoorKey } from "./door-key";
 import { connectionName, connectionWay, tailscaleAppLink, useConnectionStatus } from "./connection";
@@ -148,8 +145,9 @@ const pages = [
   { id: "screen", name: "Screen", icon: ScreenShare },
   { id: "invite", name: "Agents & people", icon: UsersRound },
 ];
-// Stable destinations on phones and tablets; the tool pages sit under Tools.
-const mobileOrder = ["overview", "screen", "tools"];
+// Stable destinations on phones and tablets (Chat is one); the other tool
+// pages sit under Tools.
+const mobileOrder = ["overview", "sessions", "screen", "tools"];
 // Off the menus for now (Oct 11): Apps opens only for an app an agent handed
 // you (Home, notifications).
 const offMenus = new Set(["apps"]);
@@ -157,12 +155,15 @@ const menuPages = pages.filter((p) => !offMenus.has(p.id));
 const connectionLabel = (url: string) => {
   const host = new URL(url).hostname;
   if (funnelBrowser() || (typeof document !== "undefined" && document.documentElement.dataset.connection === "funnel"))
-    return "Public link · faster with Tailscale";
+    return "Public link · faster and more secure with Tailscale";
   // Signed in from the browser: works anywhere, but the app connects device
   // to device and is faster.
   if (tailnetBrowser()) return "Tailscale in browser · faster with the app";
   return host.endsWith(".ts.net") ? "Tailscale" : "Direct connection";
 };
+// The apps Reach opens a chat in (a deep link or a saved history entry for
+// anything else opens the page without one).
+const CHAT_APPS = ["codex", "claude", "antigravity", "api"];
 export default function App() {
   useEffect(() => watchInterfaceUpdates(), []);
   return (
@@ -238,22 +239,6 @@ function ReachWorkspace() {
   recoveryCurrent.current = peer && device ? { peer, device } : null;
   const recoverySelected = useRef(peer);
   recoverySelected.current = peer;
-  const beginBrowserApproval = (config: StartConfig, node: TailnetNode) => {
-    if (recoveryCurrent.current || guestPeers()) return;
-    connectionGeneration.current++;
-    deviceRequest.current?.abort();
-    // A legacy client without a registered owner proof needs ordinary
-    // browser approval. Keep the native credentials on their original route.
-    for (const saved of readPrivatePeers("native")) bindPrivatePeer(saved, "native");
-    installTailnet(node, tailnetSuffix(config.origin), "browser");
-    document.documentElement.dataset.connection = "browser";
-    setHomeOrigin(config.origin);
-    const saved = readPrivatePeers("browser");
-    setDeviceState(null);
-    setPeers(saved);
-    setActive(saved[0]?.id || "");
-    setError("");
-  };
   useEffect(() => {
     if (guestPeers() || peer?.transport === "funnel" || (device && (device.access?.kind !== "device" || !device.access.scopes.includes("admin")))) return;
     return watchPrivateRecovery({
@@ -309,7 +294,7 @@ function ReachWorkspace() {
   const agentFeed = useAgentSessions(chatPeer, undefined, sessionsRevision);
   // The Chat tab wears the logo of the agent it shows (real app icons).
   const agentLogos = useAgentLogos(chatPeer);
-  const [chatAgent, setChatAgent] = useChatAgent();
+  const [chatAgent] = useChatAgent();
   const pageIcon = (p: (typeof pages)[number], size: number) =>
     p.id === "sessions" && agentLogos[chatAgent] ? (
       <AgentLogo
@@ -329,7 +314,7 @@ function ReachWorkspace() {
   );
   const [workflowTarget, setWorkflowTarget] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
-    agent: AgentName | "openclaw";
+    agent: AgentName;
     id: string;
   } | null>(null);
   const { pinned, toggle: togglePin, move: movePin } = usePinnedTools();
@@ -559,6 +544,18 @@ function ReachWorkspace() {
     [peer?.id, peer?.url, peer?.token],
   );
   refreshDeviceRef.current = loadDevice;
+  // The live connection is back (Reach restarted, the network returned):
+  // the computer answers again now, so a failed status check is retried at
+  // once instead of after its backoff (up to 30 s of "Reconnecting…" or the
+  // can't-reach page while everything already worked, Nov 29).
+  const liveState = peer ? connections[peer.id]?.state : undefined;
+  const liveWas = useRef(liveState);
+  useEffect(() => {
+    const was = liveWas.current;
+    liveWas.current = liveState;
+    if (liveState !== "connected" || was === "connected") return;
+    if (deviceRetry.current.waiting()) deviceRetry.current.wake();
+  }, [liveState]);
   const refreshDevice = useCallback(() => {
     deviceRetry.current.cancel();
     setCodexRevision((n) => n + 1);
@@ -680,13 +677,10 @@ function ReachWorkspace() {
       const view = currentView();
       const next = view?.page || "overview";
       const saved = currentEntry();
-      const chat = saved.reachChatTarget as { agent: AgentName | "openclaw"; id: string } | undefined;
-      const claw = saved.reachClawTarget;
-      if (next === "sessions") {
-        if (saved.reachChat && chat) setChatTarget(chat);
-        else if (saved.reachClaw === "reachClawChat" && typeof claw === "string")
-          setChatTarget({ agent: "openclaw", id: claw });
-      }
+      const chat = saved.reachChatTarget as { agent: AgentName; id: string } | undefined;
+      // An entry an older Reach saved for an app it no longer chats in: the
+      // page opens, with no chat picked, instead of a chat that can't open.
+      if (next === "sessions" && saved.reachChat && chat && CHAT_APPS.includes(chat.agent)) setChatTarget(chat);
       if (next === pageNow.current) return;
       pageAt.current = pageDepth();
       setPage(next);
@@ -700,7 +694,7 @@ function ReachWorkspace() {
     { opening = false, detail = false, chat, then }: {
       opening?: boolean;
       detail?: boolean;
-      chat?: { agent: AgentName | "openclaw"; id: string };
+      chat?: { agent: AgentName; id: string };
       then?: () => void;
     } = {},
   ) => {
@@ -726,16 +720,14 @@ function ReachWorkspace() {
     };
     // Already there (a notification's chat on Chat): the chat pushes its own.
     if (id === page && !chatRoot) return show();
-    if (id === "overview" || (mobileOrder.includes(id) && !detail)) return toTab(id, show);
+    // A chat opened straight from Home or a notification sits on the page
+    // it came from (Back returns there), even though Chat is a tab.
+    if (id === "overview" || (mobileOrder.includes(id) && !detail && !opening)) return toTab(id, show);
     if (chatRoot) return leaveTo(pageAt.current, show);
     // Keep the exact view underneath: Settings opened from a conversation
     // returns to that conversation, not its list or the Tools page.
     const at = stackDepth();
-    const marks = chat
-      ? chat.agent === "openclaw"
-        ? { reachClaw: "reachClawChat", reachClawTarget: chat.id }
-        : { reachChat: true, reachChatTarget: chat }
-      : {};
+    const marks = chat ? { reachChat: true, reachChatTarget: chat } : {};
     pushPage(id, at, marks);
     pageAt.current = at + 1;
     show();
@@ -743,7 +735,7 @@ function ReachWorkspace() {
   const goBack = () => {
     if (!backOne(() => navigate("overview"))) navigate("overview");
   };
-  const openChat = (chat: { agent: AgentName | "openclaw"; id: string }) => {
+  const openChat = (chat: { agent: AgentName; id: string }) => {
     setChatTarget(chat);
     navigate("sessions", { opening: true, chat });
   };
@@ -765,7 +757,7 @@ function ReachWorkspace() {
   };
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  // A page that started a Reach terminal (OpenClaw's setup) opens it here.
+  // A page that started a Reach terminal opens it here.
   useEffect(() => {
     const open = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
@@ -888,7 +880,6 @@ function ReachWorkspace() {
   };
   const ownerConnection = useOwnerConnection(peer, device, {
     reconnect: !device && !loading && !!error && !guestPeers(),
-    beginBrowser: beginBrowserApproval,
   });
   const connectionAction = features.owner && (ownerConnection.setup.state === "error" ||
     (ownerConnection.setup.state === "signin" && !!ownerConnection.setup.url));
@@ -915,13 +906,12 @@ function ReachWorkspace() {
     if (target.page === "sessions" && target.agent && target.id) setWorkflowTarget(null);
     if (target.page === "sessions" && target.agent && target.id && target.prompt)
       wantPrompt({ agent: target.agent, session: target.id, id: target.prompt });
-    if (target.page === "sessions" && ["codex", "claude", "gemini", "openclaw"].includes(target.agent || "") && target.id)
-      setChatTarget({ agent: target.agent as AgentName | "openclaw", id: target.id });
-    if (target.page === "sessions" && target.agent === "openclaw") setChatAgent("openclaw");
+    if (target.page === "sessions" && CHAT_APPS.includes(target.agent || "") && target.id)
+      setChatTarget({ agent: target.agent as AgentName, id: target.id });
     if (target.page === "apps" && target.threadId) requestOpenThread(peer.id, target.threadId);
     if (target.needs) wantNeed(target.needs);
-    const chat = target.page === "sessions" && target.id && ["codex", "claude", "gemini", "openclaw"].includes(target.agent || "")
-      ? { agent: target.agent as AgentName | "openclaw", id: target.id } : undefined;
+    const chat = target.page === "sessions" && target.id && CHAT_APPS.includes(target.agent || "")
+      ? { agent: target.agent as AgentName, id: target.id } : undefined;
     navigate(target.page, { opening: true, chat });
   }
   return (
@@ -1100,7 +1090,6 @@ function ReachWorkspace() {
                 />
             ) : device && peer && pageAccessible(page, features) ? (
               <>
-                {error && <FallbackNotice peer={peer} device={device} />}
                 {(!mobileOrder.includes(page) || (page === "screen" && pageAt.current > 1)) && (
                   <button className="workspace-back" aria-label="Back to previous view" onClick={goBack}>
                     <ChevronLeft size={18} />Back
@@ -1112,7 +1101,6 @@ function ReachWorkspace() {
                     pinned={pinned}
                     onTogglePin={togglePin}
                     onNavigate={navigate}
-                    waiting={agentsWaiting}
                   />
                 )}
                 {page === "overview" && (
@@ -1330,7 +1318,7 @@ function ReachWorkspace() {
             id: p.id,
             label: p.name,
             icon: pageIcon(p, 20),
-            badge: p.id === "tools" ? agentsWaiting : 0,
+            badge: p.id === "sessions" ? agentsWaiting : 0,
           }))}
           current={page}
           onNavigate={navigate}
@@ -1860,7 +1848,6 @@ export function SettingsPage({
             {status.label}
           </span>
         </div>
-        <FallbackSetup peer={peer} device={device} />
         {connectionSetup}
       </div>
 

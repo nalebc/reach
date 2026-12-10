@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { EphemeralFunnel, exactBackgroundFunnel } from "../scripts/ephemeral-funnel.mjs";
-import { FunnelLeaseWorker } from "../scripts/funnel-lease-worker.mjs";
+import { FunnelLeaseWorker, serveStatus } from "../scripts/funnel-lease-worker.mjs";
 
 const origin = "https://mac.tail1.ts.net";
 const target = "unix:/tmp/reach-test/agent";
@@ -243,6 +243,35 @@ test("a route that could not be switched on leaves only a dropped record behind"
   assert.equal(fs.existsSync(f.file), false, "a record with no route behind it is dropped");
 });
 
+// A stuck Tailscale CLI used to starve the janitor: sync() held the tick
+// while `serve status` hung, the five-second lease ran out, and the watchdog
+// switched Reach's own live route off (tailscale.log, Dec 4 05:24).
+test("a Tailscale daemon that stops answering never starves the janitor's lease", async (t) => {
+  let hang = true;
+  const f = fixture(t, {
+    inspect: async () => {
+      if (hang) await new Promise(() => {});
+      return structuredClone(privateRoute);
+    },
+  });
+  void f.link.start().catch(() => {});
+  await Promise.resolve();
+  const child = f.workers[0];
+  assert.ok(child, "the janitor is leased before the daemon is ever asked");
+  const sent = () => child.messages.filter((m) => m.type === "lease");
+  for (let i = 0; i < 8; i++) {
+    f.timer.advance(1000);
+    f.getMonitor()();
+    await Promise.resolve();
+  }
+  assert.ok(sent().length >= 6, `the lease is renewed every tick while the daemon hangs (${sent().length})`);
+  assert.ok(
+    sent().at(-1).leaseUntil > f.timer.now(),
+    "and the newest lease still has time left, so the route stays on",
+  );
+  hang = false;
+});
+
 // The janitor: a lease that is not renewed switches Reach's own route off.
 function janitor(timer, { ours = true } = {}) {
   const runs = [], sent = [];
@@ -255,6 +284,41 @@ function janitor(timer, { ours = true } = {}) {
   });
   return { worker, runs, sent };
 }
+
+// Tailscale answers `serve status --json` with plain text when its daemon is
+// not up. The janitor used to report "Unexpected token 'T'" and give up, so
+// Reach's public route stayed on with nothing behind it (tailscale.log, Dec 3-4).
+test("janitor: a daemon that answers with words, then with JSON, still gets the route switched off", async () => {
+  const timer = clock();
+  const runs = [], sent = [];
+  let answers = 0;
+  const ours = { TCP: { 443: { HTTPS: true } }, Web: { [host]: { Handlers: { "/": { Proxy: target } } } }, AllowFunnel: { [host]: true } };
+  const worker = new FunnelLeaseWorker({
+    target, origin,
+    inspect: async () => {
+      // Twice the daemon is not up, then it answers properly.
+      if (++answers <= 2) return serveStatus("The Tailscale daemon is not running.\n");
+      return ours;
+    },
+    run: async (args) => { runs.push(args); },
+    send: (message) => sent.push(message),
+    now: timer.now, monotonic: timer.now, later: timer.later, cancel: timer.cancel,
+    wait: async () => {},
+  });
+  worker.renew({ leaseUntil: timer.now() + 5000, windowUntil: timer.now() + 90000 });
+  timer.advance(5000);
+  await worker.closed;
+  assert.equal(answers, 3, "the daemon is asked again instead of giving up at the first refusal");
+  assert.deepEqual(runs, [off], "and the route is switched off once it can answer");
+  assert.deepEqual(sent.map((m) => m.type), ["started", "stopping", "off", "closed"]);
+});
+
+test("the serve configuration is only ever read as JSON, with words reported plainly", () => {
+  assert.deepEqual(serveStatus('{"TCP":{}}'), { TCP: {} });
+  assert.throws(() => serveStatus("The Tailscale daemon is not running."), {
+    message: "Tailscale did not answer with its serve configuration.",
+  });
+});
 
 test("janitor: a lease nobody renews switches the route off after five seconds", async () => {
   const timer = clock();
