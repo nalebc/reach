@@ -191,6 +191,7 @@ test("connected through Public Funnel: prompts to Use Tailscale or Skip for now,
   dom.document.documentElement.dataset.connection = "funnel";
   let view = await show({ url: APP_URL });
   assert.equal(prompt()?.getAttribute("aria-label"), "Private connection with Tailscale");
+  assert.match(prompt().textContent, /Public link · faster and more secure with the Tailscale app/);
   assert.match(prompt().textContent, /Use Tailscale/);
   assert.match(prompt().textContent, /Skip for now/);
   assert.equal(prompt().querySelector("a").href, "https://apps.apple.com/app/tailscale/id1470499037");

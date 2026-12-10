@@ -113,7 +113,8 @@ test("selecting text shows Copy; one tap copies on the Mac and the phone", async
   assert.deepEqual(keys(), ["meta+c"], "a real ⌘C: the Mac can paste it too");
   assert.equal(mac.clipboard, "hello world");
   await dom.waitFor(() => !labels().includes("Copy"));
-  assert.equal($(".simple-screen-caption")?.textContent, "Copied");
+  // The caption follows the clipboard write; a slow runner sees it a beat later.
+  await dom.waitFor(() => $(".simple-screen-caption")?.textContent === "Copied");
   // A tap anywhere else forgets the selection.
   await select();
   assert.ok(labels().includes("Copy"));

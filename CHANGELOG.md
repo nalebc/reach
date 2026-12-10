@@ -33,6 +33,14 @@ through decoder restarts until iOS ends the page.
 
 ### Changed
 
+- One connection rule: the Tailscale app first, the public link when the app is
+  off or missing. A phone with the app never starts the in-page Tailscale
+  client any more; running it as a standby beside the app could get iOS to end
+  the page, leaving Screen frozen on "Connecting…". If nothing answers, the
+  start page says Reach isn't available and keeps trying instead of looking
+  stuck. The public link's note now reads "faster and more secure with the
+  Tailscale app", and the "set up a fallback" prompt and Settings row are gone:
+  there is nothing to set up.
 - Chat is a bottom tab with simpler chat screens, and each app keeps its own
   list and scroll position.
 - A dropped connection reconnects at once instead of waiting out a backoff, and

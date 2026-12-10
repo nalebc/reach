@@ -8,17 +8,20 @@ The laptop keeps Tailscale installed and connected. The Tailscale app on the own
 
 Each computer has one stable owner link. Setup, QR codes, bookmarks, home-screen shortcuts, and reopening Reach must use that same address. Enabling, disabling, installing, or removing the phone's Tailscale app must not require a different URL, port, QR code, or bookmark. The owner does not choose between private and public links. Reach selects the underlying transport internally while preserving the page's origin, saved authorization, and open work. A new client opens owner sign-in/approval at this same link; an enrolled client restores its authorized connection there. Knowing the link alone grants no access.
 
-Owner enrollment must establish and verify the app-independent browser connection as part of setup, including when the owner first joins through the phone app. The owner must not discover, after turning the app off, that they needed to sign in and approve a second path beforehand. The initial owner setup can authenticate and authorize both connection identities together, with separate credentials and a verified relationship to the same enrolled owner client. A shared account or matching device name alone cannot establish that relationship. A new browser, cleared identity storage, or revoked access can require enrollment again.
+**The rule (2026-12-09): the Tailscale app first, the public link when the app is off or missing.** Opening Reach, reopening it, and every recovery try the phone's Tailscale app (private, fastest) and then the signed public link. The owner never chooses a route and never sets up a fallback: the public link uses the same owner approval, bound once to this browser's device key while the app is connected (`ensureFunnelKeyBound`). Turning the app back on returns to it automatically without losing open work.
 
-After setup, switching the phone app on or off must automatically select the best authorized connection. It must not require another invitation, approval, sign-in, manual reload, or transport selector. Restoring the app must return to its preferred private route. Closing and reopening Reach must also work without the phone app; fallback is not limited to keeping an already-open tab alive. Existing owners enrolled only through the app need a migration flow that prepares and verifies browser access without discarding their working access.
+A phone that has the Tailscale app's approval never starts the in-page Tailscale node (the 35 MB browser client). Running it as a standby next to the app got iOS to kill the whole page (a frozen "Connecting…" screen, Dec 9). The in-page node remains only for owners who never had the app and whose browser signed in to Tailscale itself; once such an owner adds the app, the app is preferred and its loss falls to the public link.
 
-Recommend the app for a potentially faster direct connection and reliability. Both routes must remain encrypted and authenticated. Browser access is a supported owner experience, not an emergency mode that is unavailable until the owner separately configures it. This requirement does not remove Tailscale from the laptop or make owner APIs public.
+When nothing answers for a while (computer asleep, Reach stopped), the start page says so ("Reach isn't available right now", with Try again) and keeps trying underneath; it never sits on a connecting screen that looks frozen. When the computer refuses the app's approval (401/403 with the app on), Reach asks to connect again; it never falls to the in-page node.
+
+On the public link, one line on Home says why the app is worth it: "Public link · faster and more secure with the Tailscale app", with **Use Tailscale** and **Skip for now**. Both routes stay encrypted and authenticated. This does not remove Tailscale from the laptop or make owner APIs public: the public link admits only signed requests from devices the owner approved.
 
 ## Connection preference
 
 1. Prefer an eligible native private Tailscale connection (`<=850ms` bounded startup probe). Tailscale establishes a direct device-to-device path when possible and uses an encrypted private relay when necessary.
 2. Rapidly fall back to the cryptographically signed Public Funnel device gateway (`server/funnel-device.mjs`, `src/device-transport.ts`) when native Tailscale is absent, turned off, or connected to another tailnet. Every request is signed with a non-exportable WebCrypto ECDSA P-256 device key (`Reach-Device-Key`, `Reach-Device-Payload`, `Reach-Device-Signature`), live WebSockets (`/ws/screen`, `/ws/screen-input`, `/ws/screen-sound`, `/ws/terminal`, `/ws/presence`) upgrade only with 15-second single-use tickets (`POST /api/device/ws-ticket`), and binary/multipart transfers use 60-second single-use stream tickets (`POST /api/device/stream-ticket`).
-3. While connected over Public Funnel, offer a non-blocking prompt to install or turn on Tailscale (**Use Tailscale** or **Skip for now**), probe for private availability in the background, and automatically upgrade to the direct private Tailscale route when available without losing open work or requiring re-pairing.
+3. While connected over Public Funnel, offer a non-blocking one-line note ("Public link · faster and more secure with the Tailscale app": **Use Tailscale** or **Skip for now**), probe for private availability in the background, and automatically upgrade to the direct private Tailscale route when available without losing open work or requiring re-pairing.
+4. Never start the in-page Tailscale node for a phone that has the app's approval for this computer: not at startup, not as a standby, not during recovery. It is used only by owners who never had the app.
 
 Eligibility includes authorization. An owner credential bound to one Tailscale device cannot be sent under another device's identity. Native and browser devices retain their own credentials and approvals, including when owner setup establishes both together. Recovery uses that established authorization; it cannot silently enroll an unrelated device. A signing-key invitation can use the routes already authorized for that same grant. A private-only credential does not acquire public access or approval for another node during recovery. Guest and agent grants do not inherit owner enrollment privileges.
 
@@ -38,7 +41,7 @@ Restoring an approved browser profile uses one validated snapshot. A changed pro
 
 A handoff preserves open work, including drafts, attachments and pending operations. Existing callbacks retain the transport associated with their credential. Changed routing must never replay a command, write or other action with an unknown result. An authorization denial is authoritative for that request and grant; the action cannot be retried through another route.
 
-At startup, when no native identity is usable, an owner can restore a separately saved and approved browser identity using that identity's own credential. This only authenticates and opens the workspace; it never repeats a denied action or replaces a usable restricted or guest identity with an owner's saved access.
+At startup, an owner who never had the app (no saved app approval for this computer) can restore a separately saved and approved browser identity using that identity's own credential. This only authenticates and opens the workspace; it never repeats a denied action or replaces a usable restricted or guest identity with an owner's saved access.
 
 Private Serve recovery and public gateway availability are independent. A private route failure must not disable a healthy authorized public fallback. A security stop, revoked grant or unsafe host configuration still closes the affected access.
 
@@ -50,19 +53,19 @@ Owner acceptance must cover the following on macOS and Windows hosts with iPhone
 
 | Scenario | Required result |
 | --- | --- |
-| Open the identical owner URL with the phone app on, off, absent, or on another tailnet | Reach opens the appropriate sign-in or existing workspace at the same origin; no alternate address, port, or replacement QR is required. |
-| First setup without the phone app | Owner can complete enrollment and use Reach through the private browser connection. |
-| First setup with the phone app | Setup also establishes and verifies browser access; the owner is not left with app-only access. |
-| Turn the phone app off during use | Switch automatically to the authorized browser connection and preserve open work. |
-| Turn the phone app back on | Return automatically to the preferred authorized native connection. |
+| Open the identical owner URL with the phone app on, off, absent, or on another tailnet | Reach opens at the same origin: through the app when it answers, otherwise through the public link; no alternate address, port, or replacement QR is required. |
+| First setup with the phone app | The app's approval works on the public link too once the device key is bound; nothing else to set up. |
+| First setup without the phone app | Owner can complete enrollment and use Reach through the public link, or through the browser's own Tailscale sign-in. |
+| Turn the phone app off during use | Switch automatically to the public link and preserve open work; the in-page node is never started. |
+| Turn the phone app back on | Return automatically to the preferred app connection. |
+| Close and reopen Reach with the phone app off | The saved startup code opens the start page, which keeps trying the app and then the public link; after ~12 s of no answer it says Reach isn't available and keeps trying. |
 | Install or enable the phone app after browser-first setup | Use the verified native path for the same enrolled owner client without another invitation or approval; never borrow a different client's credential. |
-| Phone app connected to another tailnet | Continue through the authorized browser connection without requiring the owner to change the phone's VPN. |
-| Close and reopen Reach with the phone app off | Load the start page and restore the same authorized browser connection. |
+| Phone app connected to another tailnet | Continue through the public link without requiring the owner to change the phone's VPN. |
 | Sleep, foregrounding, Wi-Fi/cellular changes, or host restart | Recheck available paths and reconnect automatically without replaying unknown-result actions. |
 | An alternative is unapproved, revoked, expired, or belongs to another client | Do not use it or elevate its permissions; retain another valid authorized path when one exists. |
-| Upgrade an existing app-only owner | Preserve existing access and provide a setup migration that establishes and verifies the browser connection. |
+| The app's approval is refused (401/403) with the app on | Ask to connect again; never fall to the in-page node. |
 
-Regression coverage must exercise private → fallback → private, unavailable and unapproved alternatives, concurrent calls, previous-route callbacks, unknown action results, and preserved open work. Shared checks belong in Windows CI as well as the macOS/Linux suites.
+Regression coverage must exercise app → public → app (`test/tailscale-app-then-public.test.mjs`, `test/private-recovery-ui.test.mjs`), that the in-page node is never started beside the app, unavailable and unapproved alternatives, concurrent calls, previous-route callbacks, unknown action results, and preserved open work. Shared checks belong in Windows CI as well as the macOS/Linux suites.
 
 Distinguish simulated DNS/Tailscale and DOM checks from real browser, operating-system and physical-device validation. Passing hosted runners or an iOS simulator does not establish physical iPhone, iPad, Android or Windows network-transition acceptance. Record the evidence and remaining limits with each release.
 

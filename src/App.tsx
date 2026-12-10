@@ -8,7 +8,6 @@ import { onAppResume } from "./page-visible";
 import { reconnectUrl } from "./page-recovery";
 import InterfaceUpdates from "./InterfaceUpdates";
 import ConnectionReport from "./ConnectionReport";
-import FallbackSetup, { FallbackNotice } from "./FallbackSetup";
 import KeepInSync from "./KeepInSync";
 import { OwnerSetupNotice, useOwnerConnection } from "./OwnerConnection";
 import ConnectionStatus from "./ConnectionStatus";
@@ -64,7 +63,6 @@ import {
   Device,
   Session,
   readPeers,
-  readPrivatePeers,
   guestPeers,
   savePeers,
   peersKey,
@@ -109,10 +107,9 @@ import WaitingComputerSheet, { type WaitingComputer } from "./WaitingComputer";
 import MobileNav from "./MobileNav";
 import NewSessionSheet from "./NewSessionSheet";
 import { MonitorPlay } from "lucide-react";
-import { homeOrigin, setHomeOrigin } from "./home-origin";
+import { homeOrigin } from "./home-origin";
 import { ensureDeviceKey } from "./device-transport";
-import { bindPrivatePeer, funnelBrowser, installTailnet, tailnetBrowser, type TailnetNode } from "./tailnet-transport";
-import { tailnetSuffix, type StartConfig } from "./start-flow";
+import { funnelBrowser, tailnetBrowser } from "./tailnet-transport";
 import { watchPrivateRecovery } from "./app-watch";
 import { keepDoorKey } from "./door-key";
 import { connectionName, connectionWay, tailscaleAppLink, useConnectionStatus } from "./connection";
@@ -158,7 +155,7 @@ const menuPages = pages.filter((p) => !offMenus.has(p.id));
 const connectionLabel = (url: string) => {
   const host = new URL(url).hostname;
   if (funnelBrowser() || (typeof document !== "undefined" && document.documentElement.dataset.connection === "funnel"))
-    return "Public link · faster with Tailscale";
+    return "Public link · faster and more secure with Tailscale";
   // Signed in from the browser: works anywhere, but the app connects device
   // to device and is faster.
   if (tailnetBrowser()) return "Tailscale in browser · faster with the app";
@@ -242,22 +239,6 @@ function ReachWorkspace() {
   recoveryCurrent.current = peer && device ? { peer, device } : null;
   const recoverySelected = useRef(peer);
   recoverySelected.current = peer;
-  const beginBrowserApproval = (config: StartConfig, node: TailnetNode) => {
-    if (recoveryCurrent.current || guestPeers()) return;
-    connectionGeneration.current++;
-    deviceRequest.current?.abort();
-    // A legacy client without a registered owner proof needs ordinary
-    // browser approval. Keep the native credentials on their original route.
-    for (const saved of readPrivatePeers("native")) bindPrivatePeer(saved, "native");
-    installTailnet(node, tailnetSuffix(config.origin), "browser");
-    document.documentElement.dataset.connection = "browser";
-    setHomeOrigin(config.origin);
-    const saved = readPrivatePeers("browser");
-    setDeviceState(null);
-    setPeers(saved);
-    setActive(saved[0]?.id || "");
-    setError("");
-  };
   useEffect(() => {
     if (guestPeers() || peer?.transport === "funnel" || (device && (device.access?.kind !== "device" || !device.access.scopes.includes("admin")))) return;
     return watchPrivateRecovery({
@@ -899,7 +880,6 @@ function ReachWorkspace() {
   };
   const ownerConnection = useOwnerConnection(peer, device, {
     reconnect: !device && !loading && !!error && !guestPeers(),
-    beginBrowser: beginBrowserApproval,
   });
   const connectionAction = features.owner && (ownerConnection.setup.state === "error" ||
     (ownerConnection.setup.state === "signin" && !!ownerConnection.setup.url));
@@ -1110,7 +1090,6 @@ function ReachWorkspace() {
                 />
             ) : device && peer && pageAccessible(page, features) ? (
               <>
-                {error && <FallbackNotice peer={peer} device={device} />}
                 {(!mobileOrder.includes(page) || (page === "screen" && pageAt.current > 1)) && (
                   <button className="workspace-back" aria-label="Back to previous view" onClick={goBack}>
                     <ChevronLeft size={18} />Back
@@ -1869,7 +1848,6 @@ export function SettingsPage({
             {status.label}
           </span>
         </div>
-        <FallbackSetup peer={peer} device={device} />
         {connectionSetup}
       </div>
 

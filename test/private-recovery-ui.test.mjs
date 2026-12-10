@@ -50,7 +50,7 @@ test("a previously approved phone automatically leaves browser relay for its own
   }
 });
 
-async function fixture(mode = "browser") {
+async function fixture(mode = "browser", { app = true } = {}) {
   const dom = await startDom({ url: origin });
   // The synthetic running browser node represents a complete persisted owner
   // identity, just as recovery requires before constructing a real node.
@@ -58,7 +58,7 @@ async function fixture(mode = "browser") {
   const oldEventTarget = globalThis.EventTarget;
   globalThis.EventTarget = dom.window.EventTarget;
   const traffic = [], changes = [], sockets = [];
-  const network = { native: true, browser: true, instance: "i1", candidate: structuredClone(device), writesFail: false };
+  const network = { native: true, browser: true, public: false, instance: "i1", candidate: structuredClone(device), writesFail: false };
   const answer = async (route, input, init = {}) => {
     const url = String(input), token = new Headers(init.headers).get("Authorization");
     traffic.push({ route, url, token, method: init.method || "GET" });
@@ -68,7 +68,7 @@ async function fixture(mode = "browser") {
     if (url.endsWith("/api/health")) return Response.json({ product: "Reach", instance: network.instance });
     if (network.pendingDevice) await network.pendingDevice;
     if (network[route + "Status"]) return Response.json({}, { status: network[route + "Status"] });
-    if (token !== `Bearer ${route === "native" ? "APP" : "BROWSER"}`) return Response.json({}, { status: 401 });
+    if (token !== `Bearer ${route === "browser" ? "BROWSER" : "APP"}`) return Response.json({}, { status: 401 });
     return Response.json(network.candidate);
   };
   dom.window.fetch = (input, init) => answer("native", input, init);
@@ -97,13 +97,16 @@ async function fixture(mode = "browser") {
   let current = { peer: peer(mode === "native" ? "APP" : "BROWSER"), device: structuredClone(device) };
   let selected = current.peer;
   const { createPrivateRecovery } = await dom.load("/src/app-watch.ts");
-  const saved = { native: [peer("APP")], browser: [peer("BROWSER")] };
+  // app: false is an owner who never had the Tailscale app (in-page node only).
+  const saved = { native: app ? [peer("APP")] : [], browser: [peer("BROWSER")] };
+  const { activateFunnelTransport } = await dom.load("/src/device-transport.ts");
   const options = {
     current: () => current,
     selected: () => selected,
     peers: way => saved[way],
     nativeFetch: (input, init) => answer("native", input, init),
     browser: async () => ({ node, fetch: (input, init) => answer("browser", input, init) }),
+    funnel: { fetch: (input, init) => answer("public", input, init), activate: url => activateFunnelTransport(url, "funnel") },
     handoff(change) { changes.push(change); current = { peer: change.peer, device: change.device }; },
   };
   const recovery = createPrivateRecovery(config, options);
@@ -113,8 +116,10 @@ async function fixture(mode = "browser") {
   };
 }
 
+// outage: the app's owner loses the app; fresh-page: an owner who never had
+// the app reopens Reach (the only one who still uses the in-page node).
 for (const route of ["outage", "fresh-page"]) for (const approval of ["new-unbound", "bound-current", "bound-other", "legacy-complete"]) test(`${route} recovery checks saved browser identity provenance for ${approval}`, async () => {
-  const f = await fixture("native");
+  const f = await fixture("native", { app: route === "outage" });
   try {
     const { browserApprovalIdentity } = await f.dom.load("/src/browser-node.ts");
     if (approval === "new-unbound" || approval === "bound-current") localStorage.setItem("reach.browser.identity-lineage", "setup-v1");
@@ -124,7 +129,14 @@ for (const route of ["outage", "fresh-page"]) for (const approval of ["new-unbou
     f.network.native = false;
     if (route === "fresh-page") f.setCurrent(null);
     await f.recovery.check();
-    if (approval === "new-unbound" || approval === "bound-other") {
+    if (route === "outage") {
+      assert.equal(f.traffic.filter(call => call.route === "browser").length, 0, "the app's owner never uses the in-page node");
+      assert.equal(f.changes.length, 0);
+      f.network.public = true;
+      await f.recovery.check();
+      assert.deepEqual(f.changes.map(change => change.mode), ["funnel"]);
+      assert.equal(f.current().peer.token, "APP");
+    } else if (approval === "new-unbound" || approval === "bound-other") {
       assert.equal(f.traffic.filter(call => call.route === "browser" && call.token).length, 0,
         "an old token must never be probed through an unrelated newly persisted browser identity");
       assert.equal(f.changes.length, 0);
@@ -133,18 +145,21 @@ for (const route of ["outage", "fresh-page"]) for (const approval of ["new-unbou
       assert.deepEqual(f.changes.map(change => change.mode), ["browser"]);
       assert.equal(f.current().peer.token, "BROWSER");
       assert.ok(f.traffic.some(call => call.route === "browser" && call.token === "Bearer BROWSER"));
+      // The owner adds the Tailscale app later: it is preferred from then on.
+      f.saved.native = [peer("APP")];
       f.network.native = true;
       await f.recovery.check();
       assert.equal(f.current().peer.token, "APP", "the preferred native path still returns automatically");
+      f.saved.native = [];
     }
     assert.equal(JSON.stringify(f.saved), before, "eligibility reads cannot delete or relabel unrelated approvals");
     assert.ok(f.traffic.every(call => call.method === "GET"), "provenance checks never create or replay actions");
   } finally { await f.close(); }
 });
 
-for (const route of ["outage", "fresh-page"]) test(`${route} recovery rechecks cancellation, selection and saved binding after asynchronous identity hashing`, async t => {
+for (const route of ["fresh-page"]) test(`${route} recovery rechecks cancellation, selection and saved binding after asynchronous identity hashing`, async t => {
   for (const changed of ["selection", "approval", "binding", "stop"]) {
-    const f = await fixture("native");
+    const f = await fixture("native", { app: false });
     const digest = crypto.subtle.digest;
     let release, checking, entered = false;
     const held = new Promise(resolve => { release = resolve; });
@@ -185,7 +200,7 @@ const mobiles = [
   ["iPad desktop Safari", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"],
   ["Android", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/142.0 Mobile Safari/537.36"],
 ];
-for (const [mobile, userAgent] of mobiles) test(`${mobile} mocked private handoff: native loss uses its approved browser device and automatically returns`, async () => {
+for (const [mobile, userAgent] of mobiles) test(`${mobile} mocked handoff: app loss uses the public link with the app's own approval and automatically returns`, async () => {
   const f = await fixture("native");
   Object.defineProperty(f.dom.window.navigator, "userAgent", { configurable: true, value: userAgent });
   if (mobile.startsWith("iPad")) {
@@ -195,16 +210,18 @@ for (const [mobile, userAgent] of mobiles) test(`${mobile} mocked private handof
   try {
     await f.recovery.check();
     assert.equal(f.changes.length, 0, "healthy native route remains preferred");
-    f.network.native = false;
+    f.network.native = false; f.network.public = true;
     await f.recovery.check();
-    assert.equal(f.current().peer.token, "BROWSER");
-    assert.equal(f.transport.tailnetBrowser(), true);
+    assert.equal(f.current().peer.token, "APP");
+    assert.equal(f.transport.funnelBrowser(), true);
+    assert.equal(f.transport.tailnetBrowser(), false);
     f.network.native = true;
     await f.recovery.check();
     assert.equal(f.current().peer.token, "APP");
-    assert.equal(f.transport.tailnetBrowser(), false);
-    assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
-    assert.ok(f.traffic.filter(call => call.token).every(call => call.token === `Bearer ${call.route === "native" ? "APP" : "BROWSER"}`), "each mode uses only its own approved credential");
+    assert.equal(f.transport.funnelBrowser(), false);
+    assert.deepEqual(f.changes.map(change => change.mode), ["funnel", "native"]);
+    assert.equal(f.traffic.filter(call => call.route === "browser").length, 0, "the in-page node is never used beside the app");
+    assert.ok(f.traffic.filter(call => call.token).every(call => call.token === "Bearer APP"), "only the app's own approval is used");
   } finally { await f.close(); }
 });
 
@@ -419,6 +436,7 @@ test("cancelled standby preload also observes a rejected prefetched WASM asset",
   }
 });
 
+// An owner who never had the Tailscale app reopens Reach (fresh page, in-page node only).
 for (const stalled of ["loader", "WASM fetch"]) test(`a stalled ${stalled} recovers without duplicate nodes on modeled WebKit without throwIfAborted`, async t => {
   let releaseFetch, reached, firstAsset = true, firstScript = true;
   const fetchWait = new Promise(resolve => { releaseFetch = resolve; });
@@ -431,7 +449,7 @@ for (const stalled of ["loader", "WASM fetch"]) test(`a stalled ${stalled} recov
   const throwIfAborted = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "throwIfAborted");
   const abortReason = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "reason");
   const scripts = [], changes = [], traffic = [];
-  let nativeOn = false, current = { peer: peer("APP"), device }, checking, recovery, registrations = 0, runs = 0;
+  let nativeOn = false, appSaved = false, current = null, checking, recovery, registrations = 0, runs = 0;
   try {
     Object.defineProperty(AbortSignal.prototype, "throwIfAborted", { configurable: true, value: undefined });
     Object.defineProperty(AbortSignal.prototype, "reason", { configurable: true, get: () => undefined });
@@ -454,8 +472,9 @@ for (const stalled of ["loader", "WASM fetch"]) test(`a stalled ${stalled} recov
       return { instance: {} };
     };
     const browserFetch = async (input, init = {}) => {
-      traffic.push({ route: "browser", path: new URL(String(input)).pathname, token: new Headers(init.headers).get("Authorization") });
-      return Response.json(device);
+      const path = new URL(String(input)).pathname;
+      traffic.push({ route: "browser", path, token: new Headers(init.headers).get("Authorization") });
+      return Response.json(path === "/api/health" ? { product: "Reach" } : device);
     };
     const node = {
       start(cb) { cb.state("Running"); }, status: () => ({ self: { state: "Running" } }), wake() {},
@@ -469,7 +488,7 @@ for (const stalled of ["loader", "WASM fetch"]) test(`a stalled ${stalled} recov
     const readyConfig = { ...config, tailnet: { wasm: "client.wasm", exec: "exec.js" } };
     recovery = createPrivateRecovery(readyConfig, {
       current: () => current,
-      peers: route => [peer(route === "native" ? "APP" : "BROWSER")],
+      peers: route => route === "native" ? (appSaved ? [peer("APP")] : []) : [peer("BROWSER")],
       nativeFetch: async (input, init = {}) => {
         const path = new URL(String(input)).pathname;
         traffic.push({ route: "native", path, token: new Headers(init.headers).get("Authorization") });
@@ -490,17 +509,15 @@ for (const stalled of ["loader", "WASM fetch"]) test(`a stalled ${stalled} recov
     assert.equal(registrations, 0);
     assert.equal(runs, 0);
     await recovery.check();
-    assert.equal(traffic.filter(call => call.route === "native" && call.path === "/api/health").length, 2, "native return is checked after the bounded preload");
-    assert.equal(current.peer.token, "APP");
-    nativeOn = false;
-    await recovery.check();
-    assert.equal(current.peer.token, "BROWSER", "a later attempt can retry the assets and use its own approval");
+    assert.equal(current?.peer.token, "BROWSER", "a later attempt can retry the assets and use its own approval");
     assert.equal(registrations, 1);
     assert.equal(runs, 1);
     releaseFetch(Response.json({}));
     scripts[0].onload?.();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(registrations, 1, "the cancelled loader/fetch cannot start a second node when it eventually completes");
+    // The owner adds the Tailscale app later: Reach moves up to it.
+    appSaved = true;
     nativeOn = true;
     await recovery.check();
     assert.equal(privateWay(), "native");
@@ -553,7 +570,7 @@ for (const refused of ["native-guest", "native-restricted", "browser-401", "brow
   }
 });
 
-for (const nativeApproval of ["missing", 401, 403]) test(`a fresh private page restores its approved browser owner when native approval is ${nativeApproval}`, async () => {
+for (const nativeApproval of ["missing", 401, 403]) test(`a fresh private page with native approval ${nativeApproval}: browser-only owners restore their browser approval; a refused app approval asks to connect again`, async () => {
   const dom = await startDom({ url: origin, fakes: { "src/browser-node.ts": "test/dom/fakes/private-recovery-node.mjs" } });
   const oldFetch = globalThis.fetch, oldSocket = globalThis.WebSocket;
   const traffic = [];
@@ -598,6 +615,16 @@ for (const nativeApproval of ["missing", 401, 403]) test(`a fresh private page r
       globalThis.WebSocket = Socket;
       try { await dispose(); } finally { globalThis.WebSocket = installed; }
     };
+    if (nativeApproval !== "missing") {
+      // The app's approval was refused by the computer itself (the app is
+      // on): ask to connect again; never fall to the in-page node.
+      await dom.waitFor(() => /Let’s reconnect/.test(dom.document.body.textContent), 3000);
+      assert.ok([...dom.document.querySelectorAll("button")].some(button => button.textContent === "Connect again"));
+      assert.equal(traffic.filter(call => call.route === "browser").length, 0);
+      assert.notEqual(dom.document.documentElement.dataset.connection, "browser");
+      assert.deepEqual(dom.errors, []);
+      return;
+    }
     await dom.waitFor(() => dom.document.documentElement.dataset.connection === "browser" && dom.document.querySelector(".home-live"), 1000);
     assert.ok(traffic.some(call => call.route === "browser" && call.path === "/api/health" && !call.token));
     assert.ok(traffic.some(call => call.route === "browser" && call.path === "/api/device" && call.token === "Bearer BROWSER"));
@@ -670,7 +697,7 @@ test("a changed Reach runtime instance does not block return to the same authent
   } finally { await f.close(); }
 });
 
-test("held native peers never send their token through the browser node after native loss, and an unknown write is not replayed", async () => {
+test("held native peers never send their token through the browser node after native loss, and an unknown write is not replayed on the public handoff", async () => {
   const f = await fixture("native");
   try {
     f.network.writesFail = true;
@@ -680,19 +707,13 @@ test("held native peers never send their token through the browser node after na
     await assert.rejects(f.dom.window.fetch(origin + "/api/files", { headers: { Authorization: "Bearer APP" } }), /unavailable/);
     assert.equal(f.traffic.at(-1).route, "native");
     assert.equal(f.traffic.filter(call => call.method === "POST").length, 1, "recovery never retries an action");
-    assert.equal(f.transport.peerUsesBrowserTailnet(peer("BROWSER")), true);
     assert.equal(f.transport.peerUsesBrowserTailnet(peer("APP")), false);
-    const stale = new f.dom.window.WebSocket(origin.replace("https:", "wss:") + "/ws/presence");
-    const wire = f.sockets.at(-1);
-    wire.cb.open("");
-    stale.send(JSON.stringify({ type: "auth", token: "APP" }));
-    assert.deepEqual(wire.sent, [], "native credential cannot enter the browser socket");
-    assert.equal(wire.closed, 4000);
-    const allowed = new f.dom.window.WebSocket(origin.replace("https:", "wss:") + "/ws/presence");
-    const browserWire = f.sockets.at(-1);
-    browserWire.cb.open("");
-    allowed.send(JSON.stringify({ type: "auth", token: "BROWSER" }));
-    assert.deepEqual(browserWire.sent, [JSON.stringify({ type: "auth", token: "BROWSER" })]);
+    assert.equal(f.traffic.filter(call => call.route === "browser").length, 0, "the app's token never goes near the in-page node");
+    f.network.public = true;
+    await f.recovery.check();
+    assert.equal(f.changes.at(-1).mode, "funnel");
+    assert.equal(f.traffic.filter(call => call.method === "POST").length, 1, "the public handoff never replays the unknown write");
+    assert.equal(f.traffic.filter(call => call.route === "browser").length, 0);
   } finally { await f.close(); }
 });
 
@@ -736,10 +757,11 @@ test("no approved alternate means no browser startup or new authorization", asyn
 });
 
 test("slow standby retries share one wake per generation and concurrent checks retain one probe", async () => {
-  const f = await fixture("native");
+  const f = await fixture("native", { app: false });
   let available = false, wakes = 0, recovery;
   try {
     f.network.native = false;
+    f.setCurrent(null);
     const { createPrivateRecovery } = await f.dom.load("/src/app-watch.ts");
     recovery = createPrivateRecovery(config, { ...f.options, browser: async wake => {
       if (wake) wakes++;
@@ -760,8 +782,8 @@ test("slow standby retries share one wake per generation and concurrent checks r
   } finally { recovery?.stop(); await f.close(); }
 });
 
-test("confirmed native return permits one repair on the next loss without waiting for a healthy poll", async () => {
-  const f = await fixture("native");
+test("once the app is added, a later app loss never wakes the in-page node again", async () => {
+  const f = await fixture("native", { app: false });
   let wakes = 0, recovery;
   try {
     const { createPrivateRecovery } = await f.dom.load("/src/app-watch.ts");
@@ -769,30 +791,38 @@ test("confirmed native return permits one repair on the next loss without waitin
       if (wake) wakes++;
       return f.options.browser();
     } });
+    f.setCurrent(null);
     f.network.native = false; f.network.browser = false;
     await recovery.check();
     assert.equal(wakes, 1);
     f.network.browser = true;
     await recovery.check();
+    f.saved.native = [peer("APP")];
     f.network.native = true;
     await recovery.check();
     assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
+    const browserCalls = f.traffic.filter(call => call.route === "browser").length;
     f.network.native = false; f.network.browser = false;
     await recovery.check(); await recovery.check();
-    assert.equal(wakes, 2, "each confirmed native return opens one later repair generation");
+    assert.equal(wakes, 1, "the app's owner waits for the app or the public link");
+    assert.equal(f.traffic.filter(call => call.route === "browser").length, browserCalls);
+    f.network.public = true;
+    await recovery.check();
+    assert.equal(f.changes.at(-1).mode, "funnel");
   } finally { recovery?.stop(); await f.close(); }
 });
 
 test("resume events deduplicate one background transition and stop removes their listeners", async () => {
-  const f = await fixture("native");
+  const f = await fixture("native", { app: false });
   let hidden = false, wakes = 0, stop;
   Object.defineProperty(f.dom.document, "hidden", { configurable: true, get: () => hidden });
   try {
     f.network.native = false;
+    f.setCurrent(null);
     const { watchForApp } = await f.dom.load("/src/app-watch.ts");
     stop = watchForApp(config, 5, { ...f.options, browser: async wake => { if (wake) wakes++; return null; } });
     await f.dom.waitFor(() => wakes === 1);
-    await f.dom.waitFor(() => f.traffic.length >= 4);
+    await new Promise(resolve => setTimeout(resolve, 40));
     assert.equal(wakes, 1);
     hidden = true;
     f.dom.document.dispatchEvent(new f.dom.window.Event("visibilitychange"));
@@ -813,11 +843,12 @@ test("resume events deduplicate one background transition and stop removes their
 });
 
 test("stopping while a resumed node returns cannot dispatch a late probe or hand off", async () => {
-  const f = await fixture("native");
+  const f = await fixture("native", { app: false });
   let release, entered = false, recovery;
   const delayed = new Promise(resolve => { release = resolve; });
   try {
     f.network.native = false;
+    f.setCurrent(null);
     const { createPrivateRecovery } = await f.dom.load("/src/app-watch.ts");
     recovery = createPrivateRecovery(config, { ...f.options, browser: async () => { entered = true; return delayed; } });
     const checking = recovery.resume();
@@ -1037,7 +1068,7 @@ test("incomplete/corrupt persisted browser state cannot construct a new Tailscal
   }
 });
 
-for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer, acknowledged outbox and unknown in-flight send survive both private handoffs at ${path}`, async () => {
+for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer, acknowledged outbox and unknown in-flight send survive both handoffs (app → public link → app) at ${path}`, async () => {
   const chatId = "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee";
   const chat = { agent: "codex", id: chatId, title: "Keep this draft", cwd: "/work", origin: "app", inApp: true, status: "idle", archived: false, updatedAt: Date.now(), createdAt: Date.now(), held: null };
   const dom = await startDom({ url: origin + path, fakes: { "src/browser-node.ts": "test/dom/fakes/private-recovery-node.mjs" } });
@@ -1052,9 +1083,10 @@ for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer
     const token = new Headers(init.headers).get("Authorization");
     traffic.push({ route, path, token, method: init.method || "GET" });
     if (route === "native" && !nativeOn) throw TypeError("OS private route unavailable");
+    if (route === "public" && nativeOn) throw TypeError("public link not used while the app works");
     if (path === "/reach-start.json") return Response.json({ ...config, tailnet: { wasm: "fixture.wasm", exec: "fixture.js" } });
     if (path === "/api/health") return Response.json({ product: "Reach", instance: "i1" });
-    if (token && token !== `Bearer ${route === "native" ? "APP" : "BROWSER"}`) return Response.json({}, { status: 401 });
+    if (token && token !== `Bearer ${route === "browser" ? "BROWSER" : "APP"}`) return Response.json({}, { status: 401 });
     if (path === "/api/device") return Response.json(currentDevice);
     if (path.endsWith("/messages") && init.method === "POST") return Response.json(await sendResult);
     if (path === "/api/sessions") return Response.json({ sessions: [chat], errors: {} });
@@ -1069,7 +1101,8 @@ for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer
     if (["/api/terminals", "/api/chats", "/api/handoffs"].includes(path)) return Response.json([]);
     return Response.json({ sessions: [], agents: [], activities: [], shortcuts: [], access: [], models: [], modes: [], commands: [] });
   };
-  dom.window.fetch = (input, init) => serve("native", input, init);
+  // Signed public-link requests carry this phone's device key.
+  dom.window.fetch = (input, init) => serve(new Headers(init?.headers).has("Reach-Device-Key") ? "public" : "native", input, init);
   globalThis.fetch = (input, init) => dom.window.fetch(input, init);
   class Socket {
     static OPEN = 1; static CLOSED = 3;
@@ -1115,7 +1148,7 @@ for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer
     const before = structuredClone(dom.window.history.state);
     nativeOn = false;
     dom.window.dispatchEvent(new dom.window.Event("online"));
-    await dom.waitFor(() => dom.document.documentElement.dataset.connection === "browser");
+    await dom.waitFor(() => dom.document.documentElement.dataset.connection === "funnel");
     await dom.waitFor(() => dom.document.querySelector('textarea[aria-label="Message"]') === input && input.value === "Keep this newer unsent draft");
     assert.equal(dom.document.querySelector(".as-user.pending"), pending, "unknown in-flight send stays mounted");
     await dom.waitFor(() => /Queued before recovery/.test(dom.document.body.textContent));
@@ -1136,8 +1169,10 @@ for (const path of ["/", "/files/smoke-deep-link"]) test(`mounted phone composer
     await dom.waitFor(() => !dom.document.querySelector('[aria-label="Send"]').disabled);
     assert.equal(input.value, "Keep this newer unsent draft", "late acknowledgement cannot replace the new draft");
     assert.equal(traffic.filter(call => call.path.endsWith("/messages")).length, 1, "one write across both recoveries");
-    assert.ok(wakes > 0, "the existing standby node wakes on recovery");
-    assert.ok(traffic.filter(call => call.token).every(call => call.token === `Bearer ${call.route === "native" ? "APP" : "BROWSER"}`));
+    assert.equal(wakes, 0, "the in-page node is never woken beside the app");
+    assert.equal(traffic.filter(call => call.route === "browser").length, 0);
+    assert.ok(traffic.some(call => call.route === "public"), "the public link carried the workspace while the app was off");
+    assert.ok(traffic.filter(call => call.token).every(call => call.token === "Bearer APP"));
     assert.deepEqual(dom.errors, []);
   } finally {
     releaseSend({ queued: true });

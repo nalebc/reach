@@ -113,7 +113,9 @@ watchStalls(async (reports) => { const answer = window.__answer || "taken"; if (
   // A tap the page swallowed: no click ever came.
   await tab.evaluate(`document.querySelector(".eats-click").addEventListener("touchend", (e) => e.preventDefault())`);
   await tap(140, 330);
-  const [swallowed] = await until((r) => r.kind === "no-click", "a tap without a click");
+  // Match this tap's own report: taps on the disabled button above can also
+  // end without a click, and a slow runner may report them late.
+  const [swallowed] = await until((r) => r.kind === "no-click" && r.under === "div.eats-click", "a tap without a click");
   assert.equal(swallowed.under, "div.eats-click");
 
   // Nothing of the page's words or labels in any report.

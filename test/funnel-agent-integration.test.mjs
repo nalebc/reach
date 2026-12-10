@@ -854,7 +854,8 @@ macTest("the public door: shut to strangers, open to known keys, open to all onl
   assert.equal(gone.headers["reach-not-run"], "1");
 });
 
-test("an agent is told when the owner gives or takes away Always access", async (t) => {
+// A preset agent needs this Mac's screen helpers (macOS only, like the other preset tests).
+macTest("an agent is told when the owner gives or takes away Always access", async (t) => {
   const f = await setup(t);
   const session = await f.join({
     preset: "readonly", standing: true,

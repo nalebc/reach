@@ -181,7 +181,10 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         }
       }
     }
-    if (!candidates.length) return;
+    // A phone with the Tailscale app's approval waits for the app or the
+    // public link. The in-page node is only for owners who never had the app:
+    // booting it beside the app got iOS to kill the whole page.
+    if (!candidates.length || native.length) return;
     const browser = await browserForRecovery();
     if (!browser || !unchanged()) return;
     let repair = false;
@@ -302,36 +305,30 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
           return;
         }
       } catch {
-        /* Fall back to standby browser relay if configured. */
+        /* The public link is slow or down: the next check tries the app, then it again. */
       }
     }
-    const next: PrivateWay = from === "browser" ? "native" : "browser";
-    const candidates = candidatesFor(next, privateOrigin(current.peer)!.hostname);
-    if (!candidates.length) return;
-    const browser = next === "browser" ? await browserForRecovery() : null;
-    if (!unchanged() || (next === "browser" && !browser)) return;
-    const fetcher = browser?.fetch || direct;
-    let repair = false;
+    // The Tailscale app's owner never falls to the in-page node: app first,
+    // then the public link (above), nothing else. Only a page running on its
+    // in-page node moves up to the app here.
+    if (from !== "browser") return;
+    const candidates = candidatesFor("native", privateOrigin(current.peer)!.hostname);
+    if (!candidates.length || !unchanged()) return;
     for (const candidate of candidates) {
       try {
-        if (next === "browser" && !await browserPeerEligible(candidate)) continue;
-        if (!unchanged() || !stillSaved(next, candidate)) return;
-        const device: Device = await read(fetcher, candidate.url + "/api/device", candidate.token);
+        if (!unchanged() || !stillSaved("native", candidate)) return;
+        const device: Device = await read(direct, candidate.url + "/api/device", candidate.token);
         if (!owner(device) || device.id !== current.device.id || scopes(device) !== scopes(current.device) ||
           (current.device.computerId && device.computerId !== current.device.computerId)) continue;
-        if (next === "browser" && !await browserPeerEligible(candidate)) continue;
-        if (!unchanged() || !stillSaved(next, candidate)) return;
+        if (!unchanged() || !stillSaved("native", candidate)) return;
         // Keep the old tokens bound before changing the default route. Late
         // callbacks continue on their own device; no token is translated.
-        activate(next, candidate, device, browser, current.peer.workspaceKey || peerKey(current.peer));
+        activate("native", candidate, device, null, current.peer.workspaceKey || peerKey(current.peer));
         return;
-      } catch (error) {
-        const status = (error as { status?: number }).status;
-        if (!status || status === 503) repair = true;
+      } catch {
         // An unapproved/expired/other device never replaces a working path.
       }
     }
-    if (next === "browser" && repair && unchanged() && candidates.some(candidate => stillSaved(next, candidate))) await wakeBrowser();
   }
   const run = () => {
     if (lifetime.signal.aborted) return Promise.resolve();
@@ -460,8 +457,6 @@ export function watchPrivateRecovery(options: Pick<RecoveryOptions, "current" | 
       // Restore its network before probing, without starting another node.
       return { node, fetch: ((input, init) => tailnetFetch(node, input, init)) as typeof fetch };
     };
-    const current = options.current();
-    if (privateWay() === "native" && current && owner(current.device) && readPrivatePeers("browser").length) void prepare();
     const publicOrigin = ownOrigin(config);
     stop = watchForApp(config, 5000, {
       ...options,

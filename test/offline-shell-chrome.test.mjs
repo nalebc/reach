@@ -56,12 +56,12 @@ test("actual built Reach cold-opens its original private origin through a comple
     const upstream = http.request({ host: "127.0.0.1", port: ingressPort, path: `/r-${ingressKey}${req.url}`, method: req.method, headers, agent: false }, response => {
       item.status = response.statusCode;
       const output = { ...response.headers }; if (kind === "browser" && !cors) delete output["access-control-allow-origin"];
-      // This fixture retains the legacy private-port migration UI. Model its
-      // older host capability while keeping real device-bound authorization.
+      // The real host's answer, re-sent whole (the legacy fallback UI that
+      // needed an older host's capability was removed 2026-12-09).
       if (req.method === "GET" && req.url === "/api/device" && response.statusCode === 200) {
         const chunks = []; response.on("data", chunk => chunks.push(chunk));
         response.on("end", () => {
-          const device = JSON.parse(Buffer.concat(chunks)); delete device.ownerConnection;
+          const device = JSON.parse(Buffer.concat(chunks));
           delete output["content-length"]; res.writeHead(response.statusCode, output); res.end(JSON.stringify(device));
         });
       } else { res.writeHead(response.statusCode, output); response.pipe(res); }
@@ -172,35 +172,18 @@ test("actual built Reach cold-opens its original private origin through a comple
   assert.equal(reach.approvals.list().length, 0, "state preparation cannot start unpaired native onboarding");
   assert.equal(calls.some(call => call.method === "POST" && call.path === "/api/auth/requests"), false,
     "no approval request precedes the first approved App launch");
+  // The app owner opens Reach on the app: it saves its public startup code
+  // (no browser fallback to set up; the public link covers the app being off).
   await tab.navigate(frontOrigin);
-  await wait("document.querySelector('.settings-nav')"); await tab.evaluate("document.querySelector('.settings-nav').click()");
-  await wait("[...document.querySelectorAll('button')].some(b=>b.querySelector('.gs-label')?.textContent==='Fallback')");
-  await tab.evaluate("[...document.querySelectorAll('button')].find(b=>b.querySelector('.gs-label')?.textContent==='Fallback').click()");
-  await wait("document.querySelector('a[href^=\"https://login.tailscale.com/\"]')");
-  cors = false;
-  await inPage(function (value) { globalThis.fixtureIdentity = value; runtime.completeSignIn(); }, identity);
-  await wait("document.querySelector('dialog [role=alert]')");
-  assert.equal(reach.approvals.list().length, 0, "real cross-port CORS refusal cannot submit a request");
-  assert.equal(await tab.evaluate("localStorage.getItem('reach.offline-shell.enabled')"), null);
-  await tab.evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Close setup').click()"); cors = true;
-  await tab.evaluate("[...document.querySelectorAll('button')].find(b=>b.querySelector('.gs-label')?.textContent==='Fallback').click()");
-  await wait("document.querySelector('.approval-code')");
-  const request = reach.approvals.list()[0]; assert.equal(request.identity.nodeId, "browser-node");
-  reach.approvals.decide(request.id, "approve", "separate disposable fixture owner");
-  await wait("document.body.textContent.includes('Fallback is ready.')");
-  await wait("localStorage.getItem('reach.offline-shell.enabled')==='v1'||document.body.textContent.includes('approval is kept')", 18000);
-  const approved = await tab.evaluate("JSON.parse(localStorage.getItem('reach.browser.devices'))");
-  assert.ok(Array.isArray(approved) && approved.length === 1);
-  assert.equal(approved[0].id, peer.id); assert.equal(approved[0].computerId, peer.computerId);
-  assert.equal(new URL(approved[0].url).origin, frontOrigin);
-  assert.equal(typeof approved[0].token, "string"); assert.ok(approved[0].token.length > 0);
-  assert.notEqual(approved[0].token, nativeToken);
+  await wait("document.querySelector('#root')?.childElementCount");
+  // Up to 32 s for the worker and cache, polled in steps within DevTools' 20 s budget.
+  for (let step = 0; ; step++) {
+    try { await wait("localStorage.getItem('reach.offline-shell.enabled')==='v1'", 8000); break; }
+    catch (error) { if (step >= 3) throw error; }
+  }
   const nativeSaved = await tab.evaluate("localStorage.getItem('reach.devices')");
-  const ownMachineKey = await tab.evaluate("localStorage.getItem('reach.tailnet:_machinekey')");
-  assert.equal(typeof ownMachineKey, "string"); assert.ok(ownMachineKey.length > 0);
-  const coldPrepared = await tab.evaluate("localStorage.getItem('reach.offline-shell.enabled')==='v1'"); report.coldPrepared = coldPrepared;
+  report.coldPrepared = true;
   report.publicUp = publicServer.listening;
-  const forbidden = [nativeToken, approved[0].token, identity._machinekey, identity.profile];
   const foundSecret = await inPage(async function (secrets) {
     for (const name of await caches.keys()) {
       if (!name.startsWith("reach-static-")) continue;
@@ -211,20 +194,18 @@ test("actual built Reach cold-opens its original private origin through a comple
       }
     }
     return false;
-  }, forbidden);
-  assert.equal(foundSecret, false, "no approval, token or persisted identity enters the code cache");
+  }, [nativeToken]);
+  assert.equal(foundSecret, false, "no approval or token enters the code cache");
   await tab.send("Network.enable"); await tab.send("Network.clearBrowserCache");
   const target = await tab.send("Target.getTargetInfo"); await browser.send("Target.closeTarget", { targetId: target.targetInfo.targetId });
   for (const socket of frontSockets) socket.destroy(); await closeServer(front);
   tab = await freshTab(); const navigation = await tab.send("Page.navigate", { url: frontOrigin + "/?page=files" });
   report.coldNavigationError = navigation.errorText || null;
   assert.equal(navigation.errorText, undefined, "the original private-origin bookmark must cold-open after its listener closes");
-  await wait("document.querySelector('#root')?.childElementCount&&document.documentElement.dataset.connection==='browser'", 12000);
-  assert.equal(coldPrepared, true, "cold readiness requires the complete committed cohort");
-  await wait("document.body.textContent.includes('proof.txt')");
-  assert.ok(calls.some(call => call.realm === tab.fixtureRealm && call.kind === "browser" && call.path === "/api/files" &&
-    call.method === "GET" && call.credential === "browser-or-other" && call.status === 200),
-    "a real authenticated file read positively verifies fresh-document wire attribution");
+  await wait("document.getElementById('start')?.childElementCount||document.querySelector('#root')?.childElementCount", 12000);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.notEqual(await tab.evaluate("document.documentElement.dataset.connection"), "browser", "the app owner's cold page never starts the in-page node");
+  assert.equal(calls.some(call => call.realm === tab.fixtureRealm && call.kind === "browser"), false);
   const canary = `https://127.0.0.1:${publicServer.address().port}/csp-probe`;
   const probe = options => new Promise((resolve, reject) => {
     const request = https.get(canary, { ...options, agent: false }, response => { response.resume(); response.on("end", () => resolve(response.statusCode)); });
@@ -245,35 +226,6 @@ test("actual built Reach cold-opens its original private origin through a comple
   assert.equal(calls.filter(call => call.path === "/csp-probe").length, beforeCanary, "CSP blocks before the wire");
   assert.equal(await tab.evaluate("localStorage.getItem('reach.devices')") === nativeSaved, true,
     "cold browser recovery preserves the authenticated native record byte-for-byte");
-  assert.equal(await tab.evaluate("runtime.logins"), 0, "cold recovery never enrolls or signs in a new device");
-  await tab.evaluate("localStorage.removeItem('reach.browser.devices')"); const missingApprovalRealm = await replaceTab();
-  await wait("document.querySelector('#root')?.childElementCount");
-  await new Promise(resolve => setTimeout(resolve, 300));
-  // No browser approval saved: the page may switch to the browser route to
-  // ask for an ordinary approval (App.tsx beginBrowserApproval, Oct 25), but
-  // nothing goes out with a browser credential (the next check).
-  assert.equal(calls.some(call => call.realm === missingApprovalRealm && call.kind === "browser" && call.credential === "browser-or-other"), false);
-  await inPage(function (peers) {
-    localStorage.setItem("reach.browser.devices", JSON.stringify(peers)); localStorage.removeItem("reach.tailnet:_machinekey");
-  }, approved);
-  const missingIdentityRealm = await replaceTab(); await wait("document.querySelector('#root')?.childElementCount");
-  await new Promise(resolve => setTimeout(resolve, 300));
-  // The browser's saved identity is gone: a fresh browser sign-in may start
-  // (it's the owner's own Tailscale sign-in, then an ordinary approval), but
-  // the retained approval never travels through that replacement identity,
-  // no approval is asked for by itself, and the native record is unchanged.
-  assert.ok(await tab.evaluate("typeof runtime==='undefined' || runtime.logins <= 1"), "at most one fresh sign-in, started for the owner");
-  assert.equal(calls.some(call => call.realm === missingIdentityRealm && call.kind === "browser" && call.credential !== "none"), false,
-    "the retained approval never travels through a missing/replacement browser identity");
-  assert.equal(calls.some(call => call.realm === missingIdentityRealm && call.path === "/api/auth/requests" && call.method === "POST"), false);
-  assert.equal(await tab.evaluate("localStorage.getItem('reach.devices')") === nativeSaved, true);
-  await inPage(function (key) { localStorage.setItem("reach.tailnet:_machinekey", key); }, ownMachineKey); await replaceTab();
-  // A newly committed cold document may not have its root element yet.
-  // Readiness requires its mounted interface and actual selected route.
-  await wait("document.querySelector('#root')?.childElementCount&&document.documentElement.dataset.connection==='browser'");
-  await new Promise(resolve => front.listen(frontPort, "127.0.0.1", resolve));
-  await tab.evaluate("dispatchEvent(new Event('online'))");
-  await wait("document.querySelector('#root')?.childElementCount&&document.documentElement.dataset.connection!=='browser'");
   const denied = await inPage(function (data) {
     return fixtureNativeFetch(data.url, { headers: { Authorization: "Bearer " + data.token } }).then(() => false, () => true);
   }, { url: new URL("/api/device", publicOrigin).href, token: nativeToken });
@@ -286,13 +238,12 @@ test("actual built Reach cold-opens its original private origin through a comple
       setTimeout(() => { ws.close(); resolve(false); }, 1500);
     });
   }, publicSocket.href), false);
-  assert.equal(calls.filter(call => call.path === "/api/auth/requests" && call.method === "POST").length, 1, "cold/retry/handoffs never replay approval creation");
+  assert.equal(calls.filter(call => call.path === "/api/auth/requests" && call.method === "POST").length, 0, "no approval is created for the app owner");
   assert.ok(calls.filter(call => call.kind === "browser").every(call => call.credential !== "native"));
   assert.ok(calls.filter(call => call.kind === "browser" && call.credential !== "none").every(call => Number.isSafeInteger(call.realm) && call.realm > 0),
     "all credential-bearing browser requests have positively tracked document attribution");
   assert.equal(fs.readdirSync(path.join(root, "state")).some(name => /^reach-windows-terminals-.*\.exe$/.test(name)), false,
     "the files/auth-only fixture never builds a native terminal helper");
-  report.coldRestored = true; report.missingApprovalBlocked = true; report.missingIdentityBlocked = true;
-  report.returnedToNative = true; report.noSecretsCached = true; report.ownApprovalCreates = 1;
+  report.coldOpened = true; report.inPageNode = false; report.noSecretsCached = true; report.ownApprovalCreates = 0;
   report.cachedPrivateCspEnforced = true;
 });

@@ -10,7 +10,7 @@ import { createPublicStart } from "../server/public-start.mjs";
 import { findChrome, launchChrome, openTab, testCertificate } from "./helpers/headless-chrome.mjs";
 
 const chromeBinary = findChrome();
-test("real Chrome owner recovery crosses a public start 404 using only its separately approved browser device", {
+test("real Chrome owner recovery: the app owner never falls to the in-page node; a browser-only owner crosses a public start 404 with its own approval", {
   skip: !process.env.CI && !chromeBinary && "Chrome/Chromium is not installed", timeout: 30000,
 }, async t => {
   assert.ok(chromeBinary, "Chrome/Chromium is required for the CI owner-recovery contract");
@@ -146,7 +146,7 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
       if (options.restricted) currentDevice.access.scopes = ["files"];
       const currentPeer = { ...peer("APP"), ...(options.publicPeer ? { transport: "funnel" } : {}), ...(options.foreign ? { url: "https://arbitrary.example" } : {}) };
       const f = { current: options.fresh ? null : { peer: currentPeer, device: currentDevice }, selected: currentPeer, changes: [], browserStarts: 0,
-        saved: { native: [peer("APP")], browser: options.noAlternate ? [] : [peer("BROWSER")] } };
+        saved: { native: options.browserOnly ? [] : [peer("APP")], browser: options.noAlternate ? [] : [peer("BROWSER")] } };
       RecoveryFixture.bindPrivatePeer(peer("APP"), "native");
       f.recovery = RecoveryFixture.createPrivateRecovery({ product: "Reach", origin: privateOrigin, home: origin,
         name: device.name, instance: "runtime", tailnet: null }, {
@@ -183,15 +183,15 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
   nativeMode = "funnel";
   assert.deepEqual(await tab.evaluate("publicBoundaries()"), { status: 404, ws: "refused" }, "Funnel keeps owner API and WebSocket private");
   const concurrent = await tab.evaluate("Promise.all([f.recovery.check(), f.recovery.check(), f.recovery.check()]).then(() => ({ modes: f.changes.map(change => change.mode), token: f.current.peer.token, starts: f.browserStarts }))");
-  assert.deepEqual(concurrent, { modes: ["browser"], token: "BROWSER", starts: 1 }, "an actual public-start health404 must not strand an independently approved browser device");
-  assert.equal(calls.filter(call => call.route === "browser-private" && call.method === "GET" && call.path === "/api/device").length, 1, "concurrent recovery shares one alternate identity probe");
+  assert.deepEqual(concurrent, { modes: [], token: "APP", starts: 0 }, "the app's owner waits for the app or the public link; never the in-page node");
+  assert.equal(calls.filter(call => call.route === "browser-private" && call.method === "GET" && call.path === "/api/device").length, 0, "no alternate identity probe beside the app");
   assert.equal(await tab.evaluate('fetch(location.origin + "/api/device", { headers: { Authorization: "Bearer APP" } }).then(response => response.status)'), 404, "a held native credential remains on its original transport");
   held.splice(0).forEach(release => release());
   assert.deepEqual(await tab.evaluate("f.held"), { original: true }, "a read already delivered on the old route may finish there");
   assert.equal(calls.filter(call => call.path === "/api/action").length, 1, "an action with an unknown answer is never replayed");
   nativeMode = "private";
   await tab.evaluate("f.recovery.check()");
-  assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), token: f.current.peer.token })"), { modes: ["browser", "native"], token: "APP" });
+  assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), token: f.current.peer.token })"), { modes: [], token: "APP" });
 
   for (const status of [401, 403, 423, 429, 500]) {
     healthStatus = status;
@@ -201,7 +201,7 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
   healthStatus = 200;
   nativeMode = "closed";
   await tab.evaluate("makeRecovery(); f.recovery.check()");
-  assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), ["browser"], "a closed public door404 still permits individually authenticated private recovery");
+  assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), [], "a closed public door404 never moves the app's owner onto the in-page node");
   for (const options of [{ noAlternate: true }, { guest: true }, { restricted: true }, { publicPeer: true }, { foreign: true }]) {
     await tab.evaluate(`makeRecovery(${JSON.stringify(options)}); f.recovery.check()`);
     assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), starts: f.browserStarts })"), { modes: [], starts: 0 }, `404 grants no authority to ${JSON.stringify(options)}`);
@@ -233,15 +233,17 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
   assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), [], "a different computer cannot replace the current one");
   browserDevice.computerId = device.computerId;
 
-  await tab.evaluate("makeRecovery({ fresh: true }); f.recovery.check()");
+  // From here: fresh pages. A browser-only owner (never had the app) restores
+  // its own approved browser device; once the app is added it is preferred.
+  await tab.evaluate("makeRecovery({ fresh: true, browserOnly: true }); f.recovery.check()");
   assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), token: f.current?.peer.token })"), { modes: ["browser"], token: "BROWSER" }, "a fresh owner page restores its own approved browser device after actual public-start device404");
   nativeMode = "private";
-  await tab.evaluate("f.recovery.check()");
+  await tab.evaluate("f.saved.native = [{ ...f.selected }]; f.recovery.check()");
   assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), token: f.current?.peer.token })"), { modes: ["browser", "native"], token: "APP" }, "fresh restoration automatically returns to the separately approved native credential");
   for (const status of [401, 403, 503]) {
     nativeDeviceStatus = status;
     await tab.evaluate("makeRecovery({ fresh: true }); f.recovery.check()");
-    assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), ["browser"], `a fresh page may use its own approved browser after native device${status}`);
+    assert.deepEqual(await tab.evaluate("({ modes: f.changes.map(change => change.mode), starts: f.browserStarts })"), { modes: [], starts: 0 }, `a refused or paused app approval (device${status}) never falls to the in-page node`);
   }
   for (const status of [423, 429, 500]) {
     nativeDeviceStatus = status;
@@ -258,7 +260,7 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
   device.access.kind = "device";
   device.access.scopes = ["admin", "files"];
   nativeMode = "closed";
-  await tab.evaluate("makeRecovery({ fresh: true }); f.recovery.check()");
+  await tab.evaluate("makeRecovery({ fresh: true, browserOnly: true }); f.recovery.check()");
   assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), ["browser"], "a fresh page also survives the modeled closed public-door404");
   for (const options of [{ noAlternate: true }, { publicPeer: true }, { foreign: true }]) {
     await tab.evaluate(`makeRecovery({ fresh: true, ...${JSON.stringify(options)} }); f.recovery.check()`);
@@ -267,14 +269,14 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
   nativeMode = "funnel";
   for (const status of [401, 403]) {
     browserStatus = status;
-    await tab.evaluate("makeRecovery({ fresh: true }); f.recovery.check()");
+    await tab.evaluate("makeRecovery({ fresh: true, browserOnly: true }); f.recovery.check()");
     assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), [], `fresh browser device${status} cannot become an approval`);
   }
   browserStatus = 200;
   for (const changed of ["selection", "saved-approval"]) {
     holdBrowserDevice = true;
     releaseBrowserDevice = undefined;
-    await tab.evaluate("makeRecovery({ fresh: true }); f.probing = f.recovery.check(); true");
+    await tab.evaluate("makeRecovery({ fresh: true, browserOnly: true }); f.probing = f.recovery.check(); true");
     for (let waiting = 0; !releaseBrowserDevice && waiting < 100; waiting++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(releaseBrowserDevice, "the actual browser probe must reach the held alternate authorization response");
     await tab.evaluate(changed === "selection" ? 'f.selected = { ...f.selected, token: "REPLACED" }' : "f.saved.browser = []");
@@ -284,7 +286,7 @@ test("real Chrome owner recovery crosses a public start 404 using only its separ
     assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), [], `a changed fresh ${changed} cannot be revived by a late approved response`);
   }
   cors = false;
-  await tab.evaluate("makeRecovery(); f.recovery.check()");
+  await tab.evaluate("makeRecovery({ fresh: true, browserOnly: true }); f.recovery.check()");
   assert.deepEqual(await tab.evaluate("f.changes.map(change => change.mode)"), [], "actual browser CORS refusal prevents an unusable cross-port alternative");
   assert.ok(calls.filter(call => call.route === "browser-private" && call.token).every(call => call.token === "Bearer BROWSER"), "the native credential is never transferred to the browser identity");
   assert.ok(calls.filter(call => call.path === "/api/health").every(call => !call.token), "availability probes carry no device credential");
