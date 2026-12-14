@@ -1349,3 +1349,23 @@ for (const cold of [true, false]) test(`browser startup exception still allows a
     assert.ok(f.traffic.every(call => call.method === "GET"));
   } finally { await f.close(); }
 });
+
+for (const status of [401, 403]) test(`wake with healthy network and native device ${status} recovers only the paired browser grant`, async () => {
+  const f = await fixture("native");
+  try {
+    f.current().device.ownerGrant = "paired";
+    f.saved.browser[0].ownerGrant = "paired";
+    f.network.nativeStatus = status;
+    f.network.candidate.ownerGrant = "unrelated";
+    f.network.public = true;
+    await f.recovery.resume();
+    assert.equal(f.changes.length, 0);
+    f.network.candidate.ownerGrant = "paired";
+    await f.recovery.check();
+    assert.deepEqual(f.changes.map(change => [change.mode, change.peer.token]), [["browser", "BROWSER"]]);
+    assert.equal(f.traffic.some(call => call.route === "public"), false);
+    delete f.network.nativeStatus;
+    await f.recovery.check();
+    assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
+  } finally { await f.close(); }
+});

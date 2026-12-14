@@ -311,13 +311,16 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       }
     }
     if (from === "browser" && wakeRequested) await browserForRecovery();
+    let nativeDenied = false;
+    let checkingDevice = false;
     if (from === "native") {
       try {
         const health = await read(direct, current.peer.url + "/api/health", undefined, 900);
         if (health?.product === "Reach" && health.transport !== "funnel") {
           // A wake can put the same host on a route that answers health
-          // but cannot authenticate this client. Recheck once per wake.
-          if (wakeRequested && current.device.ownerGrant) {
+          // but cannot authenticate this client. Recheck until recovered.
+          if ((wakeRequested || nativeLost) && current.device.ownerGrant) {
+            checkingDevice = true;
             wakeRequested = false;
             const device: Device = await read(direct, current.peer.url + "/api/device", current.peer.token, 1200);
             if (!sameOwner(current.device, device)) return;
@@ -327,7 +330,10 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         }
       } catch (error) {
         const status = (error as { status?: number }).status;
-        if (status && status !== 404 && status !== 503) return;
+        // Only a device rejection on a healthy route can trigger this
+        // recovery. Never retry that credential over the public gateway.
+        nativeDenied = checkingDevice && (status === 401 || status === 403);
+        if (!nativeDenied && status && status !== 404 && status !== 503) return;
         // Without the OS route, this same address reaches the public start
         // page (or its closed door), which deliberately returns health 404.
         // That is availability loss, never approval: the other route
@@ -378,6 +384,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       } catch { /* A gateway still needs its own authorization. */ }
       if (!unchanged()) return;
     }
+    if (nativeDenied) return;
     const gatewayPeer = from === "native" ? approval : from === "browser" ?
       candidates.find(peer => peer.id === current.peer.id && peer.token !== current.peer.token &&
         (!current.peer.computerId || peer.computerId === current.peer.computerId)) : undefined;
