@@ -66,10 +66,18 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     if (nativeLost) generation++;
     nativeLost = false;
   };
+  const availableBrowser = async (wake: boolean) => {
+    try { return await options.browser?.(wake) || null; }
+    catch {
+      // Browser storage and a suspended runtime can both fail before a
+      // probe starts. The signed gateway still has its own authorization.
+      return null;
+    }
+  };
   const wakeBrowser = async () => {
     if (lifetime.signal.aborted || wokenGeneration === generation) return null;
     wokenGeneration = generation;
-    return await options.browser?.(true) || null;
+    return availableBrowser(true);
   };
   const browserForRecovery = async () => {
     if (wakeRequested && wokenGeneration !== generation) {
@@ -80,7 +88,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     // Ordinary polls must let an existing relay finish connecting. Real Go
     // wake closes all DERP connections; repeating it before every probe can
     // keep a slow but eligible private route offline indefinitely.
-    const browser = await options.browser?.(false) || null;
+    const browser = await availableBrowser(false);
     // A bounded asset/startup attempt must release the check before another
     // attempt. The next check revalidates native availability first.
     if (!browser && wokenGeneration !== generation) wakeRequested = true;
@@ -255,12 +263,16 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     };
     const storeFrom: PrivateWay = from === "funnel" ? "native" : from;
     for (const peer of [...peers(storeFrom), current.peer]) bindPrivatePeer(peer, from);
+    // The active private port can differ from the bookmarked one after
+    // returning from Funnel. Snapshot the actual stored grant in both
+    // directions so a later removal or replacement still cancels the probe.
+    const host = privateOrigin(current.peer)!.hostname;
+    const approval = from === "browser" ? undefined : candidatesFor("native", host).find(saved =>
+      saved.id === current.peer.id && saved.token === current.peer.token &&
+      saved.sessionId === current.peer.sessionId &&
+      (!saved.computerId || saved.computerId === current.device.computerId) &&
+      (!saved.ownerGrant || saved.ownerGrant === current.device.ownerGrant));
     if (from === "funnel") {
-      const host = privateOrigin(current.peer)!.hostname;
-      // The gateway may use a different port from the stored native route.
-      const approval = candidatesFor("native", host).find(saved =>
-        saved.id === current.peer.id && saved.token === current.peer.token &&
-        (!saved.ownerGrant || saved.ownerGrant === current.device.ownerGrant));
       const canUpgrade = () => !!approval && unchanged() && stillSaved("native", approval);
       const candidateOrigins = [...new Set([
         ...(config.home && new URL(config.home).hostname === host ? [config.home] : []),
@@ -366,7 +378,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       } catch { /* A gateway still needs its own authorization. */ }
       if (!unchanged()) return;
     }
-    const gatewayPeer = from === "native" ? current.peer : from === "browser" ?
+    const gatewayPeer = from === "native" ? approval : from === "browser" ?
       candidates.find(peer => peer.id === current.peer.id && peer.token !== current.peer.token &&
         (!current.peer.computerId || peer.computerId === current.peer.computerId)) : undefined;
     if (gatewayPeer && options.funnel && stillSaved("native", gatewayPeer)) {

@@ -188,3 +188,29 @@ test("a brand-new phone with no public link at all gets the browser's own Tailsc
     assert.equal(f.boots.length, 0);
   } finally { await f.close(); }
 });
+
+test("only a confirmed matching device key marks the signed fallback ready", async () => {
+  const dom = await startDom({ url: config.origin });
+  const calls = [];
+  let retries = 0;
+  try {
+    let key;
+    dom.window.fetch = async (input, init) => {
+      assert.equal(String(input), origin + "/api/device/funnel-key");
+      calls.push(JSON.parse(init.body));
+      if (calls.length === 1) return new Response("", { status: 404 });
+      if (calls.length === 2) return Response.json({ ok: true, keyThumbprint: "different" });
+      return Response.json({ ok: true, keyThumbprint: key.thumbprint });
+    };
+    const { ensureFunnelKeyBound, ensureDeviceKey } = await dom.load("/src/device-transport.ts");
+    key = await ensureDeviceKey();
+    const bind = () => ensureFunnelKeyBound(peer("APP"), undefined, () => retries++);
+    assert.equal(await bind(), false);
+    assert.equal(await bind(), false);
+    assert.equal(await bind(), true);
+    assert.equal(await bind(), true);
+    assert.equal(retries, 1);
+    assert.equal(calls.length, 3);
+    assert.equal(new Set(calls.map(c => c.nonce)).size, 3);
+  } finally { await dom.close(); }
+});

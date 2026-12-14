@@ -703,7 +703,7 @@ export async function ensureFunnelKeyBound(peer: {
   url: string;
   token: string;
   transport?: string;
-}): Promise<boolean> {
+}, signal?: AbortSignal, unavailable?: () => void): Promise<boolean> {
   if (!peer?.id || !peer.token || peer.transport === "funnel") return false;
   let parsed: URL;
   try {
@@ -723,6 +723,7 @@ export async function ensureFunnelKeyBound(peer: {
     const nonce = randomNonce(18);
     const payload = `reach-bind-funnel-v1\n${peer.id}\n${key.thumbprint}\n${issuedAt}\n${nonce}`;
     const signature = await signDeviceText(key.pair.privateKey, payload);
+    if (signal?.aborted || privateWay() !== "native" || privatePeerWay(peer) === "browser") return false;
     const res = await nativeBrowserFetch(`${parsed.origin}/api/device/funnel-key`, {
       method: "POST",
       headers: {
@@ -738,11 +739,17 @@ export async function ensureFunnelKeyBound(peer: {
       redirect: "error",
       cache: "no-store",
       credentials: "omit",
-      signal: AbortSignal.timeout(8000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
     });
-    if (res.ok || res.status === 404) {
+    // A closed public door returns 404 while the VPN is waking. Neither
+    // that nor rate limiting confirms registration. Never replay a write
+    // after a lost reply or a denial.
+    if (res.status === 404 || res.status === 429) unavailable?.();
+    if (res.ok) {
+      const receipt = await res.json();
+      if (receipt?.ok !== true || receipt.keyThumbprint !== key.thumbprint) return false;
       boundFunnelPeers.add(cacheId);
-      return res.ok;
+      return true;
     }
   } catch {}
   return false;

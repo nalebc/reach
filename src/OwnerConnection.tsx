@@ -37,7 +37,20 @@ export function useOwnerConnection(peer: Peer | undefined, device: Device | null
       tailnetBrowser()
     )
       return;
-    void ensureFunnelKeyBound(peer);
+    const lifetime = new AbortController();
+    let timer = 0, retries = 0;
+    const bind = () => {
+      if (lifetime.signal.aborted) return;
+      void ensureFunnelKeyBound(peer, lifetime.signal, () => {
+        if (!lifetime.signal.aborted && retries < 3)
+          timer = window.setTimeout(bind, [5000, 30000, 60000][retries++]);
+      });
+    };
+    bind();
+    return () => {
+      lifetime.abort();
+      window.clearTimeout(timer);
+    };
   }, [key, connected, route, attempt]);
   let eligible = false;
   try {

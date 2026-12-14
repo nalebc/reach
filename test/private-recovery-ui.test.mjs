@@ -1307,3 +1307,45 @@ for (const path of ["native", "browser", "funnel", "none", "unrelated"]) test(`H
     }
   } finally { await f.close(); }
 });
+
+test("a private-port Home Screen approval survives repeated signed gateway handoffs without rewriting storage", async () => {
+  const f = await fixture("native");
+  try {
+    f.saved.browser.length = 0;
+    f.network.public = true;
+    f.network.candidate.ownerGrant = f.current().device.ownerGrant = "paired";
+    Object.assign(f.saved.native[0], { url: config.origin, ownerGrant: "paired" });
+    Object.assign(f.current().peer, f.saved.native[0]);
+    const before = JSON.stringify(f.saved);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      f.network.native = false;
+      await Promise.all([f.recovery.resume(), f.recovery.check()]);
+      assert.equal(f.transport.privateWay(), "funnel", "outage " + cycle);
+      f.network.native = true;
+      await f.recovery.resume();
+      assert.equal(f.transport.privateWay(), "native");
+      assert.equal(f.current().peer.url, config.home);
+    }
+    assert.deepEqual(f.changes.map(change => change.mode), ["funnel", "native", "funnel", "native", "funnel", "native"]);
+    assert.equal(JSON.stringify(f.saved), before);
+    assert.equal(new Set(f.changes.map(change => change.peer.workspaceKey)).size, 1);
+    assert.ok(f.traffic.every(call => call.method === "GET" && (!call.token || call.token === "Bearer APP")));
+  } finally { await f.close(); }
+});
+
+for (const cold of [true, false]) test(`browser startup exception still allows authenticated gateway recovery (cold=${cold})`, async () => {
+  const f = await fixture("native");
+  try {
+    f.network.public = true;
+    f.network.native = false;
+    if (cold) f.setCurrent(null);
+    f.options.browser = async () => { throw Error("standby unavailable"); };
+    await Promise.all([f.recovery.check(), f.recovery.check()]);
+    assert.deepEqual(f.changes.map(c => c.mode), ["funnel"]);
+    assert.equal(f.traffic.filter(c => c.route === "public" && c.token === "Bearer APP").length, 1);
+    f.network.native = true;
+    await f.recovery.resume();
+    assert.deepEqual(f.changes.map(c => c.mode), ["funnel", "native"]);
+    assert.ok(f.traffic.every(call => call.method === "GET"));
+  } finally { await f.close(); }
+});
