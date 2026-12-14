@@ -109,13 +109,13 @@ test("text surfaces are fields for the probe, the field map and the focus check 
   // One rule: the probe's walk, the field map's scan and the focus check.
   assert.match(method(probe, "static int Read(double x,double y){"), /if\(ConsoleAt\(x,y\)\)return 1;[\s\S]*if\(Editable\(element\) &&/);
   assert.match(probe, /shown\.Width>=8 && shown\.Height>=8 && Editable\(element\)\)/);
-  assert.match(source, /if\(\[ReachDesktopFieldProbe\]::Editable\(\$element\)\) \{return \$element\}/);
+  assert.match(source, /if\(Editable\(element\)\)return element;/);
   // A console window (conhost) is found by its class, in its client area
   // (never its title bar), by the probe, the map and the focus check.
   assert.match(probe, /ClassOf\(window\)!="ConsoleWindowClass" \|\| !GetClientRect\(window,out box\)/);
   assert.match(probe, /if\(ConsoleArea\(front,out console\)\)\{/);
-  assert.match(source, /\$console=\[ReachDesktopFieldProbe\]::FrontConsole\(\)\s*if\(\$console -ne \[IntPtr\]::Zero\)\{return \[System\.Windows\.Automation\.AutomationElement\]::FromHandle\(\$console\)\}/);
-  assert.match(source, /\$editable=\$editable -and \[ReachDesktopFieldProbe\]::Inside\(\$element,\$x,\$y\)/);
+  assert.match(source, /console=FrontConsole\(\);\s*if\(console!=IntPtr.Zero\)return AutomationElement.FromHandle\(console\);/);
+  assert.match(source, /checkPoint && !Inside\(element,x,y\)/);
   // Secure (password) fields stay as they were: Windows' own IsPassword.
   assert.match(method(probe, "static int Read(double x,double y){"), /return info\.IsPassword\?3:1;/);
   assert.match(probe, /if\(same\)Append\(result,found\+\+,shown,x,y,width,height,info\.IsPassword\);/);

@@ -13,6 +13,8 @@ release notes, so date the heading before tagging.
 - A saved Home Screen shortcut now offers **Connect again** when access expires. Reapprove on the computer and keep the same shortcut. If the previous browser approval expired too, finish Browser access in Settings.
 - Repeated changes between private Tailscale and the signed Funnel gateway keep the same workspace, including when the shortcut uses the private port. A failed browser node startup no longer blocks the gateway.
 - The signed gateway accepts the configured private page origin for signed requests and ticketed sockets. Reach checks the key registration receipt before remembering that fallback is ready.
+- After wake, a reachable computer that rejects the native credential can still accept the separately approved browser for the same owner grant.
+- Windows bounds slow focus reads so they cannot hold the input queue for seconds during a double-tap.
 - Recovery ignores stale startup results after a handoff. Pending actions with unknown outcomes are never resent by recovery.
 
 ## [0.6.1] — 2026-12-13
