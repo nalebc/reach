@@ -41,6 +41,9 @@ const sameOwner = (expected: Device, candidate: Device) =>
   owner(candidate) && candidate.id === expected.id && candidate.ownerGrant === expected.ownerGrant &&
   (!expected.computerId || candidate.computerId === expected.computerId) && scopes(candidate) === scopes(expected);
 const peerKey = (peer?: Peer) => peer ? JSON.stringify([peer.id, peer.url, peer.token, peer.transport, peer.sessionId]) : "";
+// Keep workspace keys stable while detecting grant or profile changes during a probe.
+const selectionKey = (peer?: Peer) =>
+  JSON.stringify([peerKey(peer), peer?.computerId, peer?.ownerGrant, peer?.browserIdentity]);
 const privateOrigin = (peer: Peer) => {
   try {
     const url = new URL(peer.url);
@@ -140,6 +143,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     const initialMode = mode();
     if (awaiting || (initialMode !== "native" && initialMode !== "funnel") || guestPeers()) return;
     const selected = options.selected?.();
+    const selection = selectionKey(selected);
     if (selected && (selected.transport === "funnel" || privateOrigin(selected)?.hostname !== location.hostname)) return;
     const candidates = candidatesFor("browser", location.hostname).filter(candidate =>
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
@@ -147,7 +151,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     if (!candidates.length && !native.length) return;
     const unchanged = () => !lifetime.signal.aborted && !guestPeers() && !options.current() && mode() === initialMode &&
-      peerKey(options.selected?.()) === peerKey(selected);
+      selectionKey(options.selected?.()) === selection;
     for (const saved of native) bindPrivatePeer(saved, "native");
     for (const candidate of native) {
       try {
@@ -236,37 +240,44 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     awaiting = "";
     const from = mode();
     const selected = options.selected?.();
+    const selection = selectionKey(selected);
     const unchanged = () => {
       const latest = options.current();
       return !lifetime.signal.aborted && latest && owner(latest.device) &&
         sameOwner(current.device, latest.device) && peerKey(latest.peer) === peerKey(current.peer) && mode() === from &&
-        peerKey(options.selected?.()) === peerKey(selected);
+        selectionKey(options.selected?.()) === selection;
     };
     const storeFrom: PrivateWay = from === "funnel" ? "native" : from;
     for (const peer of [...peers(storeFrom), current.peer]) bindPrivatePeer(peer, from);
     if (from === "funnel") {
       const host = privateOrigin(current.peer)!.hostname;
+      // The gateway may use a different port from the stored native route.
+      const approval = candidatesFor("native", host).find(saved =>
+        saved.id === current.peer.id && saved.token === current.peer.token &&
+        (!saved.ownerGrant || saved.ownerGrant === current.device.ownerGrant));
+      const canUpgrade = () => !!approval && unchanged() && stillSaved("native", approval);
       const candidateOrigins = [...new Set([
         ...(config.home && new URL(config.home).hostname === host ? [config.home] : []),
         ...(new URL(config.origin).hostname === host ? [config.origin] : []),
         `https://${host}`,
       ])];
       for (const candidateOrigin of candidateOrigins) {
+        if (!canUpgrade()) break;
         try {
           const health = await read(direct, candidateOrigin + "/api/health", undefined, 900);
           if (health?.product !== "Reach" || health.transport === "funnel") continue;
         } catch {
           continue;
         }
-        if (!unchanged()) return;
+        if (!canUpgrade()) return;
         let device: Device | null = null;
         try {
           device = await read(direct, candidateOrigin + "/api/device", current.peer.token, 1200);
         } catch (error) {
           const status = (error as { status?: number }).status;
-          if ((status === 401 || status === 403) && options.funnel?.bindPrivate) {
+          if ((status === 401 || status === 403) && options.funnel?.bindPrivate && canUpgrade()) {
             const bound = await options.funnel.bindPrivate(candidateOrigin, current.peer.token);
-            if (bound && unchanged()) {
+            if (bound && canUpgrade()) {
               try {
                 device = await read(direct, candidateOrigin + "/api/device", current.peer.token, 1200);
               } catch {
@@ -276,7 +287,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
           }
         }
         if (!device || !sameOwner(current.device, device)) continue;
-        if (!unchanged()) return;
+        if (!canUpgrade()) return;
         activate("native", { ...current.peer, url: candidateOrigin }, device, null, current.peer.workspaceKey || peerKey(current.peer));
         return;
       }

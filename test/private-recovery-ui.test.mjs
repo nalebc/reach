@@ -1238,3 +1238,45 @@ for (const cold of [false, true]) test(`ambiguous approval is never probed acros
     assert.deepEqual(f.changes, []);
   } finally { await f.close(); }
 });
+
+test("removing a saved native approval during a gateway upgrade cancels the late reply", async () => {
+  const f = await fixture("native");
+  const pending = Promise.withResolvers();
+  try {
+    f.network.native = false;
+    f.network.public = true;
+    f.network.browser = false;
+    await f.recovery.check();
+    assert.equal(f.transport.privateWay(), "funnel");
+    f.traffic.length = 0;
+    f.network.native = true;
+    f.network.pendingDevice = pending.promise;
+    const checking = f.recovery.check();
+    await f.dom.waitFor(() => f.traffic.some(call => call.route === "native" && call.token === "Bearer APP"));
+    f.saved.native.length = 0;
+    pending.resolve();
+    await checking;
+    assert.deepEqual(f.changes.map(change => change.mode), ["funnel"]);
+    assert.equal(f.transport.privateWay(), "funnel");
+  } finally { pending.resolve(); await f.close(); }
+});
+
+for (const cold of [true, false]) test(`a changed selected grant cancels a held browser reply (cold=${cold})`, async () => {
+  const f = await fixture("native");
+  const pending = Promise.withResolvers();
+  try {
+    f.network.native = false;
+    f.current().device.ownerGrant = f.network.candidate.ownerGrant = "first";
+    const selection = { ...f.current().peer, ownerGrant: "first" };
+    f.setSelected(selection);
+    if (cold) f.setCurrent(null);
+    f.network.pendingDevice = pending.promise;
+    const checking = f.recovery.check();
+    await f.dom.waitFor(() => f.traffic.some(call => call.route === "browser" && call.token === "Bearer BROWSER"));
+    f.setSelected({ ...selection, ownerGrant: "second" });
+    pending.resolve();
+    await checking;
+    assert.deepEqual(f.changes.map(change => change.mode), []);
+    assert.equal(f.transport.privateWay(), "native");
+  } finally { pending.resolve(); await f.close(); }
+});

@@ -1995,6 +1995,9 @@ export default function AgentSessionView({
         const session = { ...r.session };
         if (staleSettings) {
           delete session.model;
+          delete session.providerId;
+          delete session.providerName;
+          delete session.providerKind;
           delete session.effort;
           delete session.speed;
           delete session.mode;
@@ -3628,10 +3631,17 @@ export default function AgentSessionView({
                       className={`as-api-model-row ${active ? "active" : ""}`}
                       disabled={modelSaving}
                       onClick={async () => {
+                        if (savingModel.current) return;
+                        const operation = {};
+                        const generation = readLife.generation;
+                        const current = () => readLife.active && readLife.generation === generation && savingModel.current === operation;
+                        savingModel.current = operation;
+                        readLife.settingsGeneration++;
                         setModelSaving(true);
                         setModelError("");
                         try {
                           const res = await setAgentModel(peer, initial, { model: m.id }) as { session?: AgentSession };
+                          if (!current()) return;
                           if (res.session) setInfo((prev) => ({ ...prev, ...res.session }));
                           else {
                             setInfo((prev) => ({
@@ -3644,9 +3654,17 @@ export default function AgentSessionView({
                           setChoice({});
                           setPicking(false);
                         } catch (err) {
-                          setModelError((err as Error).message);
+                          if (current()) setModelError((err as Error).message);
                         } finally {
-                          setModelSaving(false);
+                          if (current()) {
+                            readLife.settingsGeneration++;
+                            savingModel.current = null;
+                            setModelSaving(false);
+                            if (readLife.settingsReadPending && !savingMode.current) {
+                              readLife.settingsReadPending = false;
+                              void load(false);
+                            }
+                          }
                         }
                       }}
                     >

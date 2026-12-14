@@ -183,6 +183,7 @@ test("actual built Reach cold-opens its original private origin through a comple
   await wait("JSON.parse(localStorage.getItem('reach.browser.devices')||'[]').length===1");
   const approved = await tab.evaluate("JSON.parse(localStorage.getItem('reach.browser.devices'))");
   assert.notEqual(approved[0].token, nativeToken);
+  assert.ok(typeof device.ownerGrant === "string" && device.ownerGrant.length > 0, "the host must issue an owner grant");
   assert.equal(approved[0].ownerGrant, device.ownerGrant);
   assert.equal(await tab.evaluate("runtime.starts"), 1);
   assert.ok(calls.some(call => call.kind === "browser" && call.path === "/api/auth/owner-connection/join" && call.status === 200));

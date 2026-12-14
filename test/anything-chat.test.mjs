@@ -337,7 +337,9 @@ test("EverythingChat renders unified chat list, opens Antigravity & API chats cl
   const peer = { id: "mac", name: "Studio", url: "https://reach.test", token: "t", platform: "darwin" };
   const agId = "22222222-3333-4444-5555-666666666666";
   const apiId = "chat-venice123";
-  let setModelBody = null;
+  let setModelBody = null, holdRead = false, modelWrites = 0, refreshed = false;
+  const releaseRead = Promise.withResolvers();
+  const allowRefresh = Promise.withResolvers();
 
   const sessions = [
     {
@@ -452,27 +454,40 @@ test("EverythingChat renders unified chat list, opens Antigravity & API chats cl
         await settle(50);
         return { version: 1, running: false, streaming: "", status: "idle", items: 2, prompts: [], waiting: [] };
       },
-      [`/api/sessions/api/${apiId}`]: () => ({
-        version: "v2",
-        session: sessions[1],
-        items: [
-          { id: "u2", role: "user", kind: "text", text: "Hi Venice" },
-          { id: "a2", role: "assistant", kind: "text", text: "Private inference rocks" },
-        ],
-        before: null,
-      }),
+      [`/api/sessions/api/${apiId}`]: async () => {
+        const session = { ...sessions[1] };
+        const stale = holdRead;
+        if (stale) {
+          holdRead = false;
+          await releaseRead.promise;
+        } else if (modelWrites) {
+          await allowRefresh.promise;
+          refreshed = true;
+        }
+        return {
+          version: session.rev.toString(),
+          session,
+          items: [
+            { id: "u2", role: "user", kind: "text", text: "Hi Venice" },
+            { id: "a2", role: "assistant", kind: "text", text: stale ? "Delayed transcript" : "Private inference rocks" },
+          ],
+          before: null,
+        };
+      },
       [`/api/sessions/api/${apiId}/live`]: async () => {
         await settle(50);
         return { version: 2, running: false, streaming: "", status: "idle", items: 2, prompts: [], waiting: [] };
       },
       [`/api/sessions/api/${apiId}/model`]: (init) => {
+        modelWrites++;
         setModelBody = JSON.parse(init.body);
+        sessions[1] = { ...sessions[1], rev: 3, providerId: "ollama", providerName: "Ollama", model: "qwen2.5-coder" };
         return {
           applied: true,
           model: "qwen2.5-coder",
           providerId: "ollama",
           providerName: "Ollama",
-          session: { ...sessions[1], providerId: "ollama", providerName: "Ollama", model: "qwen2.5-coder" },
+          session: sessions[1],
         };
       },
     },
@@ -534,11 +549,24 @@ test("EverythingChat renders unified chat list, opens Antigravity & API chats cl
     const ollamaOpt = await dom.waitFor(() =>
       [...dom.document.querySelectorAll(".as-api-model-row")].find((b) => b.textContent.includes("qwen2.5-coder")),
     );
+    holdRead = true;
+    dom.window.dispatchEvent(new dom.window.Event("online"));
+    await dom.waitFor(() => !holdRead);
     ollamaOpt.click();
     await dom.waitFor(() => /Ollama · qwen2\.5-coder/.test(dom.document.querySelector(".as-model")?.textContent || ""));
+    releaseRead.resolve();
+    await dom.waitFor(() => dom.document.body.textContent.includes("Delayed transcript"));
+    const label = () => dom.document.querySelector(".as-model")?.textContent;
+    assert.match(label(), /Ollama · qwen2\.5-coder/, "a late transcript must not revert the provider or model");
+    allowRefresh.resolve();
+    await dom.waitFor(() => refreshed && dom.document.body.textContent.includes("Private inference rocks"));
+    assert.match(label(), /Ollama · qwen2\.5-coder/);
+    assert.equal(modelWrites, 1);
     assert.deepEqual(setModelBody, { model: "ollama::qwen2.5-coder" });
     assert.deepEqual(dom.errors, []);
   } finally {
+    releaseRead.resolve();
+    allowRefresh.resolve();
     await view?.unmount();
     await dom.close();
   }
