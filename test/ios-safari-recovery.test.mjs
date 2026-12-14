@@ -69,5 +69,5 @@ for (const kind of ["iPhone-16", "iPad-Air-11-inch-M3"]) test(`Safari simulator 
   }
   const timer = setTimeout(() => result.reject(Error("Safari did not finish the fixture")), 60000);
   t.after(() => clearTimeout(timer));
-  assert.deepEqual(JSON.parse(await result.promise), { paths: ["browser", "native"], clicks: 1, held: 0, sameOrigin: true });
+  assert.deepEqual(JSON.parse(await result.promise), { paths: ["browser", "native", "browser", "native"], clicks: 1, held: 0, sameOrigin: true });
 });

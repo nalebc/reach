@@ -26,12 +26,13 @@ async function exercise() {
   const signature = await crypto.subtle.sign(algorithm, pair.privateKey, data);
   if (!await crypto.subtle.verify(algorithm, again.publicKey, signature, data)) throw Error("key persistence");
   Object.assign(saved.browser[0], { browserIdentity: await browserApprovalIdentity()!.binding() });
-  let native = false, current = { peer: saved.native[0], device };
+  let native = false, denied = false, current = { peer: saved.native[0], device };
   const paths: string[] = [];
   const route = (token: string) => async (input, init) => {
     if (token === "APP" && !native) throw TypeError("offline");
     if (String(input).endsWith("/api/health")) return Response.json({ product: "Reach" });
     if (new Headers(init.headers).get("Authorization") !== "Bearer " + token) throw Error("credential mismatch");
+    if (token === "APP" && denied) return Response.json({}, { status: 401 });
     return Response.json(device);
   };
   const recovery = createPrivateRecovery({ product: "Reach", name: "Computer", origin, instance: "test", tailnet: null }, {
@@ -42,6 +43,11 @@ async function exercise() {
   await Promise.all([recovery.check(), recovery.check()]);
   native = true;
   await recovery.resume();
+  // Health still succeeds on wake, but the native identity is rejected.
+  denied = true;
+  await recovery.resume();
+  denied = false;
+  await recovery.check();
   recovery.stop();
   const root = createRoot(document.getElementById("root")!);
   const canvas = createRef<HTMLCanvasElement>();
