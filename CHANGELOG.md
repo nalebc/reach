@@ -10,6 +10,8 @@ release notes, so date the heading before tagging.
 
 ## [0.6.1] — 2026-12-13
 
+- Update the browser networking build to Go 1.27.5 and golang.org/x/net v0.64.0 for security fixes.
+
 - Reach refreshes stale startup information when the computer restarts, so a saved phone link can reconnect.
 - Owners can finish **Settings → Browser access → Set up private browser access** while connected through the Tailscale app. Once verified, Reach prefers the app, then the private browser connection, then an authorized signed gateway. Each private identity keeps its own credential.
 - Screen and single-app controls cancel interrupted gestures and discard pending taps after focus or control mode changes.
