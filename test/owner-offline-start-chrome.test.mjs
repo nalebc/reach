@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 import { findChrome, launchChrome, openTab, testCertificate } from './helpers/headless-chrome.mjs';
 
 const binary = findChrome();
-test('real Chrome keeps the permanent owner link usable after native HTTP is lost, with no in-page Tailscale sign-in', {
+for (const restart of [false, true]) test(restart ? 'real Chrome rechecks the cached owner link after a host restart' : 'real Chrome keeps the permanent owner link usable after native HTTP is lost, with no in-page Tailscale sign-in', {
   skip: !process.env.CI && !binary && 'Chrome is not installed', timeout: 150000,
 }, async t => {
   assert.ok(binary, 'Chrome is required in CI');
@@ -68,7 +68,13 @@ test('real Chrome keeps the permanent owner link usable after native HTTP is los
     refusedWorkerRequests++;
     res.sendStatus(503);
   });
-  app.get('/reach-start.json', (_req, res) => res.json(config));
+  let restarted = false, confirmed = false, signedProbes = 0;
+  app.get('/reach-start.json', (_req, res) => res.json(confirmed ? { ...config, instance: 'replacement' } : config));
+  app.get('/api/health', (req, res) => {
+    if (!restarted || !req.get('Reach-Device-Signature')) return res.sendStatus(404);
+    signedProbes++;
+    res.json({ product: 'Reach', instance: 'replacement' });
+  });
   app.post('/api/device/owner-connection', (_req, res) => res.json({ connection: '11111111-1111-4111-8111-111111111111' }));
   app.get('/tailnet/' + config.tailnet.wasm, (_req, res) => res.type('application/wasm').send(wasm));
   app.get('/tailnet/' + config.tailnet.exec, (_req, res) => res.type('js').send(glue));
@@ -122,25 +128,24 @@ test('real Chrome keeps the permanent owner link usable after native HTTP is los
   await fresh(); await tab.navigate(origin + '/');
   // Startup keeps working and retries its public code cache while the worker
   // endpoint is temporarily unavailable. This exceeds the old 15 s cache wait.
-  workerUnavailableUntil = Date.now() + 20000;
+  workerUnavailableUntil = restart ? 0 : Date.now() + 20000;
   const peer = { id: 'fixture', computerId: 'computer', name: 'Mac', platform: process.platform, url: origin, token: 'FIXTURE-NATIVE-ONLY' };
   await call(`function (peer) {
     localStorage.setItem('reach.ways','1');localStorage.setItem('reach.devices',JSON.stringify([peer]));localStorage.setItem('reach.active','fixture');
-    globalThis.setupStates=[];globalThis.stopSetup=Fixture.watchOwnerEnrollment(peer,s=>setupStates.push(s));
+    globalThis.setupStates=[];globalThis.stopSetup=Fixture.watchOwnerEnrollment(peer,s=>setupStates.push(s),{deferBrowser:true});
   }`, peer);
-  // An app owner: setup only saves the public startup code (no browser
-  // proof, no in-page node). The public link covers the app being off.
-  await wait('setupStates.at(-1)?.state === "ready"');
+  // Register proof before asking the owner to start the browser runtime.
+  await wait('setupStates.at(-1)?.state === "setup"');
   // prepareOfflineShell has a 90 s deadline. Its worker bootstrap can fail
   // temporarily and retry; keep every recovery/access assertion after readiness.
   await wait('localStorage.getItem("reach.offline-shell.enabled") === "v1"', 90000);
-  assert.ok(refusedWorkerRequests >= 2, 'worker startup failures are retried');
+  if (!restart) assert.ok(refusedWorkerRequests >= 2, 'worker startup failures are retried');
   assert.equal(await tab.evaluate('localStorage.getItem("reach.browser.devices")'), null);
   const native = await tab.evaluate('localStorage.getItem("reach.devices")');
   const leaks = await tab.evaluate(`(async()=>{for(const name of await caches.keys()){if(!name.startsWith('reach-static-'))continue;const cache=await caches.open(name);for(const key of await cache.keys()){if((await (await cache.match(key)).text()).includes('FIXTURE-NATIVE-ONLY'))return true}}return false})()`);
   assert.equal(leaks, false);
   const posts = calls.filter(call => call.method !== 'GET').length;
-  assert.equal(posts, 0, 'an app owner registers no browser proof');
+  assert.equal(posts, 1, 'one browser proof registered on the native route');
   await tab.send('Network.clearBrowserCache'); offline = true; seed = false;
   await fresh();
   const address = origin + '/files/example?view=1';
@@ -156,6 +161,26 @@ test('real Chrome keeps the permanent owner link usable after native HTTP is los
   assert.equal(await tab.evaluate('localStorage.getItem("reach.devices")'), native);
   assert.equal(await tab.evaluate('localStorage.getItem("reach.offline-shell.enabled")'), 'v1');
   assert.equal(calls.filter(call => call.method !== 'GET').length, posts, 'no invitation, command or other action is replayed');
+  if (restart) {
+    // A restart changes the instance while the cached startup generation stays pinned.
+    restarted = true;
+    offline = false;
+    await tab.evaluate('window.dispatchEvent(new Event("online"))');
+    for (const until = Date.now() + 8000; !signedProbes && Date.now() < until;)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(signedProbes);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(await tab.evaluate(startPage), true, 'health alone cannot replace a pinned instance');
+    confirmed = true;
+    await tab.evaluate('window.dispatchEvent(new Event("online"))');
+    await wait('document.documentElement.dataset.connection === "funnel" && !document.getElementById("start")');
+    assert.ok(signedProbes >= 3, 'the fresh instance is checked before opening');
+    assert.equal(await tab.evaluate('location.href'), address);
+    await fresh();
+    assert.ok(calls.filter(call => call.method !== 'GET').slice(posts).every(call =>
+      call.method === 'POST' && call.path === '/api/device/ws-ticket'));
+    return;
+  }
   // Reproduce the reported failure with no snapshot, including cache eviction.
   await tab.evaluate('(async()=>{for(const name of await caches.keys())if(name.startsWith("reach-static-"))await caches.delete(name)})()');
   await fresh();
@@ -179,26 +204,35 @@ test('real Chrome keeps the permanent owner link usable after native HTTP is los
   assert.equal(await tab.evaluate('location.href'), address, 'automatic GET retry opens the same link when native HTTP returns');
   assert.equal(await tab.evaluate(signIn), false);
   // A cold workspace (including old private-port app shells) can have saved
-  // native credentials but no live Device: Reach's own connection view, never
-  // a browser sign-in, and visible on a phone.
+  // native credentials but no live Device. It must still expose sign-in.
   workspace = true;
   const workspaceAddress = origin + '/'; // installed manifest's start_url
   await fresh();
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } });
   await tab.send('Page.navigate', { url: workspaceAddress });
-  await wait('!!document.querySelector(".connection-state h1")');
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  assert.doesNotMatch(await tab.evaluate('document.body.textContent'), /One quick sign-in|Sign in to Tailscale/);
-  assert.equal(await tab.evaluate(signIn), false);
-  assert.equal(await tab.evaluate('!!document.querySelector(".fleet-mesh")'), false, 'the connection view is not buried under the disconnected fleet panel');
-  assert.ok(await tab.evaluate('document.querySelector(".connection-state h1").getBoundingClientRect().bottom < innerHeight'), 'the connection view is visible on a phone viewport');
+  await wait('!!document.querySelector(".connection-state-actions a")');
+  assert.match(await tab.evaluate('document.body.textContent'), /One quick sign-in/);
+  assert.doesNotMatch(await tab.evaluate('document.body.textContent'), /Your computer is out of reach/);
+  assert.equal(await tab.evaluate('!!document.querySelector(".fleet-mesh")'), false, 'connection setup is not buried under the disconnected fleet panel');
+  assert.ok(await tab.evaluate('document.querySelector(".connection-state-actions a").getBoundingClientRect().bottom < innerHeight'), 'sign-in is visible on a phone viewport');
   if (process.env.REACH_TEST_RECONNECT_SCREENSHOT) {
     const capture = await tab.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(process.env.REACH_TEST_RECONNECT_SCREENSHOT, Buffer.from(capture.data, 'base64'));
   }
   assert.equal(await tab.evaluate('location.href'), workspaceAddress);
-  assert.equal(await tab.evaluate('globalThis.fixtureNodeCount || 0'), 0);
-  assert.equal(calls.filter(call => call.method !== 'GET').length, posts, 'a cold workspace sends no actions');
+  assert.equal(calls.filter(call => call.method !== 'GET').length, posts, 'a cold workspace resumes its saved proof without source access');
+  // Legacy app-only clients also get the initial browser approval flow inside
+  // this workspace, with no native bearer sent through the new browser node.
+  await call(`function (peers) { localStorage.setItem('reach.devices', JSON.stringify(peers)); }`, [{ ...peer, token: 'FIXTURE-LEGACY-ONLY' }]);
+  await fresh(); await tab.send('Page.navigate', { url: workspaceAddress });
+  await wait('!!document.querySelector(".connection-state-actions a")');
+  await tab.evaluate('fixtureCompleteSignIn()');
+  await wait('fixtureBrowserRequests.some(request=>request.path==="/api/auth/requests")');
+  await wait('document.body.textContent.includes("TEST 123")');
+  assert.equal(await tab.evaluate('location.href'), workspaceAddress);
+  assert.equal(await tab.evaluate('localStorage.getItem("reach.browser.devices")'), null, 'initial sign-in is not owner approval');
+  assert.equal(await tab.evaluate('JSON.parse(localStorage.getItem("reach.devices"))[0].token'), 'FIXTURE-LEGACY-ONLY');
+  assert.equal(await tab.evaluate('fixtureBrowserRequests.filter(request=>request.path==="/api/auth/requests").length'), 1, 'one normal approval request, no command replay');
   t.diagnostic(JSON.stringify({ chrome: version.product, host: process.platform,
     actual: 'Production startup bundle, service worker, CacheStorage, portless HTTPS, cold documents, real connection failures, automatic page recovery',
     modeled: 'Tailscale WASM/sign-in, native owner grant and VPN loss; no physical phone or Windows host' }));

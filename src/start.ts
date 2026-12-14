@@ -8,10 +8,10 @@ import "./storage-fallback";
 import "./reconnect-url";
 // Keeps the browser's install prompt from page load: the app comes later here.
 import "./home-screen";
-import { browserState as storeFor, createBrowserNode, rememberOwnerBrowserSignIn } from "./browser-node";
+import { browserState as storeFor, createBrowserNode, existingBrowserNode, rememberOwnerBrowserSignIn } from "./browser-node";
 import { keepReconnectPage, offlineBootstrap } from "./offline-shell";
 import { resumeOwnerConnection } from "./owner-connection";
-import { rememberPrivateConfig } from "./app-watch";
+import { createPrivateRecovery, rememberPrivateConfig } from "./app-watch";
 import { openReach } from "./app-boot";
 import { guestConnection } from "./guest-connection";
 import { observeGuestNetwork } from "./guest-network";
@@ -37,7 +37,7 @@ import {
   type FunnelProbe,
   probePrivateOrigin,
 } from "./device-transport";
-import { bindPrivatePeer, installPrivateRouting, installTailnet, usePrivateWay, type TailnetNode } from "./tailnet-transport";
+import { bindPrivatePeer, installPrivateRouting, installTailnet, tailnetFetch, usePrivateWay, type TailnetNode } from "./tailnet-transport";
 import { watchNativeStart } from "./start-native";
 import { compactPeers, readPrivatePeers } from "./api";
 import { connectionLoading } from "./connection-loading";
@@ -45,7 +45,6 @@ import reachMascot from "./assets/reach-mascot.svg";
 import {
   appLink,
   browserHostname,
-  directUrl,
   guestHash,
   guestStartConnected,
   homeReachable,
@@ -212,13 +211,18 @@ async function loadConfig(): Promise<StartConfig | null> {
   // The cached startup page belongs to a complete public-code generation.
   // No cached approval is implied; private identities still authenticate.
   const saved = await offlineBootstrap();
-  if (saved) return saved;
+  return saved || fetchConfig();
+}
+
+async function fetchConfig(timeout = 15000): Promise<StartConfig | null> {
   try {
     const response = await fetch("/reach-start.json", {
       cache: "no-store",
-      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.any([startupConnection.signal, AbortSignal.timeout(timeout)]),
     });
-    return parseStartConfig(await response.json());
+    return response.ok ? parseStartConfig(await response.json()) : null;
   } catch {
     return null;
   }
@@ -691,7 +695,6 @@ async function main() {
     });
     return;
   }
-  const originalHash = location.hash;
   capturePairingUrl(false);
   render({
     ...connectionLoading(),
@@ -765,27 +768,24 @@ async function main() {
     first && first !== config.origin
       ? { ...config, origin: first, instance: "" }
       : config;
-  const openPrivate = async () => {
+  const openPrivate = async (origin: string) => {
     if (!claimWorkspace()) return;
     capturePairingUrl(true);
     rememberPrivateConfig(config);
     installPrivateRouting();
     usePrivateWay("native");
     delete document.documentElement.dataset.connection;
-    setHomeOrigin(config.home || location.origin);
+    setHomeOrigin(origin);
     await openReach(() => import("./main"), view);
   };
-  // 1. Try private Tailscale first with a fast bounded probe (<=850ms).
-  if ((guest || !config.home) && (await probeDirect(target))) {
-    location.replace(
-      guest
-        ? `${target.origin}/guest${guestHash(guest.invites)}`
-        : directUrl(config, { pathname: location.pathname, hash: originalHash }),
-    );
+  // Guest links retain their own origin. An owner always stays in the
+  // original document, even when only the cross-port private API answers.
+  if (guest && await probeDirect(target)) {
+    location.replace(`${target.origin}/guest${guestHash(guest.invites)}`);
     return;
   }
   let nativeStart: ReturnType<typeof watchNativeStart> | null = null;
-  if (!guest && config.home === location.origin) {
+  if (!guest && new URL(config.origin).hostname === location.hostname) {
     const native = nativeStart = watchNativeStart(config, (peer) => {
       if (!claimWorkspace()) return;
       capturePairingUrl(true);
@@ -809,19 +809,50 @@ async function main() {
     ]);
     if (workspaceStarted) return;
     if (privateHit) {
-      if (privateHit !== location.origin) {
-        location.replace(directUrl(config, { pathname: location.pathname, hash: originalHash }));
-        return;
-      }
-      await openPrivate();
+      await openPrivate(privateHit);
       return;
     }
   }
-  // 2. Rapidly fall back to signed Public Funnel when Tailscale is missing or off.
+  // Loading the saved relay below also defines reachTailnet. Snapshot the
+  // preinstalled test runtime before that happens so a failed relay can
+  // still use the signed gateway in production.
+  const legacyTailnetMock = !!(globalThis as { reachTailnet?: unknown }).reachTailnet;
+  // Restore only a previously approved browser identity. The native
+  // watcher can still win while the relay starts. Both share one workspace.
+  const restoreBrowser = async () => {
+    if (guest || workspaceStarted || startupConnection.signal.aborted ||
+        new URL(config.origin).hostname !== location.hostname || !readPrivatePeers("browser").length) return false;
+    const currentOwner = compactPeers(readPrivatePeers("native")).find(peer => {
+      try { return peer.transport !== "funnel" && new URL(peer.url).hostname === location.hostname; }
+      catch { return false; }
+    });
+    const recovery = createPrivateRecovery(config, {
+      current: () => null,
+      selected: () => currentOwner,
+      peers: way => way === "browser" ? readPrivatePeers(way).filter(peer =>
+        !readPrivatePeers("native").some(saved => saved.token === peer.token)) : [],
+      browser: async wake => {
+        const node = await existingBrowserNode(config, { wake });
+        return node && { node, fetch: (input, init) => tailnetFetch(node, input, init) };
+      },
+      handoff: ({ peer }) => {
+        if (!claimWorkspace()) return;
+        rememberPrivateConfig(config);
+        try { localStorage.setItem("reach.browser.active", peer.id); } catch {}
+        void openReach(() => import("./main"), view);
+      },
+    });
+    startupStops.add(recovery.stop);
+    try { await recovery.check(); }
+    catch { /* The signed gateway still has to verify its own grant. */ }
+    finally { recovery.stop(); startupStops.delete(recovery.stop); }
+    return workspaceStarted || startupConnection.signal.aborted;
+  };
+  if (await restoreBrowser()) return;
+  // Check the signed gateway only after both private paths.
   const publicOrigin = guest?.invites[0]?.origin
     ? `https://${new URL(guest.invites[0].origin).hostname}`
     : ownOrigin(config);
-  const legacyTailnetMock = !!(globalThis as { reachTailnet?: unknown }).reachTailnet;
   const openPublic = async () => {
     if (!claimWorkspace()) return;
     if (!guest) capturePairingUrl(true);
@@ -831,23 +862,30 @@ async function main() {
     setHomeOrigin(publicOrigin);
     await openReach(() => import("./main"), view);
   };
-  const publicProbe = async (timeoutMs: number): Promise<FunnelProbe> => legacyTailnetMock ? "absent" : funnelProbe(publicOrigin, {
-    timeoutMs,
-    expectedInstance: guest ? "" : config.instance,
-  });
+  const publicProbe = async (timeoutMs: number): Promise<FunnelProbe> => {
+    if (legacyTailnetMock) return "absent";
+    const result = await funnelProbe(publicOrigin, {
+      timeoutMs, expectedInstance: guest ? "" : config.instance,
+    });
+    if (result !== "changed" || workspaceStarted) return result;
+    // The service worker snapshot can outlive the server process. Confirm
+    // its replacement independently, keeping the pinned code and endpoints.
+    const live = await fetchConfig(timeoutMs);
+    if (!live?.instance || live.origin !== config.origin || live.home !== config.home ||
+        workspaceStarted || startupConnection.signal.aborted) return "silent";
+    const verified = await funnelProbe(publicOrigin, { timeoutMs, expectedInstance: live.instance });
+    if (verified !== "ok" || workspaceStarted || startupConnection.signal.aborted) return "silent";
+    config.instance = live.instance;
+    return "ok";
+  };
   const publicAnswers = async (timeoutMs: number) => (await publicProbe(timeoutMs)) === "ok";
   const firstPublic = await publicProbe(1500);
   if (firstPublic === "ok") {
     await openPublic();
     return;
   }
-  // A phone with the Tailscale app's approval never starts the in-page node
-  // (35 MB; on iOS it got the page killed). Keep trying the app, then the
-  // public link, until one answers. The user only sees Reach connecting.
-  // A phone with no in-page sign-in of its own (first open, or the public link
-  // only) does the same while the public link is just slow; the browser's own
-  // Tailscale sign-in is offered only after nothing has answered for a while,
-  // or at once when this computer has no public link gateway (older Reach).
+  // Never create an identity during route recovery. A client with
+  // saved approvals keeps retrying them during a host outage.
   const ownNode = !!storeFor("reach.tailnet:").getState("_current-profile");
   if (!guest && (hasAppApproval(config) || (!ownNode && firstPublic === "silent"))) {
     const opened = await keepTrying({
@@ -855,9 +893,9 @@ async function main() {
         await nativeStart?.check();
         if (workspaceStarted) return true;
         const hit = await probePrivateOrigin([config.home, config.origin], { timeoutMs: 850, expectedInstance: config.instance });
-        if (!hit || workspaceStarted) return workspaceStarted;
-        if (hit !== location.origin) location.replace(directUrl(config, { pathname: location.pathname, hash: originalHash }));
-        else await openPrivate();
+        if (workspaceStarted) return true;
+        if (!hit) return restoreBrowser();
+        await openPrivate(hit);
         return true;
       },
       public: async () => {

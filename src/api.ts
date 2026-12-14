@@ -6,6 +6,7 @@ export type Peer = {
   tailnetHost?: string;
   pairedAt?: number;
   browserIdentity?: string;
+  ownerGrant?: string;
   name: string;
   url: string;
   token: string;
@@ -18,6 +19,7 @@ export type Peer = {
 export type Root = { id: number; name: string; path: string };
 export type Device = {
   ownerConnection?: 1;
+  ownerGrant?: string;
   access?: {
     kind: string;
     scopes: string[];
@@ -239,6 +241,7 @@ export function peerFromDevice(peer: Peer, device: Device): Peer {
     ...peer,
     id: device.id,
     computerId: device.computerId || peer.computerId,
+    ...(device.ownerGrant && { ownerGrant: device.ownerGrant }),
     name: device.name,
     platform: device.platform,
     tailnetHost: tailnetHost(device.network?.hostname) || peer.tailnetHost,

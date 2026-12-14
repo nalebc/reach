@@ -247,6 +247,20 @@ test("Settings retains an explicit retry for a long standby wait without another
   } finally { await view?.unmount(); clock.restore(); }
 });
 
+test("an app-only owner can start one-time browser setup from Settings", async () => {
+  const fixture = ownerFixture({ state: "setup" });
+  const view = await renderOwner();
+  try {
+    assert.equal(fixture.options.deferBrowser, true);
+    const button = view.container.querySelector("details button");
+    assert.equal(button.textContent, "Set up private browser access");
+    dom.update(() => button.click());
+    await dom.waitFor(() => fixture.starts === 2);
+    assert.equal(fixture.options.deferBrowser, false);
+    assert.equal(fixture.options.resumeOnly, false);
+  } finally { await view.unmount(); }
+});
+
 test("owner setup distinguishes sign-in, errors, and completion", async () => {
   const fixture = ownerFixture({ state: "signin", url: "https://login.tailscale.com/a/fixture" });
   const view = await renderOwner();
@@ -270,15 +284,16 @@ test("owner setup distinguishes sign-in, errors, and completion", async () => {
 test("owner reconnect explains browser preparation, offers sign-in when ready, and retries its existing approval", async () => {
   const fixture = ownerFixture({ state: "preparing" });
   const active = [];
+  const beginBrowser = () => {};
   const view = await renderOwner({
-    device: null, reconnect: true, onActive: value => active.push(value),
+    device: null, reconnect: true, onActive: value => active.push(value), beginBrowser,
   });
   try {
     assert.ok(view.container.querySelector('.connection-state[aria-label="Computer connection"]'));
     assert.equal(view.container.querySelector("details.owner-connection-setup"), null, "reconnecting uses the same primary feedback as loading");
     assert.equal(view.container.querySelector("a"), null, "preparation does not advertise a sign-in URL it lacks");
     assert.equal(fixture.options.resumeOnly, true, "reconnection can only resume this owner's existing setup");
-    assert.equal("beginBrowser" in fixture.options, false, "no in-page browser handoff: the public link covers the app being off");
+    assert.equal(typeof fixture.options.beginBrowser, "function", "the verified browser handoff remains available");
     assert.equal(active.at(-1), true);
 
     dom.update(() => fixture.update({ state: "signin", url: "https://login.tailscale.com/a/fixture" }));

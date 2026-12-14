@@ -723,7 +723,8 @@ test(
       const recovery = createPrivateRecovery(config, {
         current: () => current,
         selected: () => current.peer,
-        peers: () => saved,
+        // The gateway shares native storage. The browser has its own credentials.
+        peers: way => way === "native" ? saved : [],
         nativeFetch: rawFetch,
         funnel: {
           fetch: (input, init) => devTransport.funnelDeviceFetch(PUBLIC_ORIGIN, input, init),
@@ -738,6 +739,7 @@ test(
         },
         handoff(change) {
           handoffs.push(change);
+          saved.splice(0, saved.length, ...change.peers);
           current = { peer: change.peer, device: change.device };
         },
       });

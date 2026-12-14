@@ -1,0 +1,75 @@
+import { createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import DesktopSurface from "../../src/DesktopSurface";
+import { createPrivateRecovery } from "../../src/app-watch";
+import { browserApprovalIdentity } from "../../src/browser-node";
+import { browserOwnerKeys } from "../../src/owner-connection";
+
+async function exercise() {
+  const start = location.href;
+  const origin = "https://mac.tail.ts.net";
+  const device = { id: "mac", computerId: "fixture", name: "Computer", platform: "darwin",
+    ownerGrant: "fixture", access: { kind: "device", scopes: ["admin", "files"] } };
+  const saved = { native: [{ ...device, url: origin, token: "APP" }], browser: [{ ...device, url: origin, token: "WEB" }] };
+  const profile = { _machinekey: "privkey:" + "1".repeat(64), "_current-profile": "profile",
+    _profiles: { sample: { Key: "profile", NodeID: "sample" } },
+    profile: { Config: { PrivateNodeKey: "privkey:" + "2".repeat(64), NodeID: "sample" } } };
+  for (const [key, value] of Object.entries(profile)) {
+    const bytes = new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
+    localStorage.setItem("reach.tailnet:" + key, Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(""));
+  }
+  const pair = await browserOwnerKeys.pair("fixture");
+  const again = await browserOwnerKeys.pair("fixture");
+  const data = new TextEncoder().encode("fixture");
+  const algorithm = { name: "ECDSA", hash: "SHA-256" };
+  const signature = await crypto.subtle.sign(algorithm, pair.privateKey, data);
+  if (!await crypto.subtle.verify(algorithm, again.publicKey, signature, data)) throw Error("key persistence");
+  Object.assign(saved.browser[0], { browserIdentity: await browserApprovalIdentity()!.binding() });
+  let native = false, current = { peer: saved.native[0], device };
+  const paths: string[] = [];
+  const route = (token: string) => async (input, init) => {
+    if (token === "APP" && !native) throw TypeError("offline");
+    if (String(input).endsWith("/api/health")) return Response.json({ product: "Reach" });
+    if (new Headers(init.headers).get("Authorization") !== "Bearer " + token) throw Error("credential mismatch");
+    return Response.json(device);
+  };
+  const recovery = createPrivateRecovery({ product: "Reach", name: "Computer", origin, instance: "test", tailnet: null }, {
+    current: () => current, peers: mode => saved[mode], nativeFetch: route("APP"),
+    browser: async () => ({ node: { wake() {} }, fetch: route("WEB") }),
+    handoff: change => { paths.push(change.mode); current = change; },
+  });
+  await Promise.all([recovery.check(), recovery.check()]);
+  native = true;
+  await recovery.resume();
+  recovery.stop();
+  const root = createRoot(document.getElementById("root")!);
+  const canvas = createRef<HTMLCanvasElement>();
+  const actions: string[] = [];
+  const render = (stale: boolean) => flushSync(() => root.render(<DesktopSurface canvas={canvas} width={300} height={200}
+    canControl ready connecting={false} stale={stale} drag={false} mode="direct" clickMode="left" resetKey="sample"
+    send={async a => { actions.push(a.type); return {}; }} onInteraction={() => {}} onFeedback={() => {}}
+    onDragEnd={() => {}} onTextTarget={() => {}} initialCursor={null} />));
+  render(false);
+  const stage = document.querySelector<HTMLElement>(".remote-stage")!;
+  stage.style.cssText = "width:300px;height:200px;position:relative";
+  canvas.current!.width = 300;
+  canvas.current!.height = 200;
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  await wait(300);
+  const finger = (type: string) => stage.dispatchEvent(new PointerEvent(type, {
+    pointerId: 1, pointerType: "touch", clientX: 140, clientY: 90, bubbles: true, cancelable: true,
+  }));
+  finger("pointerdown");
+  render(true);
+  await wait(500);
+  finger("pointerup");
+  render(false);
+  finger("pointerdown");
+  finger("pointerup");
+  await wait(100);
+  root.unmount();
+  return { paths, clicks: actions.filter(a => a === "click").length, held: actions.filter(a => a === "down").length, sameOrigin: start === location.href };
+}
+exercise().catch(error => ({ error: error.name, detail: error.message.slice(0, 100) }))
+  .then(value => fetch("/result", { method: "POST", body: JSON.stringify(value) }));

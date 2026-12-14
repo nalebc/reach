@@ -34,8 +34,12 @@ export type RecoveryOptions = {
 let knownConfig: StartConfig | null = null;
 export function rememberPrivateConfig(config: StartConfig) { knownConfig = config; }
 
-const owner = (device: Device) => device.access?.kind === "device" && device.access.scopes.includes("admin");
+const owner = (device: Device) => device?.access?.kind === "device" && Array.isArray(device.access.scopes) &&
+  device.access.scopes.every(scope => typeof scope === "string") && device.access.scopes.includes("admin");
 const scopes = (device: Device) => [...(device.access?.scopes || [])].sort().join("\n");
+const sameOwner = (expected: Device, candidate: Device) =>
+  owner(candidate) && candidate.id === expected.id && candidate.ownerGrant === expected.ownerGrant &&
+  (!expected.computerId || candidate.computerId === expected.computerId) && scopes(candidate) === scopes(expected);
 const peerKey = (peer?: Peer) => peer ? JSON.stringify([peer.id, peer.url, peer.token, peer.transport, peer.sessionId]) : "";
 const privateOrigin = (peer: Peer) => {
   try {
@@ -88,16 +92,26 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     if (!response.ok) throw Object.assign(Error("Private connection is unavailable."), { status: response.status });
     return response.json();
   };
-  const candidatesFor = (next: PrivateWay, hostname: string) => peers(next).filter(peer => peer.transport !== "funnel" &&
-    privateOrigin(peer)?.hostname === hostname && (!privatePeerWay(peer) || privatePeerWay(peer) === next));
-  const stillSaved = (next: PrivateWay, candidate: Peer) => peers(next).some(saved => peerKey(saved) === peerKey(candidate) &&
-    (next !== "browser" || saved.browserIdentity === candidate.browserIdentity));
+  const candidatesFor = (next: PrivateWay, hostname: string) => {
+    const opposite = peers(next === "browser" ? "native" : "browser");
+    return peers(next).filter(peer => peer.transport !== "funnel" && !!peer.token &&
+      !opposite.some(other => other.token === peer.token) &&
+      privateOrigin(peer)?.hostname === hostname && (!privatePeerWay(peer) || privatePeerWay(peer) === next ||
+        (next === "native" && privatePeerWay(peer) === "funnel")));
+  };
+  const stillSaved = (next: PrivateWay, candidate: Peer) => {
+    const host = privateOrigin(candidate)?.hostname;
+    return !!host && candidatesFor(next, host).some(saved => peerKey(saved) === peerKey(candidate) &&
+      saved.ownerGrant === candidate.ownerGrant && (next !== "browser" || saved.browserIdentity === candidate.browserIdentity));
+  };
   function activate(next: PrivateWay, candidate: Peer, device: Device,
     browser: { node: TailnetNode; fetch: typeof fetch } | null, workspaceKey?: string) {
     const peer = { ...peerFromDevice(candidate, device), ...(workspaceKey ? { workspaceKey } : {}) };
     const storeWay: PrivateWay = next === "funnel" ? "native" : next;
     if (next === "funnel") options.funnel?.activate?.(peer.url);
-    for (const saved of peers(storeWay)) bindPrivatePeer(saved, next);
+    const destination = peers(storeWay).filter(saved => !peers(storeWay === "native" ? "browser" : "native")
+      .some(other => other.token === saved.token));
+    for (const saved of destination) bindPrivatePeer(saved, next);
     bindPrivatePeer(peer, next);
     if (browser) installTailnet(browser.node, tailnetSuffix(config.origin), next);
     usePrivateWay(next);
@@ -114,7 +128,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       mode: next,
       peer,
       device,
-      peers: peers(storeWay).map(saved =>
+      peers: destination.map(saved =>
         saved.token === candidate.token || saved.id === candidate.id ? peer : saved,
       ),
     });
@@ -127,12 +141,14 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     if (awaiting || (initialMode !== "native" && initialMode !== "funnel") || guestPeers()) return;
     const selected = options.selected?.();
     if (selected && (selected.transport === "funnel" || privateOrigin(selected)?.hostname !== location.hostname)) return;
-    const candidates = candidatesFor("browser", location.hostname);
-    const native = candidatesFor("native", location.hostname);
+    const candidates = candidatesFor("browser", location.hostname).filter(candidate =>
+      !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
+    const native = candidatesFor("native", location.hostname).filter(candidate =>
+      !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     if (!candidates.length && !native.length) return;
     const unchanged = () => !lifetime.signal.aborted && !guestPeers() && !options.current() && mode() === initialMode &&
       peerKey(options.selected?.()) === peerKey(selected);
-    for (const saved of peers("native")) bindPrivatePeer(saved, "native");
+    for (const saved of native) bindPrivatePeer(saved, "native");
     for (const candidate of native) {
       try {
         // Any usable native grant wins, including a deliberately restricted
@@ -148,7 +164,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
             !device ||
             device.id !== candidate.id ||
             (candidate.computerId && device.computerId !== candidate.computerId) ||
-            !unchanged()
+            !unchanged() || !stillSaved("native", candidate)
           )
             continue;
           activate("native", candidate, device, null);
@@ -164,16 +180,45 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         // Only the saved browser's own approval below can restore access.
       }
     }
-    if (initialMode !== "native" || !unchanged()) return;
+    if (!unchanged()) return;
     nativeLost = true;
+    const browser = candidates.length ? await browserForRecovery() : null;
+    if (!unchanged()) return;
+    if (browser) {
+      let repair = false;
+      for (const candidate of candidates) {
+        try {
+          if ((await read(browser.fetch, candidate.url + "/api/health")).product !== "Reach") continue;
+          if (!await browserPeerEligible(candidate)) continue;
+          if (!unchanged() || !stillSaved("browser", candidate)) return;
+          const device: Device = await read(browser.fetch, candidate.url + "/api/device", candidate.token);
+          if (!owner(device) || device.id !== candidate.id ||
+            (selected?.ownerGrant && selected.ownerGrant !== device.ownerGrant) ||
+            (candidate.ownerGrant && candidate.ownerGrant !== device.ownerGrant) ||
+            (candidate.computerId && device.computerId !== candidate.computerId)) continue;
+          if (!await browserPeerEligible(candidate)) continue;
+          if (!unchanged() || !stillSaved("browser", candidate)) return;
+          activate("browser", candidate, device, browser);
+          return;
+        } catch (error) {
+          const status = (error as { status?: number }).status;
+          if (!status || status === 503) repair = true;
+          // Only this saved browser's approved owner identity is eligible.
+        }
+      }
+      if (repair && unchanged() && candidates.some(candidate => stillSaved("browser", candidate))) await wakeBrowser();
+    }
+    if (initialMode !== "native" || !unchanged()) return;
     if (options.funnel && native.length) {
       const publicUrl = `https://${location.hostname}`;
       for (const candidate of native) {
         try {
           const device: Device = await read(options.funnel.fetch, publicUrl + "/api/device", candidate.token);
           if (!owner(device) || device.id !== candidate.id ||
+            (selected?.ownerGrant && selected.ownerGrant !== device.ownerGrant) ||
+            (candidate.ownerGrant && candidate.ownerGrant !== device.ownerGrant) ||
             (candidate.computerId && device.computerId !== candidate.computerId)) continue;
-          if (!unchanged()) return;
+          if (!unchanged() || !stillSaved("native", candidate)) return;
           activate("funnel", { ...candidate, url: publicUrl }, device, null);
           return;
         } catch {
@@ -181,32 +226,6 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         }
       }
     }
-    // A phone with the Tailscale app's approval waits for the app or the
-    // public link. The in-page node is only for owners who never had the app:
-    // booting it beside the app got iOS to kill the whole page.
-    if (!candidates.length || native.length) return;
-    const browser = await browserForRecovery();
-    if (!browser || !unchanged()) return;
-    let repair = false;
-    for (const candidate of candidates) {
-      try {
-        if ((await read(browser.fetch, candidate.url + "/api/health")).product !== "Reach") continue;
-        if (!await browserPeerEligible(candidate)) continue;
-        if (!unchanged() || !stillSaved("browser", candidate)) return;
-        const device: Device = await read(browser.fetch, candidate.url + "/api/device", candidate.token);
-        if (!owner(device) || device.id !== candidate.id ||
-          (candidate.computerId && device.computerId !== candidate.computerId)) continue;
-        if (!await browserPeerEligible(candidate)) continue;
-        if (!unchanged() || !stillSaved("browser", candidate)) return;
-        activate("browser", candidate, device, browser);
-        return;
-      } catch (error) {
-        const status = (error as { status?: number }).status;
-        if (!status || status === 503) repair = true;
-        // Only this saved browser's approved owner identity is eligible.
-      }
-    }
-    if (repair && unchanged() && candidates.some(candidate => stillSaved("browser", candidate))) await wakeBrowser();
   }
   async function check() {
     if (lifetime.signal.aborted) return;
@@ -220,8 +239,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     const unchanged = () => {
       const latest = options.current();
       return !lifetime.signal.aborted && latest && owner(latest.device) &&
-        latest.device.id === current.device.id && latest.device.computerId === current.device.computerId &&
-        scopes(latest.device) === scopes(current.device) && peerKey(latest.peer) === peerKey(current.peer) && mode() === from &&
+        sameOwner(current.device, latest.device) && peerKey(latest.peer) === peerKey(current.peer) && mode() === from &&
         peerKey(options.selected?.()) === peerKey(selected);
     };
     const storeFrom: PrivateWay = from === "funnel" ? "native" : from;
@@ -257,25 +275,24 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
             }
           }
         }
-        if (
-          !device ||
-          !owner(device) ||
-          device.id !== current.device.id ||
-          scopes(device) !== scopes(current.device) ||
-          (current.device.computerId && device.computerId !== current.device.computerId)
-        )
-          continue;
+        if (!device || !sameOwner(current.device, device)) continue;
         if (!unchanged()) return;
         activate("native", { ...current.peer, url: candidateOrigin }, device, null, current.peer.workspaceKey || peerKey(current.peer));
         return;
       }
-      return;
     }
     if (from === "browser" && wakeRequested) await browserForRecovery();
     if (from === "native") {
       try {
         const health = await read(direct, current.peer.url + "/api/health", undefined, 900);
         if (health?.product === "Reach" && health.transport !== "funnel") {
+          // A wake can put the same host on a route that answers health
+          // but cannot authenticate this client. Recheck once per wake.
+          if (wakeRequested && current.device.ownerGrant) {
+            wakeRequested = false;
+            const device: Device = await read(direct, current.peer.url + "/api/device", current.peer.token, 1200);
+            if (!sameOwner(current.device, device)) return;
+          }
           nativeRecovered();
           return;
         }
@@ -290,43 +307,61 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       nativeLost = true;
     }
     if (!unchanged()) return;
-    if (from === "native" && options.funnel) {
+    const next: PrivateWay = from === "browser" ? "native" : "browser";
+    const candidates = candidatesFor(next, privateOrigin(current.peer)!.hostname).filter(candidate =>
+      candidate.id === current.peer.id && (!current.peer.computerId || candidate.computerId === current.peer.computerId));
+
+    const browser = next === "browser" && candidates.length ? await browserForRecovery() : null;
+    if (!unchanged()) return;
+    const fetcher = browser?.fetch || direct;
+    let repair = false;
+    for (const candidate of candidates) {
+      try {
+        if (next === "browser" && !browser) break;
+        if (next === "browser" && !await browserPeerEligible(candidate)) continue;
+        if (!unchanged() || !stillSaved(next, candidate)) return;
+        const device: Device = await read(fetcher, candidate.url + "/api/device", candidate.token);
+        if (!sameOwner(current.device, device)) continue;
+        if (next === "browser" && !await browserPeerEligible(candidate)) continue;
+        if (!unchanged() || !stillSaved(next, candidate)) return;
+        // Keep the old tokens bound before changing the default route. Late
+        // callbacks continue on their own device; no token is translated.
+        activate(next, candidate, device, browser, current.peer.workspaceKey || peerKey(current.peer));
+        return;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (!status || status === 503) repair = true;
+        // An unapproved/expired/other device never replaces a working path.
+      }
+    }
+    if (next === "browser" && repair && unchanged() && candidates.some(candidate => stillSaved(next, candidate))) await wakeBrowser();
+    if (!unchanged()) return;
+    // A browser route can also drop while the app is offline. Never
+    // present its token to the public gateway. Check the original approved
+    // device key only after the browser stops answering.
+    if (from === "browser" && candidates.length && options.funnel) {
+      try {
+        const relay = await browserForRecovery();
+        if (relay && await browserPeerEligible(current.peer)) {
+          const device: Device = await read(relay.fetch, current.peer.url + "/api/device", current.peer.token);
+          if (sameOwner(current.device, device)) return;
+        }
+      } catch { /* A gateway still needs its own authorization. */ }
+      if (!unchanged()) return;
+    }
+    const gatewayPeer = from === "native" ? current.peer : from === "browser" ?
+      candidates.find(peer => peer.id === current.peer.id && peer.token !== current.peer.token &&
+        (!current.peer.computerId || peer.computerId === current.peer.computerId)) : undefined;
+    if (gatewayPeer && options.funnel && stillSaved("native", gatewayPeer)) {
       const publicUrl = `https://${privateOrigin(current.peer)!.hostname}`;
       try {
-        const device: Device = await read(options.funnel.fetch, publicUrl + "/api/device", current.peer.token);
-        if (
-          owner(device) &&
-          device.id === current.device.id &&
-          scopes(device) === scopes(current.device) &&
-          (!current.device.computerId || device.computerId === current.device.computerId) &&
-          unchanged()
-        ) {
-          activate("funnel", { ...current.peer, url: publicUrl }, device, null, current.peer.workspaceKey || peerKey(current.peer));
+        const device: Device = await read(options.funnel.fetch, publicUrl + "/api/device", gatewayPeer.token);
+        if (sameOwner(current.device, device) && unchanged() && stillSaved("native", gatewayPeer)) {
+          activate("funnel", { ...gatewayPeer, url: publicUrl }, device, null, current.peer.workspaceKey || peerKey(current.peer));
           return;
         }
       } catch {
-        /* The public link is slow or down: the next check tries the app, then it again. */
-      }
-    }
-    // The Tailscale app's owner never falls to the in-page node: app first,
-    // then the public link (above), nothing else. Only a page running on its
-    // in-page node moves up to the app here.
-    if (from !== "browser") return;
-    const candidates = candidatesFor("native", privateOrigin(current.peer)!.hostname);
-    if (!candidates.length || !unchanged()) return;
-    for (const candidate of candidates) {
-      try {
-        if (!unchanged() || !stillSaved("native", candidate)) return;
-        const device: Device = await read(direct, candidate.url + "/api/device", candidate.token);
-        if (!owner(device) || device.id !== current.device.id || scopes(device) !== scopes(current.device) ||
-          (current.device.computerId && device.computerId !== current.device.computerId)) continue;
-        if (!unchanged() || !stillSaved("native", candidate)) return;
-        // Keep the old tokens bound before changing the default route. Late
-        // callbacks continue on their own device; no token is translated.
-        activate("native", candidate, device, null, current.peer.workspaceKey || peerKey(current.peer));
-        return;
-      } catch {
-        // An unapproved/expired/other device never replaces a working path.
+        /* Retry after rechecking both private paths. */
       }
     }
   }

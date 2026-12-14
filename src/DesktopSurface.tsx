@@ -349,6 +349,8 @@ export default function DesktopSurface({
     momentum.current.frame = requestAnimationFrame((time) => momentumHandler.current(time));
   };
   const release = () => {
+    lastTap.current = null;
+    tapEnds.current = [];
     tapClicks.current.reset();
     clearHold();
     clearTimeout(wheelFeedback.current);
@@ -388,12 +390,15 @@ export default function DesktopSurface({
   useEffect(() => {
     release();
   }, [mode]);
-  useEffect(() => { tapClicks.current.reset(); }, [clickMode, doubleClick]);
+  useEffect(() => {
+    tapClicks.current.reset();
+    lastTap.current = null;
+    dropTap();
+  }, [mode, clickMode, doubleClick]);
   useEffect(() => {
     if (!ready || stale) {
-      tapClicks.current.reset();
-      stopMomentum();
-      dropScroll();
+      release();
+      dropTap();
     }
   }, [ready, stale]);
   useEffect(() => {
@@ -432,9 +437,12 @@ export default function DesktopSurface({
     };
   }, []);
   useEffect(() => {
-    const hidden = () => { if (document.hidden) release(); };
-    const blur = () => release();
-    const unsubResume = onAppResume(() => release());
+    const blur = () => {
+      dropTap();
+      release();
+    };
+    const hidden = () => { if (document.hidden) blur(); };
+    const unsubResume = onAppResume(blur);
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("blur", blur);
     return () => {
@@ -444,6 +452,7 @@ export default function DesktopSurface({
     };
   }, []);
   useEffect(() => {
+    if (!ready || stale) return;
     if (canControl) {
       // Control is back: a tap that waited for it goes now, once, if it is
       // still recent; older, it is said and dropped, never sent late.
@@ -668,7 +677,7 @@ export default function DesktopSurface({
         const actualState = (result as { clickState?: number } | null)?.clickState;
         const shown = sequence?.clickState === 2 && actualState === 1 ? "click" : kind;
         wave(landed, shown);
-        if (shown === "double") onSelect?.();
+        if (id === serial.current && shown === "double") onSelect?.();
         if (id === serial.current && kind !== "right") {
           const field = tappedField.current;
           if (field?.point === point) {
@@ -717,6 +726,7 @@ export default function DesktopSurface({
   // mode; Ctrl or ⌘ (a trackpad's pinch) zooms, and so does a wheel while
   // only watching.
   wheelHandler.current = (e) => {
+    if (!ready || stale) return;
     tapClicks.current.reset();
     onInteractionStart?.();
     stopMomentum();
@@ -775,7 +785,7 @@ export default function DesktopSurface({
   };
   const down = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch") lastTouch.current = performance.now();
-    if (!ready || (event.pointerType !== "touch" && event.button !== 0)) return;
+    if (!ready || stale || (event.pointerType !== "touch" && event.button !== 0)) return;
     // Clear an orphaned pointer left behind by a swallowed OS gesture or blur
     // so a fresh primary touch/click never wedges into a phantom multi-touch.
     if (
@@ -957,7 +967,7 @@ export default function DesktopSurface({
         event.pointerType === "mouse" &&
         mode === "direct" &&
         canControl &&
-        ready
+        ready && !stale
       ) {
         stopMomentum();
         dropScroll();
@@ -1271,7 +1281,7 @@ export default function DesktopSurface({
           const first = lastTap.current;
           lastTap.current = null;
           const taps = tapEnds.current.filter((t) => performance.now() - t < SYNTHETIC_MS).length;
-          if (!first || taps !== 1 || !canControl || !doubleClick || clickMode !== "left" ||
+          if (!ready || stale || !first || taps !== 1 || !canControl || !doubleClick || clickMode !== "left" ||
             performance.now() - first.at > DOUBLE_TAP_MS + 300 || performance.now() - lastTouch.current > SYNTHETIC_MS)
             return;
           tapClicks.current.reset();
@@ -1300,7 +1310,7 @@ export default function DesktopSurface({
           dropScroll();
           // A finger's long press (Android says contextmenu) is a hold
           // or a drag, never a right-click; a mouse's right button is.
-          if (gesture.current || performance.now() - lastTouch.current < SYNTHETIC_MS) return;
+          if (!ready || stale || gesture.current || performance.now() - lastTouch.current < SYNTHETIC_MS) return;
           const point =
             mode === "trackpad"
               ? cursorRef.current
@@ -1314,7 +1324,7 @@ export default function DesktopSurface({
           tapClicks.current.reset();
           stopMomentum();
           dropScroll();
-          if (!canControl || e.key === "Escape") return;
+          if (!ready || stale || !canControl || e.key === "Escape") return;
           const names: Record<string, string> = {
             ArrowLeft: "left",
             ArrowRight: "right",

@@ -190,7 +190,7 @@ test("Claude Code signs in from the phone: link out, code in, nothing opens on t
     assert.deepEqual(Object.keys(options.env).sort(), ["HOME", "LANG", "PATH", "TERM"]);
     // The stand-in for `open` does nothing, successfully.
     await exec(path.join(shim, "open"), ["https://example.com"]);
-    assert.equal(((await fs.stat(path.join(shim, "open"))).mode & 0o777).toString(8), "755");
+    assert.equal(((await fs.stat(path.join(shim, "open"))).mode & 0o777), 0o755 & ~process.umask());
 
     assert.throws(() => signIn.submit("claude", "abc\u001b[2J"), /Paste the code/);
     assert.deepEqual(signIn.submit("claude", "  CODE#123  "), { agent: "claude", state: "checking", url: MANUAL, code: null, error: null });
@@ -201,6 +201,7 @@ test("Claude Code signs in from the phone: link out, code in, nothing opens on t
     await settle();
     assert.equal(signIn.view("claude").state, "done");
   } finally {
+    signIn.cancel("claude");
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
@@ -234,7 +235,7 @@ test("the browser shim is always Reach's own: a stale file or a planted link at 
   // A stale file with other contents: rewritten, still executable.
   await start(() => fs.writeFile(open, "#!/bin/sh\necho stale\n", { mode: 0o755 }));
   assert.match(await fs.readFile(open, "utf8"), /exit 0\n$/);
-  assert.equal(((await fs.stat(open)).mode & 0o777).toString(8), "755");
+  assert.equal(((await fs.stat(open)).mode & 0o777), 0o755 & ~process.umask());
   // No temporary file is left behind.
   assert.deepEqual(await fs.readdir(shimDir), ["open"]);
 });

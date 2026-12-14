@@ -414,3 +414,27 @@ test("a stalled animation or a refused scroll cannot keep coasting", async () =>
   assert.match(s.said.at(-1), /Control disconnected/);
   assert.equal(frames.size, 0);
 });
+
+for (const interruption of [{ stale: true }, { ready: false }]) {
+  test(`screen interruption cancels holds, releases drags and ignores late input: ${JSON.stringify(interruption)}`, async () => {
+    const s = await surface();
+    await pointer(s, "pointerdown", 300, 200);
+    await s.update(interruption);
+    await settle(450);
+    await pointer(s, "pointerup", 300, 200);
+    await pointer(s, "pointerdown", 300, 200);
+    await pointer(s, "pointerup", 300, 200);
+    s.stage.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const actions = () => s.sent.map(a => a.type).filter(type => ["down", "release", "click", "key"].includes(type));
+    assert.deepEqual(actions(), []);
+    await s.update({ ready: true, stale: false, drag: true });
+    await pointer(s, "pointerdown", 300, 200);
+    await s.update(interruption);
+    await s.update({ ready: true, stale: false, drag: false });
+    await pointer(s, "pointerup", 300, 200);
+    assert.deepEqual(actions(), ["down", "release"]);
+    await pointer(s, "pointerdown", 300, 200);
+    await pointer(s, "pointerup", 300, 200);
+    assert.deepEqual(actions(), ["down", "release", "click"]);
+  });
+}

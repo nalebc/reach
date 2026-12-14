@@ -63,6 +63,7 @@ import {
   Device,
   Session,
   readPeers,
+  readPrivatePeers,
   guestPeers,
   savePeers,
   peersKey,
@@ -107,9 +108,10 @@ import WaitingComputerSheet, { type WaitingComputer } from "./WaitingComputer";
 import MobileNav from "./MobileNav";
 import NewSessionSheet from "./NewSessionSheet";
 import { MonitorPlay } from "lucide-react";
-import { homeOrigin } from "./home-origin";
+import { homeOrigin, setHomeOrigin } from "./home-origin";
 import { ensureDeviceKey } from "./device-transport";
-import { funnelBrowser, tailnetBrowser } from "./tailnet-transport";
+import { tailnetSuffix, type StartConfig } from "./start-flow";
+import { bindPrivatePeer, funnelBrowser, installTailnet, tailnetBrowser, type TailnetNode } from "./tailnet-transport";
 import { watchPrivateRecovery } from "./app-watch";
 import { keepDoorKey } from "./door-key";
 import { connectionName, connectionWay, tailscaleAppLink, useConnectionStatus } from "./connection";
@@ -239,6 +241,23 @@ function ReachWorkspace() {
   recoveryCurrent.current = peer && device ? { peer, device } : null;
   const recoverySelected = useRef(peer);
   recoverySelected.current = peer;
+  const beginBrowserApproval = (config: StartConfig, node: TailnetNode) => {
+    if (recoveryCurrent.current || guestPeers()) return;
+    connectionGeneration.current++;
+    deviceRequest.current?.abort();
+    // A legacy client without a registered owner proof needs ordinary
+    // browser approval. Keep the native credentials on their original route.
+    for (const saved of readPrivatePeers("native")) bindPrivatePeer(saved, "native");
+    installTailnet(node, tailnetSuffix(config.origin), "browser");
+    document.documentElement.dataset.connection = "browser";
+    setHomeOrigin(config.origin);
+    const saved = readPrivatePeers("browser");
+    setDeviceState(null);
+    setPeers(saved);
+    setActive(saved[0]?.id || "");
+    setError("");
+  };
+
   useEffect(() => {
     if (guestPeers() || peer?.transport === "funnel" || (device && (device.access?.kind !== "device" || !device.access.scopes.includes("admin")))) return;
     return watchPrivateRecovery({
@@ -879,9 +898,10 @@ function ReachWorkspace() {
       setNewSession({ kind, path, root });
   };
   const ownerConnection = useOwnerConnection(peer, device, {
+    beginBrowser: beginBrowserApproval,
     reconnect: !device && !loading && !!error && !guestPeers(),
   });
-  const connectionAction = features.owner && (ownerConnection.setup.state === "error" ||
+  const connectionAction = features.owner && (ownerConnection.setup.state === "setup" || ownerConnection.setup.state === "error" ||
     (ownerConnection.setup.state === "signin" && !!ownerConnection.setup.url));
   if (!peers.length)
     return (

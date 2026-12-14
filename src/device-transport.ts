@@ -317,7 +317,7 @@ export async function probePrivateOrigin(
   return null;
 }
 
-export type FunnelProbe = "ok" | "absent" | "silent";
+export type FunnelProbe = "changed" | "ok" | "absent" | "silent";
 // "absent": the computer answered and has no signed public link gateway
 // (older Reach); "silent": no answer yet (slow network, Reach restarting).
 export async function funnelProbe(
@@ -341,10 +341,8 @@ export async function funnelProbe(
     if (res.status === 404) return "absent";
     if (!res.ok) return "silent";
     const health = await res.json();
-    return health?.product === "Reach" &&
-      (!expectedInstance || health.instance === expectedInstance)
-      ? "ok"
-      : "absent";
+    if (health?.product !== "Reach") return "absent";
+    return expectedInstance && health.instance !== expectedInstance ? "changed" : "ok";
   } catch {
     return "silent";
   } finally {

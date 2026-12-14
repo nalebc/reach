@@ -8,6 +8,13 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-13
+
+- Reach refreshes stale startup information when the computer restarts, so a saved phone link can reconnect.
+- Owners can finish **Settings → Browser access → Set up private browser access** while connected through the Tailscale app. Once verified, Reach prefers the app, then the private browser connection, then an authorized signed gateway. Each private identity keeps its own credential.
+- Screen and single-app controls cancel interrupted gestures and discard pending taps after focus or control mode changes.
+- Updating an existing agent hook preserves its file permissions under restrictive shell settings.
+
 ## [0.6.0] — 2026-12-09
 
 The first release to reach npm since 0.5.1. Reach 0.5.2 and 0.5.3 were tagged

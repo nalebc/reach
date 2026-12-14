@@ -2,10 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { startDom, settle } from "./dom/harness.mjs";
 
-// The connection rule: the Tailscale app first, the public link when the app
-// is off or missing. A phone that has the app never boots the 35 MB in-page
-// Tailscale node as a standby — on iOS that got the whole page killed
-// (frozen "Connecting…" screen, Dec 9). Synthetic DOM, not a phone VPN test.
+// An app-only client has no browser grant. Recovery may restore a verified
+// browser grant but must never manufacture one. The network is simulated.
 const origin = "https://mac.t.ts.net";
 const config = { product: "Reach", origin: origin + ":8443", home: origin, name: "Mac", instance: "i1", tailnet: { wasm: "client.wasm", exec: "exec.js" } };
 const peer = token => ({ id: "mac", computerId: "computer-1", name: "Mac", url: origin, token, platform: "darwin" });
@@ -41,12 +39,12 @@ async function recovery({ current = true, native = ["APP"], browser = ["BROWSER"
 }
 
 for (const running of [true, false]) test(`${running ? "a running" : "a freshly opened"} app owner never boots the in-page node when the app goes off; the public link takes over`, async () => {
-  const f = await recovery({ current: running });
+  const f = await recovery({ current: running, browser: [] });
   try {
     await f.watcher.check();
     await f.watcher.resume();
     await f.watcher.check();
-    assert.deepEqual(f.booted, [], "a saved browser profile must not boot the in-page Tailscale node next to the app");
+    assert.deepEqual(f.booted, [], "no browser grant means no in-page recovery");
     assert.equal(f.changes.length, 0);
     assert.ok(f.publicCalls.length >= 1, "the public link is tried while the app is off");
     f.net.public = true;

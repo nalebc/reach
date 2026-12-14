@@ -34,7 +34,7 @@ async function fixture(source = "native", appAgent = false) {
     lookup: async () => ({ BackendState: "Running", Self: { ID: "host" }, Peer: { phone: { ID: "native", OS: "iOS", UserID: 42 } } }),
   });
   await guard.refresh();
-  const peer = { ...device, url: origin, token: grant.token };
+  const peer = { ...device, ownerGrant: grant.clientId, url: origin, token: grant.token };
   const saved = { native: [], browser: [] }; saved[source].push(peer);
   const network = { native: true, browser: true, loseReply: false, revoked: false };
   const calls = [];
@@ -63,7 +63,7 @@ async function fixture(source = "native", appAgent = false) {
       if (!client) return Response.json({}, { status: 401 });
       guard.assertRequest(request, client);
       if (route === "/api/device/owner-connection") return Response.json(auth.registerOwnerConnection(client.id, body.publicKey, body.role));
-      if (route === "/api/device") return Response.json({ ...device, access: { kind: client.kind, scopes: client.scopes } });
+      if (route === "/api/device") return Response.json({ ...device, ownerGrant: client.ownerConnection?.root || client.id, access: { kind: client.kind, scopes: client.scopes } });
       assert.fail("Unexpected endpoint " + route);
     } catch (error) {
       if (error.status) return Response.json({ error: error.message }, { status: error.status });
@@ -91,7 +91,7 @@ async function fixture(source = "native", appAgent = false) {
   });
   const node = { status: () => ({ self: { state: "Running" } }), wake() {} };
   transport.installTailnet(node, "t.ts.net", source);
-  let current = { peer, device: { ...device, access: { kind: "device", scopes: ALL_SCOPES } } };
+  let current = { peer, device: { ...device, ownerGrant: grant.clientId, access: { kind: "device", scopes: ALL_SCOPES } } };
   const changes = [];
   const recovery = createPrivateRecovery(config, { current: () => current, selected: () => current.peer,
     peers: role => saved[role], nativeFetch: fetcher("native"), browser: async () => ({ node, fetch: fetcher("browser") }),
@@ -100,9 +100,7 @@ async function fixture(source = "native", appAgent = false) {
   return { dom, auth, peer, grant, network, calls, saved, enroll, recovery, changes, keys, fetcher, transport, current: () => current,
     close: async () => { recovery.stop(); guard.stop(); fs.rmSync(dir, { recursive: true, force: true }); await dom.close(); } };
 }
-// App first, then the public link: an owner with the Tailscale app never moves
-// onto an in-page browser approval, even one enrolled by an older version.
-for (const platform of ["iPhone", "iPad", "Android"]) test(`${platform} app-first owner with an active app agent stays on the app; an older browser approval is never used`, async () => {
+for (const platform of ["iPhone", "iPad", "Android"]) test(`${platform} app-first setup with an active app agent switches native → browser → native at the same URL`, async () => {
   const f = await fixture("native", true);
   try {
     Object.defineProperty(f.dom.window.navigator, "userAgent", { configurable: true, value: platform === "Android" ?
@@ -111,15 +109,15 @@ for (const platform of ["iPhone", "iPad", "Android"]) test(`${platform} app-firs
     assert.equal(f.saved.browser.length, 0);
     await f.enroll().join(new AbortController().signal);
     assert.notEqual(f.saved.browser[0].token, f.peer.token);
-    const browserCalls = f.calls.filter(c => c.role === "browser").length;
     f.network.native = false;
     await f.recovery.check();
-    assert.equal(f.current().peer.token, f.peer.token);
+    assert.equal(f.current().peer.token, f.saved.browser[0].token);
+    const workspace = f.current().peer.workspaceKey;
     f.network.native = true;
     await Promise.all([f.recovery.check(), f.recovery.check(), f.recovery.check()]);
     assert.equal(f.current().peer.token, f.peer.token);
-    assert.deepEqual(f.changes, []);
-    assert.equal(f.calls.filter(c => c.role === "browser").length, browserCalls, "the in-page node is never used beside the app");
+    assert.equal(f.current().peer.workspaceKey, workspace);
+    assert.deepEqual(f.changes.map(c => c.mode), ["browser", "native"]);
     assert.equal(f.dom.window.location.href, origin + "/files");
     assert.ok(f.calls.every(c => c.method === "GET" || c.route.includes("owner-connection")), "handoff replays no actions");
   } finally { await f.close(); }
@@ -135,9 +133,9 @@ test("browser-first enrollment keeps working with no app, then authorizes its na
     await enrollment.join(new AbortController().signal);
     await f.recovery.check();
     assert.equal(f.changes[0].mode, "native");
-    // With the app added, losing it waits for the app or the public link.
     f.network.native = false; await f.recovery.check();
-    assert.equal(f.changes.length, 1);
+    assert.equal(f.changes[1].mode, "browser");
+    assert.equal(f.current().peer.token, f.peer.token);
   } finally { await f.close(); }
 });
 test("concurrent enrollment and an unknown join result reuse the persisted candidate without duplicating approvals", async () => {
@@ -194,9 +192,8 @@ for (const event of ["pageshow", "focus"]) test(`Home Screen setup retries on ${
     globalThis.fetch = f.dom.window.fetch;
     const states = [];
     stop = module.watchOwnerEnrollment(f.peer, state => states.push(state), { resumeOnly: true });
-    await f.dom.waitFor(() => f.calls.some(call => call.route === "/reach-start.json"));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(states.some(state => state.state === "error" || state.state === "signin"), false, "an app owner is never asked about browser access");
+    await f.dom.waitFor(() => states.at(-1)?.state === "error");
+    assert.match(states.at(-1).message, /Reach is temporarily unavailable/);
     const attempts = f.calls.filter(call => call.route === "/reach-start.json").length;
     window.dispatchEvent(new Event(event));
     await f.dom.waitFor(() => f.calls.filter(call => call.route === "/reach-start.json").length > attempts);
@@ -247,7 +244,7 @@ for (const hasURL of [false, true]) test(`owner setup adopts startup's existing 
   } finally { fixture?.close(); await dom.close(); }
 });
 
-for (const scenario of ["fresh", "copied-native", "replaced-identity"]) test(`an app owner's automatic setup only saves startup code and never enrolls the in-page node: ${scenario}`, async () => {
+for (const scenario of ["fresh", "copied-native", "replaced-identity"]) test(`automatic setup preserves browser identity eligibility: ${scenario}`, async () => {
   const f = await fixture(); let observed, stop;
   try {
     const module = await f.dom.load("/src/owner-connection.ts");
@@ -275,57 +272,102 @@ for (const scenario of ["fresh", "copied-native", "replaced-identity"]) test(`an
     localStorage.setItem("reach.browser.identity-lineage", "setup-v1");
     if (scenario !== "fresh") localStorage.setItem("reach.browser.devices", JSON.stringify([{ ...f.peer,
       token: scenario === "copied-native" ? f.peer.token : "OLD-BROWSER", browserIdentity: "0".repeat(64) }]));
-    const browserBefore = localStorage.getItem("reach.browser.devices");
     const states = [];
     stop = module.watchOwnerEnrollment(f.peer, state => states.push(state));
-    await f.dom.waitFor(() => states.at(-1)?.state === "ready" && (scenario !== "fresh" || shellAttempts >= 1), 3000);
-    assert.equal(f.calls.some(call => call.method === "POST"), false, "no browser enrollment beside the app");
-    assert.equal(f.calls.some(call => call.role === "browser"), false);
-    assert.equal(f.auth.list().length, 1);
-    assert.equal(localStorage.getItem("reach.browser.devices"), browserBefore, "saved approvals are left as they are");
-    if (scenario === "fresh") {
-      const attempts = shellAttempts;
-      window.dispatchEvent(new Event("online"));
-      await f.dom.waitFor(() => shellAttempts > attempts, 1000);
-      assert.equal(f.calls.some(call => call.method === "POST"), false, "retrying startup preparation never enrolls");
+    await f.dom.waitFor(() => ["ready", "error"].includes(states.at(-1)?.state), 3000);
+    if (scenario !== "fresh") {
+      assert.equal(states.at(-1)?.state, "error");
+      assert.equal(f.calls.some(call => call.role === "browser" && call.bearer), false, "a copied or replaced approval never crosses browser identities");
+      assert.equal(f.auth.list().length, 1, "invalid saved state never creates another approval");
+      return;
     }
-    f.network.native = false;
-    await f.recovery.check();
-    assert.equal(f.changes.length, 0, "losing the app never moves onto the in-page node");
+    assert.equal(states.at(-1)?.state, "ready", JSON.stringify(states));
+    assert.ok(shellAttempts >= 1);
+    const attempts = shellAttempts;
+    const enrollmentCalls = f.calls.filter(call => call.method === "POST").length;
+    window.dispatchEvent(new Event("online"));
+    await f.dom.waitFor(() => shellAttempts > attempts, 1000);
+    assert.equal(f.calls.filter(call => call.method === "POST").length, enrollmentCalls, "retrying startup preparation never repeats enrollment");
+    const saved = JSON.parse(localStorage.getItem("reach.browser.devices"))[0];
+    assert.match(saved.browserIdentity, /^[a-f0-9]{64}$/);
+    assert.equal(await observed.module.browserPeerEligible(saved), true);
+    f.saved.browser = [saved]; f.network.native = false;
+    await f.recovery.check(); assert.equal(f.changes.at(-1)?.mode, "browser");
+    f.network.native = true; await f.recovery.check(); assert.equal(f.changes.at(-1)?.mode, "native");
   } finally { stop?.(); observed?.close(); await f.close(); }
 });
 
-// App off: the reconnect view is Reach's ordinary connecting screen while the
-// public link takes over. No Tailscale sign-in, no proof, no in-page node.
-test('app-off owner reconnect never asks for a browser Tailscale sign-in', async () => {
+for (const scenario of ['prepared', 'legacy-unprepared', 'cold-start', 'cold-start-concurrent']) test(`app-off owner sign-in resumes safely: ${scenario}`, async () => {
   const f = await fixture(); let observed, stop, view;
-  let wakes = 0;
+  let state = 'NeedsLogin', wakes = 0;
   try {
     const module = await f.dom.load('/src/owner-connection.ts');
     Object.assign(module.browserOwnerKeys, f.keys);
-    const node = { status: () => ({ self: { state: 'NeedsLogin' } }), wake() { wakes++; }, login() { assert.fail('no sign-in beside the app'); } };
+    const node = { status: () => ({ self: { state } }), wake() { wakes++; },
+      login() { observed.callbacks.authURL('https://login.tailscale.com/a/fixture'); },
+      fetch(request) {
+        let read = false;
+        const headers = Array.from({ length: request.headers.length / 2 }, (_, i) => request.headers.slice(i * 2, i * 2 + 2));
+        return { abort() {}, response: f.fetcher('browser')(request.url, { ...request, headers, body: request.body ? new TextDecoder().decode(request.body) : undefined }).then(async response => {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          return { status: response.status, statusText: response.statusText, headers: [], read: async () => read ? null : (read = true, bytes), cancel() {} };
+        }) };
+      },
+    };
     observed = await observedFixture(f.dom, node); observed.saveIdentity(); f.network.metadata = observed.settings;
     f.transport.installTailnet(node, 't.ts.net', 'native');
     globalThis.fetch = f.dom.window.fetch;
     localStorage.setItem('reach.devices', JSON.stringify([f.peer]));
-    const states = [];
-    stop = module.watchOwnerEnrollment(f.peer, value => states.push(value));
-    await f.dom.waitFor(() => states.at(-1)?.state === 'ready');
-    stop(); stop = undefined;
-    assert.equal(f.calls.filter(c => c.route === '/api/device/owner-connection').length, 0, 'no browser proof is prepared');
+    if (scenario !== 'legacy-unprepared') {
+      const states = [];
+      stop = module.watchOwnerEnrollment(f.peer, value => states.push(value));
+      await f.dom.waitFor(() => states.at(-1)?.state === 'signin');
+      assert.equal(f.calls.filter(c => c.route === '/api/device/owner-connection').length, 1, 'proof is registered before sign-in finishes');
+      stop(); stop = undefined;
+    }
+    const sourcePosts = f.calls.filter(c => c.role === 'native' && c.method === 'POST').length;
     f.network.native = false;
-    const { default: OwnerConnection } = await f.dom.load('/src/OwnerConnection.tsx');
-    view = await f.dom.render(f.dom.React.createElement(OwnerConnection, { peer: f.peer, device: null, visible: true, reconnect: true }));
-    await new Promise(resolve => setTimeout(resolve, 50));
-    window.dispatchEvent(new Event('online'));
-    window.dispatchEvent(new Event('pageshow'));
-    window.dispatchEvent(new Event('focus'));
-    await new Promise(resolve => setTimeout(resolve, 50));
-    assert.doesNotMatch(f.dom.document.body.textContent, /One quick sign-in|Sign in to Tailscale|Browser access/);
-    assert.equal(f.dom.document.querySelector('a[href^="https://login.tailscale.com/"]'), null);
-    assert.equal(wakes, 0, 'the in-page node is never woken');
-    assert.equal(f.calls.some(c => c.method === 'POST'), false);
-    assert.equal(f.calls.some(c => c.role === 'browser'), false);
+    let approval = null;
+    if (!scenario.startsWith('cold-start')) {
+      const { default: OwnerConnection } = await f.dom.load('/src/OwnerConnection.tsx');
+      view = await f.dom.render(f.dom.React.createElement(OwnerConnection, {
+        peer: f.peer, device: null, visible: true, reconnect: true,
+        beginBrowser: (config, browser) => { approval = { config, browser }; },
+      }));
+      await f.dom.waitFor(() => f.dom.document.querySelector('.connection-state-actions a'));
+      assert.equal(f.dom.document.querySelectorAll('.connection-state').length, 1, 'sign-in remains the primary feedback without a live device');
+      assert.match(f.dom.document.body.textContent, /One quick sign-in/);
+      window.dispatchEvent(new Event('online'));
+      assert.equal(wakes, 1, 'a changed network wakes the suspended relay');
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(wakes, 2, 'Home Screen return repairs the relay once across overlapping foreground events');
+    }
+    state = 'Running'; observed.callbacks.state(state);
+    if (scenario === 'cold-start') await module.resumeOwnerConnection(observed.settings, node, new AbortController().signal);
+    if (scenario === 'cold-start-concurrent') await Promise.all([1, 2].map(() => module.resumeOwnerConnection(observed.settings, node, new AbortController().signal)));
+    if (scenario === 'legacy-unprepared') {
+      await f.dom.waitFor(() => approval);
+      assert.equal(approval.browser, node);
+      assert.equal(f.auth.list().length, 1, 'missing proof requires ordinary approval, not another node inheriting native credentials');
+      assert.equal(localStorage.getItem('reach.browser.devices'), null);
+    } else {
+      await f.dom.waitFor(() => localStorage.getItem('reach.browser.devices'));
+      const saved = JSON.parse(localStorage.getItem('reach.browser.devices'))[0];
+      assert.notEqual(saved.token, f.peer.token);
+      assert.equal(await observed.module.browserPeerEligible(saved), true);
+      f.saved.browser = [saved];
+      await f.recovery.check();
+      assert.equal(f.changes.at(-1)?.mode, 'browser');
+      f.network.native = true; await f.recovery.check();
+      assert.equal(f.changes.at(-1)?.mode, 'native');
+      assert.equal(f.auth.list().length, 2);
+    }
+    assert.equal(f.calls.filter(c => c.role === 'native' && c.method === 'POST').length, sourcePosts, 'source proof is not re-registered after native loss');
+    assert.equal(f.calls.some(c => c.role === 'browser' && c.bearer === `Bearer ${f.peer.token}`), false);
+    assert.equal(f.dom.window.location.origin, origin);
   } finally { await view?.unmount(); stop?.(); observed?.close(); await f.close(); }
 });
 

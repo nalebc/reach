@@ -349,8 +349,10 @@ test("CLI rejects unsafe origins and readable secret files; redirects never rece
   const file = path.join(dir, "key");
   await fs.writeFile(file, "fake-key", { mode: 0o644 });
   try {
-    if (process.platform !== "win32")
+    if (process.platform !== "win32") {
+      await fs.chmod(file, 0o644);
       assert.throws(() => privateFile(file), /permissions/);
+    }
     await fs.chmod(file, 0o600);
     assert.equal(privateFile(file), "fake-key");
     if (process.platform !== "win32") {
