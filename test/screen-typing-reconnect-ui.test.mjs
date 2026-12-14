@@ -157,22 +157,28 @@ for (const native of [false, true]) test(`${native ? "native bridge" : "web"}: r
   else await typeInto(sink(), "ab");
   await dom.waitFor(() => edits().length === 1);
   computer.blink(true);
-  await settle(40);
+  await dom.waitFor(() => button("Send waiting typing to current field")?.disabled);
   if (native) keyboard.emit("input", { value: "abcd" });
   else await typeInto(sink(), "cd");
+  await dom.waitFor(() => button("Discard waiting typing"));
+  assert.equal(edits().length, 1);
   // A close cannot say whether the already-dispatched "ab" reached the host.
   rejectOld(Error("Connection closed; input delivery is unknown"));
-  await settle(30);
+
   focus = "replacement-editable-field";
   computer.replies["type-edit"] = () => ({ ok: true });
   const checks = focusChecks().length;
   computer.blink(false);
-  await settle(80);
+  await dom.waitFor(() => button("Send waiting typing to current field")?.disabled === false);
   assert.equal(focusChecks().length, checks);
   assert.equal(edits().length, 1);
   // A pointer can focus a new field without discarding the local waiting draft.
+  const clicks = () => computer.actions.filter(a => a.type === "click").length;
+  const beforeClick = clicks();
   pointer("pointerdown"); pointer("pointerup");
-  await settle(80);
+  await dom.waitFor(() => clicks() > beforeClick);
+  await settle(80); // Allow the deferred focus probe to run if it was scheduled.
+  assert.ok(button("Discard waiting typing"));
   assert.equal(focusChecks().length, checks, "clicking cannot silently unblock old typing");
   assert.equal(edits().length, 1);
   button("Send waiting typing to current field").click();

@@ -216,3 +216,18 @@ test("pan & zoom says taps don't click; a tap the browser cancels says so", asyn
   await s.view.unmount();
   assert.deepEqual(dom.errors, []);
 });
+
+for (const interruption of ["blur", "mode", "clickMode", "stale"]) test(`a pending tap cannot cross ${interruption}`, async () => {
+  const s = await surface({ canControl: false, waitForControl: true });
+  try {
+    await tap(s.stage);
+    if (interruption === "blur") dom.window.dispatchEvent(new dom.window.Event("blur"));
+    if (interruption === "mode") s.props({ mode: "trackpad" });
+    if (interruption === "clickMode") s.props({ clickMode: "right" });
+    if (interruption === "stale") s.props({ stale: true });
+    await settle(20);
+    s.props({ canControl: true, waitForControl: false, stale: false });
+    await settle(20);
+    assert.deepEqual(s.clicks(), []);
+  } finally { await s.view.unmount(); }
+});

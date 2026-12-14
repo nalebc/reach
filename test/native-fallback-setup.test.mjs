@@ -123,7 +123,7 @@ test("forgetting a portless legacy browser identity still retires its old approv
   } finally { await dom.close(); }
 });
 
-test("explicit same-origin fallback gets its own approval and keeps native work; the app owner never moves onto it", async () => {
+test("explicit same-origin fallback gets its own approval, keeps native work, and supports both handoffs", async () => {
   const f = await setupFixture();
   let recovery;
   try {
@@ -162,9 +162,7 @@ test("explicit same-origin fallback gets its own approval and keeps native work;
     });
     f.native = false; await recovery.check();
     f.native = true; await recovery.check();
-    // App first, then the public link: the app's owner never moves onto the
-    // in-page node, even one set up earlier (docs/CONNECTION_POLICY.md).
-    assert.deepEqual(changes, []);
+    assert.deepEqual(changes, ["browser", "native"]);
     assert.equal(f.registrations, 1); assert.equal(f.starts, 1); assert.equal(f.creates, 1);
   } finally { recovery?.stop(); await f.close(); }
 });

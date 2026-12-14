@@ -164,7 +164,10 @@ test("history fails closed on symlinks, unsafe modes, truncated records and unex
   await assert.rejects(createBrowserCommandLog({ dir }), /private owned directory/);
   await fs.unlink(dir); await fs.mkdir(dir, { mode: 0o755 });
   // Windows uses ACLs, not POSIX permission bits. Link and tamper checks still run.
-  if (process.platform !== "win32") await assert.rejects(createBrowserCommandLog({ dir }), /private owned directory/);
+  if (process.platform !== "win32") {
+    await fs.chmod(dir, 0o755); // mkdir honors the caller's umask.
+    await assert.rejects(createBrowserCommandLog({ dir }), /private owned directory/);
+  }
   await fs.chmod(dir, 0o700);
   const outside = path.join(temp, "outside"); await fs.writeFile(outside, "", { mode: 0o600 });
   await fs.symlink(outside, path.join(dir, "commands.jsonl"));

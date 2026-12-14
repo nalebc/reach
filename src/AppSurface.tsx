@@ -237,9 +237,33 @@ export default function AppSurface({
     if (g?.kind === "drag") act({ type: "up", ...g.at, button: "left" });
   };
 
+  const interrupt = () => {
+    stopMomentum();
+    cancel();
+    pointers.current.clear();
+    pinch.current = null;
+    field.current = null;
+    lastTap.current = { at: -Infinity, x: 0, y: 0 };
+  };
+  // A system gesture, app switch or lost stream can swallow pointerup.
+  // Release the drag once and discard any subsequent lift from that gesture.
+  useLayoutEffect(() => {
+    if (!ready) interrupt();
+    const hidden = () => { if (document.hidden) interrupt(); };
+    window.addEventListener("blur", interrupt);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", interrupt);
+      document.removeEventListener("visibilitychange", hidden);
+      interrupt();
+    };
+  }, [ready]);
+
   const down = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!ready) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); }
+    catch { return; }
+    field.current = null;
     pointers.current.set(event.pointerId, {
       x: event.clientX,
       y: event.clientY,
@@ -370,9 +394,11 @@ export default function AppSurface({
     gesture.current = null;
     clearTimeout(holdTimer.current);
     setHold(null);
-    if (event.type === "pointercancel") {
-      gesture.current = g;
-      cancel();
+    // A mobile browser can coalesce the last movement into pointerup.
+    // A swipe with no move events must never click its starting point.
+    const distance = Math.hypot(event.clientX - g.start.x, event.clientY - g.start.y);
+    if (g.kind === "pending" && distance > SLOP) {
+      lastTap.current = { at: -Infinity, x: 0, y: 0 };
       return;
     }
     if (g.kind === "scroll") {
@@ -388,7 +414,9 @@ export default function AppSurface({
       if (now - g.lastAt < 80 && Math.hypot(velocity.x, velocity.y) > FLICK)
         fling(velocity);
     } else if (g.kind === "drag") {
-      act({ type: "up", ...g.at, button: "left" });
+      const spot = locate(event.clientX, event.clientY);
+      const final = spot && map(spot.u, spot.v);
+      act({ type: "up", ...(final || g.at), button: "left" });
     } else if (g.stopper) {
       // Like iOS: a tap that stops a fling only stops it.
     } else if (g.held) {
@@ -438,7 +466,12 @@ export default function AppSurface({
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
-      onPointerCancel={up}
+      onPointerCancel={(event) => {
+        if (pointers.current.has(event.pointerId)) interrupt();
+      }}
+      onLostPointerCapture={(event) => {
+        if (pointers.current.has(event.pointerId)) interrupt();
+      }}
       onClick={click}
       onWheel={wheel}
       onContextMenu={(e) => e.preventDefault()}

@@ -10,7 +10,7 @@ const PEER = { id: "mac", computerId: "computer-1", name: "Mac", url: ORIGIN, to
 const DEVICE = { id: "mac", computerId: "computer-1", name: "Mac", platform: "darwin", access: { kind: "device", scopes: ["admin", "files"], expiresAt: Date.now() + 60000 } };
 const pending = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-async function page({ native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, joinWait, appLater = false } = {}) {
+async function page({ crossPort = false, native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, joinWait, appLater = false } = {}) {
   const calls = [], boots = [], controls = { native, device, wait: null, registrations: 0, face };
   const faceAnswer = pending();
   const dom = await startDom({
@@ -19,7 +19,9 @@ async function page({ native = true, peers = [PEER], device = DEVICE, path = "/"
     routes: {
       "/reach-start.json": () => config,
       "/tailnet/client.wasm": () => { if (wasmFails) throw TypeError("WASM prefetch unavailable"); return new Response("wasm"); },
-      "/api/health": () => new Response("Unavailable", { status: 503 }),
+      "/api/health": (_, url) => crossPort && url.origin === CONFIG.origin
+        ? Response.json({ product: "Reach", instance: CONFIG.instance })
+        : new Response("Unavailable", { status: 503 }),
       "/api/device": async (init, url) => {
         calls.push({ url: url.href, token: new Headers(init.headers).get("Authorization"), method: init.method || "GET" });
         if (controls.wait) await controls.wait;
@@ -378,4 +380,15 @@ test("an already requested Face ID join reply cannot save a ticket or enroll aft
     assert.equal(f.boots.length, 1);
     assert.match(f.text(), /Workspace opened/);
   } finally { join.resolve(); f.faceAnswer.resolve({}); await f.close(); }
+});
+
+test("a cross-port private API keeps the owner page, storage origin and deep link", async () => {
+  const f = await page({ crossPort: true, peers: [], path: "/screen?mode=fit" });
+  try {
+    await f.dom.waitFor(() => f.boots.length, 1000);
+    assert.equal(f.boots[0].url, ORIGIN + "/screen?mode=fit");
+    assert.equal(f.boots[0].origin, CONFIG.origin);
+    assert.equal(f.boots[0].way, "native");
+    assert.equal(f.controls.registrations, 0);
+  } finally { await f.close(); }
 });

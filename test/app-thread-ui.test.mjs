@@ -347,6 +347,35 @@ test("touch and hold right-clicks; hold and move drags", async () => {
   assert.deepEqual(dom.errors, []);
 });
 
+test("coalesced swipes do not click and a drag ends at the lift point", async () => {
+  const { view, surface } = await open();
+  try {
+    pointer("pointerdown", surface, at(0.3, 0.3));
+    pointer("pointerup", surface, at(0.3, 0.6));
+    same(computer.actions, []);
+    pointer("pointerdown", surface, at(0.3, 0.3));
+    await settle(520);
+    pointer("pointermove", surface, at(0.3, 0.5));
+    pointer("pointerup", surface, at(0.3, 0.7));
+    await settle(20);
+    same(computer.actions.slice(-1), [{ type: "up", ...toDisplay(0.3, 0.7), button: "left" }]);
+  } finally { await view.unmount(); }
+});
+
+for (const loss of ["blur", "lostpointercapture", "pointercancel"]) test(`app drag releases once on ${loss}`, async () => {
+  const { view, surface } = await open();
+  try {
+    pointer("pointerdown", surface, at(0.3, 0.3));
+    await settle(520);
+    pointer("pointermove", surface, at(0.3, 0.5));
+    if (loss === "blur") dom.window.dispatchEvent(new dom.window.Event("blur"));
+    else pointer(loss, surface, at(0.3, 0.5));
+    pointer("pointerup", surface, at(0.3, 0.7));
+    await settle(20);
+    assert.deepEqual(computer.actions.map(action => action.type), ["down", "move", "up"]);
+  } finally { await view.unmount(); }
+});
+
 test("two fingers zoom the phone's view without touching the Mac", async () => {
   const { view, surface } = await open();
   pointer("pointerdown", surface, { id: 1, x: 150, y: 400 });

@@ -2618,7 +2618,11 @@ export async function createReach(overrides = {}) {
         // session when the owner changes it.
         ...(req.client.policy?.standing && { standing: true }),
       },
-      ...(config.tailscaleOwner && req.client.kind === "device" && req.client.scopes.includes("admin") && { ownerConnection: 1 }),
+      ...(config.tailscaleOwner && req.client.kind === "device" && req.client.scopes.includes("admin") && {
+        ownerConnection: 1,
+        // Both halves of a verified pair share this opaque, non-secret ID.
+        ownerGrant: req.client.ownerConnection?.root || req.client.id,
+      }),
       capabilities: deviceCapabilities({
         platform: overrides.platform || process.platform,
         owner: actsAsOwner(req.client),

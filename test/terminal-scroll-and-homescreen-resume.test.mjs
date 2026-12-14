@@ -246,7 +246,7 @@ test("Home Screen resume helpers recover when visibilitychange is omitted, histo
         current: () => null, // Funnel returned 401 because device paired on private Tailscale earlier
         selected: () => savedPeer,
         mode: () => (dom.document.documentElement.dataset.connection === "funnel" ? "funnel" : "native"),
-        peers: () => [savedPeer],
+        peers: way => way === "native" ? [savedPeer] : [],
         nativeFetch: async (url) => {
           if (!tailscaleAwake) throw new TypeError("Tailscale tunnel still waking");
           if (String(url).endsWith("/api/device")) {

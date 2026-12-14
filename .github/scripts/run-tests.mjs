@@ -26,7 +26,7 @@ export const suites = {
     // Decode the emitted QR and follow it through a separate phone network.
     "qr-onboarding-e2e", "windows-atomic-json",
     // Shared phone gestures must also run against Windows' input contract.
-    "mobile-nav-ui", "touch-scroll", "screen-scroll-momentum-ui", "screen-scroll-ui", "screen-touch-accuracy-ui",
+    "mobile-nav-ui", "app-thread-ui", "touch-scroll", "screen-scroll-momentum-ui", "screen-scroll-ui", "screen-touch-accuracy-ui",
     "screen-pointer", "desktop-performance", "desktop-control-safety", "desktop-input-lifecycle",
     // The app-in-front read beside the input queue, on the scanner, and a
     // phone's new control connection taking over from its old one (Oct 18).
@@ -37,7 +37,7 @@ export const suites = {
     "screen-owner-first-ui", "screen-presentation", "screen-bar-placement", "screen-bar-ui",
     "screen-typing-integration", "screen-tap-to-type-ui", "field-probe-ui", "field-map",
     "remote-typing", "remote-keyboard",
-    "tap-clicks", "screen-double-click-ui",
+    "tap-clicks", "screen-double-click-ui", "screen-tap-feedback-ui",
     // Oct 18 screen control fixes: iOS's late taps, drags, typing bursts and reconnects.
     "screen-control-fixes-ui", "screen-fullscreen-and-smoothness", "screen-typing-reconnect-ui", "screen-typing-reconnect-chrome", "screen-control-diagnostics",
     // Shared Home / Screen / Tools navigation and permission-aware shortcuts.
@@ -63,7 +63,7 @@ export const suites = {
     // Ordinary workflow progress and retained run results on phone layouts.
     "workflow-run-ui", "workflow-run-browser",
     // Private/direct first, authorized fallback, and automatic recovery on every client.
-    "owner-connections", "owner-connection-ui", "owner-connection-cors", "owner-connection-layout-chrome",
+    "tailscale-app-then-public", "owner-connections", "owner-connection-ui", "owner-connection-cors", "owner-connection-layout-chrome",
     "connection-feedback-ui", "connection-status-chrome", "owner-offline-start-chrome",
     "private-public-availability", "agent-transport-recovery", "private-recovery-ui", "private-recovery-chrome", "private-bootstrap-chrome", "connection-report", "private-gateway", "native-fallback-setup", "native-fallback-setup-chrome", "offline-shell", "offline-shell-chrome",
     // The host guard refreshing ahead, and live connections held through a

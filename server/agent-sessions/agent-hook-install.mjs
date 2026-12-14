@@ -5,6 +5,7 @@
 // stay as they are, and each file keeps its layout. A copy of the file is kept
 // before any change.
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -48,9 +49,17 @@ export function writeWhole(file, text) {
   try {
     mode = fs.statSync(target).mode & 0o777;
   } catch {}
-  const tmp = `${target}.reach-${process.pid}.tmp`;
+  const tmp = `${target}.reach-${randomUUID()}.tmp`;
+  const fd = fs.openSync(tmp, "wx", 0o600);
   try {
-    fs.writeFileSync(tmp, text, { mode });
+    try {
+      fs.writeFileSync(fd, text);
+      // The process umask applies to creation, even for an existing file
+      // being replaced. Restore its actual permissions before publishing.
+      if (process.platform !== "win32") fs.fchmodSync(fd, mode);
+    } finally {
+      fs.closeSync(fd);
+    }
     // Windows holds a lock for a moment (an antivirus scanning the new file,
     // Claude Code reading its settings): a rename that hits it is retried a
     // few times before giving up, so the file isn't left half-written.
