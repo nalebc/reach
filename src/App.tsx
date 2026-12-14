@@ -237,6 +237,7 @@ function ReachWorkspace() {
   currentPeerKey.current = peerKey;
   const device = deviceState?.key === peerKey ? deviceState.value : null;
   const privateHandoff = useRef(new Set<string>());
+  const routeRevision = useRef(0);
   const recoveryCurrent = useRef<{ peer: Peer; device: Device } | null>(null);
   recoveryCurrent.current = peer && device ? { peer, device } : null;
   const recoverySelected = useRef(peer);
@@ -245,6 +246,7 @@ function ReachWorkspace() {
     if (recoveryCurrent.current || guestPeers()) return;
     connectionGeneration.current++;
     deviceRequest.current?.abort();
+    routeRevision.current++;
     // A legacy client without a registered owner proof needs ordinary
     // browser approval. Keep the native credentials on their original route.
     for (const saved of readPrivatePeers("native")) bindPrivatePeer(saved, "native");
@@ -264,6 +266,7 @@ function ReachWorkspace() {
       current: () => recoveryCurrent.current,
       selected: () => recoverySelected.current,
       handoff: ({ peer: next, peers: saved, device: checked }) => {
+        routeRevision.current++;
         // Invalidate the source refresh synchronously. Its response could be
         // queued before React runs the old connection effect's cleanup.
         connectionGeneration.current++;
@@ -368,6 +371,7 @@ function ReachWorkspace() {
   }, []);
   useEffect(() => setQuickLaunch(false), [peer?.id]);
   useEffect(() => {
+    const revision = routeRevision.current;
     const original = localStorage.getItem(peersKey());
     const saved = readPeers();
     if (!saved.length) return;
@@ -379,7 +383,7 @@ function ReachWorkspace() {
     )
       .then((next) => {
         // A pairing/removal made while checks ran always wins over this migration.
-        if (!current || localStorage.getItem(peersKey()) !== original)
+        if (!current || revision !== routeRevision.current || localStorage.getItem(peersKey()) !== original)
           return;
         const previous =
           saved.find((p) => p.id === localStorage.getItem(activeKey())) ||
@@ -899,7 +903,7 @@ function ReachWorkspace() {
   };
   const ownerConnection = useOwnerConnection(peer, device, {
     beginBrowser: beginBrowserApproval,
-    reconnect: !device && !loading && !!error && !guestPeers(),
+    reconnect: !device && !loading && !!error && !connectionDenied && !guestPeers(),
   });
   const connectionAction = features.owner && (ownerConnection.setup.state === "setup" || ownerConnection.setup.state === "error" ||
     (ownerConnection.setup.state === "signin" && !!ownerConnection.setup.url));
@@ -1105,7 +1109,7 @@ function ReachWorkspace() {
                   onRetry={refreshDevice}
                   onConnect={() => setPairing(true)}
                   setup={ownerConnection.setup}
-                  onSetupRetry={ownerConnection.retry}
+                  onSetupRetry={() => { ownerConnection.retry(); loadDevice(true); }}
                   diagnostics={<ConnectionReport peer={peer} toast={toast} />}
                 />
             ) : device && peer && pageAccessible(page, features) ? (
@@ -1371,7 +1375,7 @@ function ReachWorkspace() {
       )}
       {pairing && (
         <Modal
-          title="Add a computer"
+          title={connectionDenied ? "Connect again" : "Add a computer"}
           className="pair-sheet"
           onClose={() => setPairing(false)}
         >
@@ -1388,7 +1392,7 @@ function ReachWorkspace() {
             </button>
           )}
           <p className="sheet-line sheet-hint">
-            {isNative
+            {connectionDenied ? "Request access again and approve it on your computer. Keep this Home Screen shortcut." : isNative
               ? "Or enter the address and code Reach shows on the computer."
               : "Run Reach on the other computer, then enter the link and code it shows."}
           </p>

@@ -141,18 +141,23 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     // started on Funnel while the phone's Tailscale VPN was still waking up.
     // Test each saved identity before mounting; credentials are never mixed.
     const initialMode = mode();
-    if (awaiting || (initialMode !== "native" && initialMode !== "funnel") || guestPeers()) return;
+    if (awaiting || guestPeers()) return;
     const selected = options.selected?.();
     const selection = selectionKey(selected);
     if (selected && (selected.transport === "funnel" || privateOrigin(selected)?.hostname !== location.hostname)) return;
+    // A Home Screen restore may already have chosen the browser node before
+    // the first device read finishes. Only switch away for a verified pair.
+    const browserBoot = initialMode === "browser";
+    if (browserBoot && (!selected?.ownerGrant || !stillSaved("browser", selected))) return;
     const candidates = candidatesFor("browser", location.hostname).filter(candidate =>
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     const native = candidatesFor("native", location.hostname).filter(candidate =>
+      !browserBoot || candidate.ownerGrant === selected?.ownerGrant).filter(candidate =>
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     if (!candidates.length && !native.length) return;
     const unchanged = () => !lifetime.signal.aborted && !guestPeers() && !options.current() && mode() === initialMode &&
       selectionKey(options.selected?.()) === selection;
-    for (const saved of native) bindPrivatePeer(saved, "native");
+    for (const saved of native) bindPrivatePeer(saved, initialMode === "funnel" ? "funnel" : "native");
     for (const candidate of native) {
       try {
         // Any usable native grant wins, including a deliberately restricted
@@ -163,10 +168,11 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
           candidate.token,
           initialMode === "native" ? 1000 : 1800,
         );
-        if (initialMode === "funnel") {
+        if (initialMode !== "native") {
           if (
             !device ||
             device.id !== candidate.id ||
+            (browserBoot && (!owner(device) || device.ownerGrant !== selected?.ownerGrant)) ||
             (candidate.computerId && device.computerId !== candidate.computerId) ||
             !unchanged() || !stillSaved("native", candidate)
           )
@@ -212,7 +218,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       }
       if (repair && unchanged() && candidates.some(candidate => stillSaved("browser", candidate))) await wakeBrowser();
     }
-    if (initialMode !== "native" || !unchanged()) return;
+    if (initialMode === "funnel" || !unchanged()) return;
     if (options.funnel && native.length) {
       const publicUrl = `https://${location.hostname}`;
       for (const candidate of native) {

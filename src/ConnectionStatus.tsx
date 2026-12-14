@@ -48,11 +48,11 @@ export default function ConnectionStatus({
       window.removeEventListener("offline", update);
     };
   }, []);
-  const signIn = setup?.state === "signin" && !!setup.url;
+  const approval = needsApproval;
+  const signIn = !approval && setup?.state === "signin" && !!setup.url;
   const setupError = setup?.state === "error";
   const ownerActive = !!setup && setup.state !== "ready";
-  const failure = setupError ? setup.message || "Secure access couldn’t finish." : ownerActive ? "" : error;
-  const approval = needsApproval && !ownerActive;
+  const failure = approval ? error : setupError ? setup.message || "Secure access couldn’t finish." : ownerActive ? "" : error;
   const slow = useConnectionWait(!failure && !offline && !approval && !signIn, attempt);
   const loading = connectionLoading(slow);
   const attention = offline || approval || signIn;

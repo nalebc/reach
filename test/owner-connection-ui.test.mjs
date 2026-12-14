@@ -244,7 +244,7 @@ for (const hasURL of [false, true]) test(`owner setup adopts startup's existing 
   } finally { fixture?.close(); await dom.close(); }
 });
 
-for (const scenario of ["fresh", "copied-native", "replaced-identity"]) test(`automatic setup preserves browser identity eligibility: ${scenario}`, async () => {
+for (const scenario of ["fresh", "copied-native", "replaced-identity", "expired-pair"]) test(`automatic setup preserves browser identity eligibility: ${scenario}`, async () => {
   const f = await fixture(); let observed, stop;
   try {
     const module = await f.dom.load("/src/owner-connection.ts");
@@ -273,6 +273,25 @@ for (const scenario of ["fresh", "copied-native", "replaced-identity"]) test(`au
     if (scenario !== "fresh") localStorage.setItem("reach.browser.devices", JSON.stringify([{ ...f.peer,
       token: scenario === "copied-native" ? f.peer.token : "OLD-BROWSER", browserIdentity: "0".repeat(64) }]));
     const states = [];
+    if (scenario === "expired-pair") {
+      const old = { ...f.peer, ownerGrant: "old-grant", token: "OLD-BROWSER",
+        browserIdentity: await observed.module.browserApprovalIdentity().binding() };
+      localStorage.setItem("reach.browser.devices", JSON.stringify([old]));
+      stop = module.watchOwnerEnrollment(f.peer, state => states.push(state), { deferBrowser: true });
+      await f.dom.waitFor(() => states.at(-1)?.state === "setup");
+      assert.deepEqual(JSON.parse(localStorage.getItem("reach.browser.devices")), [old]);
+      assert.equal(f.calls.some(c => c.method === "POST"), false);
+      stop();
+      stop = module.watchOwnerEnrollment(f.peer, state => states.push(state), { deferBrowser: false });
+      await f.dom.waitFor(() => states.at(-1)?.state === "ready");
+      const next = JSON.parse(localStorage.getItem("reach.browser.devices"));
+      assert.equal(next.length, 1);
+      assert.equal(next[0].ownerGrant, f.peer.ownerGrant);
+      assert.notEqual(next[0].token, old.token);
+      assert.equal(next[0].browserIdentity, old.browserIdentity);
+      assert.equal(f.auth.list().length, 2);
+      return;
+    }
     stop = module.watchOwnerEnrollment(f.peer, state => states.push(state));
     await f.dom.waitFor(() => ["ready", "error"].includes(states.at(-1)?.state), 3000);
     if (scenario !== "fresh") {

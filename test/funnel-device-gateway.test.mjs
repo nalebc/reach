@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
+import https from "node:https";
+import { build } from "esbuild";
+import { createFunnelDeviceGateway } from "../server/funnel-device.mjs";
+import { findChrome, launchChrome, openTab, testCertificate } from "./helpers/headless-chrome.mjs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -336,43 +340,48 @@ test(
     assert.equal(wsTicketRes.status, 200);
     const wsTicket = wsTicketRes.json.ticket;
 
-    const presenceMsg = await new Promise((resolve, reject) => {
-      const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${wsTicket}`, {
-        headers: {
-          Host: PUBLIC_HOST,
-          Origin: PUBLIC_ORIGIN,
-          "Tailscale-Funnel-Request": "?1",
-        },
-      });
-      ws.on("open", () => {
-        ws.send(JSON.stringify({ type: "auth", token, kind: "phone" }));
-      });
-      ws.on("message", (data) => {
-        const parsed = JSON.parse(data.toString());
-        if (parsed.type === "presence") {
-          ws.close();
-          resolve(parsed);
-        }
-      });
-      ws.on("error", reject);
-    });
-    assert.equal(presenceMsg.type, "presence");
-
-    // Reusing the same single-use WS ticket fails immediately.
-    await assert.rejects(
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${wsTicket}`, {
+    for (const origin of [PUBLIC_ORIGIN, PRIVATE_ORIGIN]) {
+      const ticket = origin === PUBLIC_ORIGIN ? wsTicket :
+        (await signedFunnel(phoneKey, "POST", "/api/device/ws-ticket", { token, body: { path: "/ws/presence" } })).json.ticket;
+      const presenceMsg = await new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${ticket}`, {
           headers: {
             Host: PUBLIC_HOST,
-            Origin: PUBLIC_ORIGIN,
+            Origin: origin,
             "Tailscale-Funnel-Request": "?1",
           },
         });
-        ws.on("open", resolve);
+        ws.on("open", () => {
+          ws.send(JSON.stringify({ type: "auth", token, kind: "phone" }));
+        });
+        ws.on("message", (data) => {
+          const parsed = JSON.parse(data.toString());
+          if (parsed.type === "presence") {
+            ws.close();
+            resolve(parsed);
+          }
+        });
         ws.on("error", reject);
-        ws.on("close", () => reject(new Error("closed")));
-      }),
-    );
+      });
+      assert.equal(presenceMsg.type, "presence");
+
+      // Reusing the same single-use WS ticket fails immediately.
+      await assert.rejects(
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${ticket}`, {
+            headers: {
+              Host: PUBLIC_HOST,
+              Origin: origin,
+              "Tailscale-Funnel-Request": "?1",
+            },
+          });
+          ws.on("open", resolve);
+          ws.on("error", reject);
+          ws.on("close", () => reject(new Error("closed")));
+        }),
+      );
+
+    }
 
     // Single-use stream ticket for chunked binary upload + download link over Funnel
     const startUpload = await signedFunnel(phoneKey, "POST", "/api/files/uploads", {
@@ -770,3 +779,42 @@ test(
     }
   },
 );
+
+test("Chrome accepts signed gateway reads from the saved private port only", {
+  skip: !process.env.CI && !findChrome() && "Chrome required", timeout: 30000,
+}, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "reach-home-origin-"));
+  const cert = await testCertificate(root, PUBLIC_HOST);
+  const calls = [];
+  const gateway = createFunnelDeviceGateway({
+    origin: PUBLIC_ORIGIN, privateHost: new URL(PRIVATE_ORIGIN).host, auth: {},
+    dispatch(req, res) {
+      calls.push(req.headers.origin);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ product: "Reach", transport: "funnel" }));
+    },
+  });
+  const server = https.createServer(cert, (req, res) => {
+    if (req.url === "/") return res.end("<!doctype html><title>Home Screen</title>");
+    if (!gateway.handle(req, res)) res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const rules = [443, 8443, 9443].map(port =>
+    `MAP ${PUBLIC_HOST}:${port} 127.0.0.1:${server.address().port}`).join(", ");
+  const chrome = await launchChrome(t, { spki: cert.spki, args: ["--host-resolver-rules=" + rules] });
+  const tab = await openTab(chrome);
+  const bundle = (await build({ stdin: { contents: 'export { funnelProbe } from "./src/device-transport.ts";', resolveDir: process.cwd() },
+    bundle: true, write: false, globalName: "fixture", platform: "browser", format: "iife" })).outputFiles[0].text;
+  for (const from of [PRIVATE_ORIGIN, PUBLIC_ORIGIN + ":9443"]) {
+    await tab.navigate(from + "/");
+    await tab.evaluate(bundle + "\nvoid 0");
+    assert.equal(await tab.evaluate(`fixture.funnelProbe("${PUBLIC_ORIGIN}", { timeoutMs: 5000 })`),
+      from === PRIVATE_ORIGIN ? "ok" : "silent");
+  }
+  assert.deepEqual(calls, [PRIVATE_ORIGIN]);
+});

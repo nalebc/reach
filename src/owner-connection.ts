@@ -288,9 +288,26 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
       if (previous) {
         if (!readPrivatePeers(target).some(candidate => candidate.token === previous.token && candidate.url === previous.url &&
             candidate.browserIdentity === previous.browserIdentity)) throw Error("Your saved connection changed. Reopen Reach to continue.");
-        const device = await fetcher(previous.url + "/api/device", {
+        const before = localStorage.getItem("reach.browser.devices");
+        const response = await fetcher(previous.url + "/api/device", {
           headers: { Authorization: `Bearer ${previous.token}` }, signal, redirect: "error", credentials: "omit", cache: "no-store",
-        }).then(responseJSON);
+        });
+        // Re-pairing can leave the previous grant's expired browser half.
+        // Replace it only after explicit setup on a newly approved native
+        // grant. The server still verifies the proof and the browser node.
+        if (response.status === 401 && !resumeOnly && peer.ownerGrant && previous.ownerGrant !== peer.ownerGrant) {
+          if (deferBrowser) { report({ state: "setup" }); return; }
+          const { connection } = await enrollment.prepare(signal);
+          if (connection !== peer.ownerGrant || !browserIdentity?.current() || !browserCurrent() ||
+              localStorage.getItem("reach.browser.devices") !== before)
+            throw Error("Your saved connection changed. Reopen Reach to continue.");
+          baseline = before;
+          await enrollment.join(signal, fetcher);
+          completed = true;
+          report({ state: "ready" });
+          return;
+        }
+        const device = await responseJSON(response);
         if ((peer.ownerGrant && device.ownerGrant !== peer.ownerGrant) || device.id !== peer.id || device.access?.kind !== "device" || !device.access.scopes?.includes("admin") ||
             (peer.computerId && device.computerId !== peer.computerId)) throw Error("Set up this browser again to restore owner access.");
         if (!browserIdentity?.current() || !browserCurrent()) throw Error("Your browser connection changed. Reopen Reach to continue.");

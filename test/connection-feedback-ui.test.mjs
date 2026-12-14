@@ -410,3 +410,52 @@ test("changing computer or losing owner access retires stale setup reports", asy
     assert.equal(fixture.starts, 2, "guest access never starts an owner enrollment");
   } finally { await view.unmount(); }
 });
+
+for (const setup of [{ state: "preparing" }, { state: "error", message: "Access expired or was revoked." },
+  { state: "signin", url: "https://login.tailscale.com/a/fixture" }]) test(`a rejected Home Screen approval wins over browser setup: ${setup.state}`, async () => {
+  let approvals = 0;
+  const view = await renderStatus({ setup, needsApproval: true, error: "Pair this device again.",
+    onConnect: () => approvals++, onSetupRetry: () => assert.fail("cannot retry a refused credential") });
+  try {
+    const page = view.container.querySelector(".connection-state");
+    assert.match(page.textContent, /Approval needed/);
+    assert.doesNotMatch(page.textContent, /out of reach|Trying again automatically/);
+    assert.equal(page.querySelector("a"), null);
+    dom.update(() => page.querySelector("button").click());
+    assert.equal(approvals, 1);
+  } finally { await view.unmount(); }
+});
+
+test("a saved phone with two expired approvals opens reapproval at its original private address", async () => {
+  const saved = { ...peer, url: "https://mac.t.ts.net:8443", platform: "darwin" };
+  dom.window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  dom.window.HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const socket = globalThis.WebSocket;
+  globalThis.WebSocket = class { close() {} send() {} };
+  const fixture = ownerFixture({ state: "error", message: "Access expired or was revoked." });
+  const browser = JSON.stringify([{ ...saved, token: "OTHER" }]);
+  let view;
+  try {
+    deviceResponse = () => Response.json({ error: "Access expired or was revoked." }, { status: 401 });
+    localStorage.setItem("reach.devices", JSON.stringify([saved]));
+    localStorage.setItem("reach.browser.devices", browser);
+    localStorage.setItem("reach.active", saved.id);
+    localStorage.setItem("reach.ways", "1");
+    sessionStorage.setItem("reach.arrival.v1", "seen");
+    const { default: App } = await dom.load("/src/App.tsx");
+    view = await dom.render(React.createElement(App));
+    const action = await dom.waitFor(() => view.container.querySelector(".connection-state-actions button"));
+    assert.equal(action.textContent, "Connect again");
+    assert.equal(fixture.starts, 0, "an expired credential must not restart standby enrollment");
+    dom.update(() => action.click());
+    const input = await dom.waitFor(() => dom.document.querySelector('.pair-sheet input[type="url"]'));
+    assert.equal(input.value, saved.url);
+    assert.equal(localStorage.getItem("reach.browser.devices"), browser);
+    assert.equal(JSON.parse(localStorage.getItem("reach.devices"))[0].token, saved.token);
+  } finally {
+    await view?.unmount();
+    globalThis.WebSocket = socket;
+    deviceResponse = undefined;
+    localStorage.removeItem("reach.browser.devices");
+  }
+});
