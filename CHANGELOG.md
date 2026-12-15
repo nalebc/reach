@@ -10,8 +10,9 @@ release notes, so date the heading before tagging.
 
 ## [0.6.2] — 2026-12-14
 
-- A saved Home Screen shortcut now offers **Connect again** when access expires. Reapprove on the computer and keep the same shortcut. If the previous browser approval expired too, finish Browser access in Settings.
+- A saved Home Screen shortcut now offers **Connect again** when access expires. Reapprove on the computer and keep the same shortcut. Browser setup starts during pairing. Finish the one-time sign-in on Home if prompted.
 - Repeated changes between private Tailscale and the signed Funnel gateway keep the same workspace, including when the shortcut uses the private port. A failed browser node startup no longer blocks the gateway.
+- Concurrent tabs now share the same device key. Reach retries interrupted browser storage without replacing a saved key with a temporary one.
 - The signed gateway accepts the configured private page origin for signed requests and ticketed sockets. Reach checks the key registration receipt before remembering that fallback is ready.
 - After wake, a reachable computer that rejects the native credential can still accept the separately approved browser for the same owner grant.
 - Windows bounds slow focus reads so they cannot hold the input queue for seconds during a double-tap.

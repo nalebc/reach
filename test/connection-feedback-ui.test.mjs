@@ -10,7 +10,13 @@ before(async () => {
   dom = await startDom({
     url: "https://mac.t.ts.net/",
     fakes: { "src/owner-connection.ts": "test/dom/fakes/owner-enrollment.mjs" },
-    routes: { "/api/device": () => deviceResponse?.() || {} },
+    routes: {
+      "/api/device": () => deviceResponse?.() || {},
+      "/api/auth/method": () => ({ method: "tailscale", eligible: true }),
+      "/api/auth/requests": () => ({ id: "new", secret: "demo", expiresAt: Date.now() + 60000 }),
+      "/api/auth/requests/new": () => ({ status: "approved", device: { id: "mac", name: "Studio-Mac", platform: "darwin" }, token: "NEW" }),
+      "/api/terminals": () => [], "/api/chats": () => [], "/api/handoffs": () => [],
+    },
   });
   React = dom.React;
   Object.defineProperty(dom.window.navigator, "onLine", { configurable: true, get: () => online });
@@ -452,6 +458,21 @@ test("a saved phone with two expired approvals opens reapproval at its original 
     assert.equal(input.value, saved.url);
     assert.equal(localStorage.getItem("reach.browser.devices"), browser);
     assert.equal(JSON.parse(localStorage.getItem("reach.devices"))[0].token, saved.token);
+    const connect = await dom.waitFor(() => [...dom.document.querySelectorAll(".pair-sheet button")].find(b =>
+      !b.disabled && b.textContent.includes("Connect to this computer")));
+    fixture.state = { state: "signin", url: "https://login.tailscale.com/a/fixture" };
+    deviceResponse = () => ({ ...device, platform: "darwin", ownerGrant: "new-grant",
+      roots: [], memory: { total: 1, free: 1 }, network: { connected: true, peers: [] }, capabilities: {} });
+    dom.update(() => connect.click());
+    await dom.waitFor(() => fixture.starts === 1);
+    assert.equal(fixture.options.deferBrowser, false, "new approval starts the browser half without a visit to Settings");
+    assert.equal(fixture.options.resumeOnly, false);
+    assert.equal(JSON.parse(localStorage.getItem("reach.devices"))[0].token, "NEW");
+    assert.equal(localStorage.getItem("reach.browser.devices"), browser, "native approval cannot overwrite the other identity");
+    const signin = await dom.waitFor(() => view.container.querySelector(".page-overview .owner-connection-setup[open] a"));
+    assert.equal(signin.href, fixture.state.url);
+    dom.update(() => fixture.update({ state: "ready" }));
+    assert.equal(view.container.querySelector(".owner-connection-setup"), null);
   } finally {
     await view?.unmount();
     globalThis.WebSocket = socket;

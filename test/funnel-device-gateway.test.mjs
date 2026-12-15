@@ -819,3 +819,68 @@ test("Chrome accepts signed gateway reads from the saved private port only", {
   }
   assert.deepEqual(calls, [PRIVATE_ORIGIN]);
 });
+
+test("Chrome keeps one signing identity across concurrent tabs and transient storage loss", {
+  skip: !process.env.CI && !findChrome() && "Chrome required", timeout: 30000,
+}, async t => {
+  const certDir = await fs.mkdtemp(path.join(os.tmpdir(), "reach-identity-"));
+  const cert = await testCertificate(certDir, PUBLIC_HOST);
+  const server = https.createServer(cert, (_, res) => res.end("<!doctype html><title>Storage</title>"));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(certDir, { recursive: true, force: true });
+  });
+  const chrome = await launchChrome(t, { spki: cert.spki, args: [
+    "--host-resolver-rules=MAP " + PUBLIC_HOST + ":8443 127.0.0.1:" + server.address().port,
+  ] });
+  const bundle = (await build({ stdin: { contents: `
+    export { ensureDeviceKey, ensureFunnelKeyBound } from "./src/device-transport.ts";
+    export { browserOwnerKeys } from "./src/owner-connection.ts";
+  `, resolveDir: process.cwd() }, bundle: true, write: false, globalName: "fixture",
+    platform: "browser", format: "iife" })).outputFiles[0].text;
+  async function open() {
+    const page = await openTab(chrome);
+    await page.navigate(PRIVATE_ORIGIN + "/");
+    await page.evaluate(bundle + "\nvoid 0");
+    return page;
+  }
+  const first = await open(), second = await open();
+  const thumb = "fixture.ensureDeviceKey().then(key => key.thumbprint)";
+  const [a, b] = await Promise.all([first.evaluate(thumb), second.evaluate(thumb)]);
+  assert.equal(a === b, true, "concurrent stores agree");
+  const tab = await open();
+  const state = await tab.evaluate(`(async () => {
+    const original = indexedDB.open.bind(indexedDB);
+    let denied = true, posts = 0, retries = 0;
+    const nonces = new Set();
+    indexedDB.open = (...args) => {
+      if (denied) throw new DOMException("Suspended", "InvalidStateError");
+      return original(...args);
+    };
+    const saved = { id: "mac", url: location.origin, token: "TEST" };
+    const bind = () => fixture.ensureFunnelKeyBound(saved, undefined, () => retries++);
+    window.fetch = async (_, init) => {
+      posts++;
+      if (String(_) !== location.origin + "/api/device/funnel-key") throw Error("Unexpected key destination");
+      nonces.add(JSON.parse(init.body).nonce);
+      if (posts === 1) return new Response("", {status:404});
+      if (posts === 2) return Response.json({ok:true, keyThumbprint:"different"});
+      const key = JSON.parse(init.body).publicKey;
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(key)));
+      const keyThumbprint = btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+      return Response.json({ok:true, keyThumbprint});
+    };
+    const failed = await fixture.browserOwnerKeys.pair("mac").then(() => false, () => true);
+    await bind();
+    const blockedPosts = posts;
+    denied = false;
+    const recovered = await fixture.browserOwnerKeys.pair("mac").then(() => true, () => false);
+    const bound = [await bind(), await bind(), await bind(), await bind()];
+    return { failed, recovered, blockedPosts, retries, bound, posts, nonces: nonces.size };
+  })()`);
+  assert.deepEqual(state, { failed: true, recovered: true, blockedPosts: 0, retries: 2, bound: [false, false, true, true], posts: 3, nonces: 3 });
+  assert.equal(await tab.evaluate(thumb) === a, true, "recovery reuses the previously enrolled key");
+  assert.equal(await (await open()).evaluate(thumb) === a, true, "a reload keeps the same key");
+});

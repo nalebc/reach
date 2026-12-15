@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import DesktopSurface from "../../src/DesktopSurface";
 import { createPrivateRecovery } from "../../src/app-watch";
 import { browserApprovalIdentity } from "../../src/browser-node";
+import { ensureDeviceKey } from "../../src/device-transport";
 import { browserOwnerKeys } from "../../src/owner-connection";
 
 async function exercise() {
@@ -19,6 +20,16 @@ async function exercise() {
     const bytes = new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
     localStorage.setItem("reach.tailnet:" + key, Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(""));
   }
+  // Exercise an interrupted storage open in WebKit, then use real
+  // IndexedDB and WebCrypto to verify that the same page can recover.
+  const open = indexedDB.open;
+  indexedDB.open = () => { throw new DOMException("Suspended", "InvalidStateError"); };
+  try {
+    if ((await ensureDeviceKey()).persistent) throw Error("volatile key registered");
+    const failed = await browserOwnerKeys.pair("fixture").then(() => false, () => true);
+    if (!failed) throw Error("blocked storage unexpectedly available");
+  } finally { indexedDB.open = open; }
+  if (!(await ensureDeviceKey(true)).persistent) throw Error("device storage did not recover");
   const pair = await browserOwnerKeys.pair("fixture");
   const again = await browserOwnerKeys.pair("fixture");
   const data = new TextEncoder().encode("fixture");

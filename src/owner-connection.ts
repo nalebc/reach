@@ -1,3 +1,4 @@
+import { keyTransaction } from "./key-transaction";
 import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode, type WakeTrigger } from "./tailnet-transport";
 import { ownerBrowserNode, browserApprovalIdentity, browserNodeIdentityCurrent, browserPeerEligible, savedBrowserProfile } from "./browser-node";
 import { compactPeers, peerFetch, readPrivatePeers, upsertPeer, type Peer } from "./api";
@@ -7,25 +8,15 @@ import { offlineBootstrap, prepareOfflineShell } from "./offline-shell";
 type Keys = { pair: CryptoKeyPair; candidates: Record<string, string>; registrations?: Record<string, string> };
 export type OwnerSetup = { state: "setup" | "preparing" | "signin" | "ready" | "error"; url?: string; message?: string };
 const encoded = (value: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-let database: Promise<IDBDatabase> | undefined;
-const db = () => database ||= new Promise((resolve, reject) => {
-  const request = indexedDB.open("reach-owner-connection", 1);
-  request.onupgradeneeded = () => request.result.createObjectStore("keys");
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(Error("Enable browser storage to save your owner connection."));
-});
-async function updateKeys<T>(key: string, update: (value?: Keys) => { value: Keys; result: T }): Promise<T> {
-  const store = await db();
-  return new Promise((resolve, reject) => {
-    const transaction = store.transaction("keys", "readwrite"), records = transaction.objectStore("keys");
+function updateKeys<T>(key: string, update: (value?: Keys) => { value: Keys; result: T }): Promise<T> {
+  return keyTransaction("reach-owner-connection", "keys", 3000, records => {
     const read = records.get(key);
     let result: T;
     read.onsuccess = () => {
       try { const next = update(read.result); result = next.result; records.put(next.value, key); }
-      catch { transaction.abort(); }
+      catch { records.transaction.abort(); }
     };
-    transaction.oncomplete = () => resolve(result);
-    transaction.onerror = transaction.onabort = () => reject(Error("This browser could not save its owner connection. Enable browser storage and try again."));
+    return () => result;
   });
 }
 export const browserOwnerKeys = {

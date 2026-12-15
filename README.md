@@ -88,7 +88,7 @@ Open Reach in your phone's browser for high-quality screen sharing and smooth, r
 
 For the best connection, use the Tailscale app on your phone: it enables a direct device-to-device path when your network allows it. Browser sign-in also works through an encrypted relay. No Reach phone app or Reach account needed.
 
-**Finish private browser access.** If you connected with the Tailscale app, open Reach settings on that phone, expand **Browser access**, and choose **Set up private browser access**. Complete the one-time sign-in and return to Reach. The reminder clears after verification. Use this same step for a phone approved before browser setup was available. Keep your original bookmark. Reach automatically prefers the app and switches to the approved browser connection if the app goes offline.
+**Finish private browser access.** After you approve a phone using the Tailscale app, Reach starts browser setup automatically. If prompted on Home, sign in once and return to Reach. The reminder clears after verification. For an older pairing or interrupted setup, open **Settings → Browser access → Set up private browser access**. Keep your original bookmark. Reach automatically prefers the app and switches to the approved browser connection if the app goes offline.
 
 ## Move chats between Claude and Codex
 

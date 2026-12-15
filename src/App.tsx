@@ -836,9 +836,16 @@ function ReachWorkspace() {
         navigate("screen", { detail: true });
       }
     : undefined;
+  // Only the owner who just completed pairing gets first-run setup.
+  // Opening an old shortcut or joining a fleet cannot opt another peer in.
+  const [newPair, setNewPair] = useState("");
+  useEffect(() => {
+    if (newPair && newPair !== peerKey) setNewPair("");
+  }, [newPair, peerKey]);
   const paired = (p: Peer) => {
     const next = upsertPeer(peers, { ...p, pairedAt: Date.now() });
     savePeers(next);
+    setNewPair(`${p.id}:${p.url}:${p.token}`);
     setPeers(next);
     setActive(p.id);
     localStorage.setItem(activeKey(),p.id);
@@ -901,7 +908,9 @@ function ReachWorkspace() {
     if (kind === "terminal" ? features.terminal : features.codex)
       setNewSession({ kind, path, root });
   };
+  const onboarding = !!peerKey && newPair === peerKey && !!device && !guestPeers();
   const ownerConnection = useOwnerConnection(peer, device, {
+    onboarding,
     beginBrowser: beginBrowserApproval,
     reconnect: !device && !loading && !!error && !connectionDenied && !guestPeers(),
   });
@@ -1114,6 +1123,9 @@ function ReachWorkspace() {
                 />
             ) : device && peer && pageAccessible(page, features) ? (
               <>
+                {onboarding && features.owner && page === "overview" && (
+                  <OwnerSetupNotice expanded setup={ownerConnection.setup} onRetry={ownerConnection.retry} />
+                )}
                 {(!mobileOrder.includes(page) || (page === "screen" && pageAt.current > 1)) && (
                   <button className="workspace-back" aria-label="Back to previous view" onClick={goBack}>
                     <ChevronLeft size={18} />Back

@@ -1,3 +1,4 @@
+import { keyTransaction } from "./key-transaction";
 import { nativeBrowser, nativeBrowserFetch } from "./native-browser";
 import { installFunnelTransport, privatePeerWay, privateWay, type PrivateWay } from "./tailnet-transport";
 
@@ -12,6 +13,7 @@ export type DeviceKeyMaterial = {
   pair: CryptoKeyPair;
   jwk: DeviceJwk;
   thumbprint: string;
+  persistent: boolean;
 };
 
 const DB_NAME = "reach-device-keys";
@@ -55,74 +57,22 @@ function validKeyPair(pair: unknown): pair is CryptoKeyPair {
   );
 }
 
-function withStorageTimeout<T>(promise: Promise<T>, ms = 1500): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("IndexedDB timed out after suspension")),
-      ms,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
+// Serialize first use across tabs. A failed read is never permission to
+// replace the enrolled private key. Only an empty slot may be populated.
+async function storedKeyPair(candidate: CryptoKeyPair): Promise<CryptoKeyPair> {
+  return keyTransaction(DB_NAME, STORE_NAME, 1500, store => {
+    const read = store.get(KEY_ID);
+    let pair = candidate;
+    read.onsuccess = () => {
+      if (validKeyPair(read.result)) pair = read.result;
+      else if (read.result === undefined) store.add(candidate, KEY_ID);
+      else store.transaction.abort();
+    };
+    return () => pair;
   });
 }
 
-async function openKeyDb(): Promise<IDBDatabase> {
-  if (typeof indexedDB === "undefined") throw new Error("IndexedDB unavailable");
-  return withStorageTimeout(
-    new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains(STORE_NAME))
-          req.result.createObjectStore(STORE_NAME);
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
-      req.onblocked = () => reject(new Error("IndexedDB blocked"));
-    }),
-  );
-}
-
-async function readStoredKeyPair(): Promise<CryptoKeyPair | null> {
-  const db = await openKeyDb();
-  try {
-    return await withStorageTimeout(
-      new Promise<CryptoKeyPair | null>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readonly");
-        const req = tx.objectStore(STORE_NAME).get(KEY_ID);
-        tx.oncomplete = () => resolve(validKeyPair(req.result) ? req.result : null);
-        tx.onerror = tx.onabort = () => reject(tx.error || new Error("IndexedDB read failed"));
-      }),
-    );
-  } finally {
-    db.close();
-  }
-}
-
-async function writeStoredKeyPair(pair: CryptoKeyPair): Promise<void> {
-  const db = await openKeyDb();
-  try {
-    await withStorageTimeout(
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.objectStore(STORE_NAME).put(pair, KEY_ID);
-        tx.oncomplete = () => resolve();
-        tx.onerror = tx.onabort = () => reject(tx.error || new Error("IndexedDB write failed"));
-      }),
-    );
-  } finally {
-    db.close();
-  }
-}
-
-async function materializeKey(pair: CryptoKeyPair): Promise<DeviceKeyMaterial> {
+async function materializeKey(pair: CryptoKeyPair, persistent: boolean): Promise<DeviceKeyMaterial> {
   const exported = await crypto.subtle.exportKey("jwk", pair.publicKey);
   if (exported.kty !== "EC" || exported.crv !== "P-256" || !exported.x || !exported.y)
     throw new Error("Invalid exported P-256 key.");
@@ -136,37 +86,33 @@ async function materializeKey(pair: CryptoKeyPair): Promise<DeviceKeyMaterial> {
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(jwk)),
   );
-  return { pair, jwk, thumbprint: base64url(digest) };
+  return { pair, jwk, persistent, thumbprint: base64url(digest) };
 }
 
-export function ensureDeviceKey(): Promise<DeviceKeyMaterial> {
-  if (cachedKeyPromise) return cachedKeyPromise;
+let temporaryPair: CryptoKeyPair | undefined;
+
+let retryStorageAt = Infinity;
+export function ensureDeviceKey(retryStorage = false): Promise<DeviceKeyMaterial> {
+  if (cachedKeyPromise && (retryStorageAt === Infinity || (!retryStorage && Date.now() < retryStorageAt)))
+    return cachedKeyPromise;
+  retryStorageAt = Infinity;
   cachedKeyPromise = (async () => {
-    let pair: CryptoKeyPair | null = null;
+    const candidate = temporaryPair || await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"],
+    );
+    let pair;
     try {
-      pair = await readStoredKeyPair();
+      pair = await storedKeyPair(candidate);
+      temporaryPair = undefined;
     } catch {
-      pair = null;
+      // A suspended browser may still sign a probe. This temporary identity
+      // must never displace the key bound to an existing native approval.
+      temporaryPair = pair = candidate;
+      retryStorageAt = Date.now() + 5000;
     }
-    if (!pair) {
-      pair = await crypto.subtle.generateKey(
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["sign", "verify"],
-      );
-      try {
-        await writeStoredKeyPair(pair);
-        const reread = await readStoredKeyPair();
-        if (reread) pair = reread;
-      } catch {
-        /* Private browsing or blocked storage keeps the key in memory for this visit. */
-      }
-    }
-    return materializeKey(pair);
+    return materializeKey(pair, !temporaryPair);
   })();
-  cachedKeyPromise.catch(() => {
-    cachedKeyPromise = null;
-  });
+  cachedKeyPromise.catch(() => { cachedKeyPromise = null; });
   return cachedKeyPromise;
 }
 
@@ -716,7 +662,12 @@ export async function ensureFunnelKeyBound(peer: {
   const cacheId = `${peer.id}:${peer.token}`;
   if (boundFunnelPeers.has(cacheId)) return true;
   try {
-    const key = await ensureDeviceKey();
+    // Retry a failed storage open before registering any device key.
+    const key = await ensureDeviceKey(true);
+    if (!key.persistent) {
+      if (!signal?.aborted) unavailable?.();
+      return false;
+    }
     if (privateWay() !== "native" || privatePeerWay(peer) === "browser")
       return false;
     const issuedAt = Date.now();
