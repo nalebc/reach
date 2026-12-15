@@ -504,3 +504,30 @@ test("Windows: a Reach watches for its stop request in its folder and, by its id
   assert.equal(stops, 1);
   assert.equal(fs.existsSync(personal), false);
 });
+
+test("the guarded npm runner keeps inherited state outside disposable checkouts", t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "reach-test-state-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const live = path.join(temp, "existing");
+  const fixture = path.join(temp, "checkout");
+  fs.mkdirSync(live);
+  fs.writeFileSync(path.join(live, "preferences.json"), "unchanged");
+  const probe = path.join(temp, "state.test.mjs");
+  fs.writeFileSync(probe, `
+    import fs from "node:fs";
+    import path from "node:path";
+    import { stateDir } from ${JSON.stringify(new URL("../scripts/home.mjs", import.meta.url).href)};
+    const state = stateDir(${JSON.stringify(fixture)});
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(state, "preferences.json"), "fixture");
+    if (process.env.REACH_DATA || process.env.REACH_CREDENTIAL || process.env.REACH_AGENT_HOME || process.env.REACH_ROOTS)
+      throw Error("Inherited state override reached a test");
+  `);
+  const env = { ...process.env, REACH_HOME: live, REACH_DATA: live, REACH_CREDENTIAL: live,
+    REACH_ROOTS: live, REACH_AGENT_HOME: live };
+  delete env.NODE_TEST_CONTEXT;
+  execFileSync(process.execPath, [process.env.npm_execpath, "run", "test:file", "--", probe],
+    { env, timeout: 30000, stdio: "pipe" });
+  assert.equal(fs.readFileSync(path.join(live, "preferences.json"), "utf8"), "unchanged");
+  assert.equal(fs.readFileSync(path.join(fixture, ".reach", "preferences.json"), "utf8"), "fixture");
+});

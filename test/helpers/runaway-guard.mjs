@@ -3,6 +3,15 @@ import { spawn } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { inspect, isDeepStrictEqual } from "node:util";
 
+// The CLI exports state overrides to its children. An inherited override
+// redirects even a temporary source checkout to the user's real files.
+// Clear these before any test imports application code. Child fixtures
+// that need a custom location set it explicitly after this preload.
+if (process.env.NODE_TEST_CONTEXT) {
+  for (const key of ["REACH_HOME", "REACH_DATA", "REACH_AGENT_HOME", "REACH_CREDENTIAL", "REACH_ROOTS"])
+    delete process.env[key];
+}
+
 // A test must never be able to take the Mac down. On Oct 9 three UI test
 // processes grew to 39, 36 and 6 GB within four minutes; macOS compressed
 // and swapped until WindowServer stopped answering, its watchdog killed it,
