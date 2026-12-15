@@ -121,7 +121,7 @@ test("an agent: more or less in its folders, never the screen, apps or access", 
 });
 
 test("less access ends at once: an open terminal is cut, and the phone hears the change live", async (t) => {
-  const { call, work, invite, change, socket } = await start(t);
+  const { reach, call, work, invite, change, socket } = await start(t);
   const ali = await invite({ folders: work, terminal: true });
   const presence = await socket("/ws/presence", { type: "auth", token: ali.token, kind: "phone" });
   await waitFor(() => presence.messages.some((m) => m.changes?.access));
@@ -146,7 +146,12 @@ test("less access ends at once: an open terminal is cut, and the phone hears the
   assert.equal(files.ws.readyState, WebSocket.OPEN);
   presence.ws.close();
   files.ws.close();
-  await call(`/api/terminals/${shell.body.id}`, { token: ali.token, method: "DELETE" }).catch(() => {});
+  // The guest no longer has terminal permission. Retire the fixture from
+  // the host and verify the native exit instead of ignoring a denied DELETE.
+  const session = reach.terminals.get(shell.body.id);
+  await reach.terminals.close(shell.body.id);
+  await Promise.all([presence.closed, files.closed]);
+  assert.equal(session.status, "exited");
 });
 
 test("a full-access guest can't change anyone's access, its own included", async (t) => {

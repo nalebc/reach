@@ -131,7 +131,7 @@ namespace System.Windows.Automation {
  }
 }
 `;
-    const focus = source.match(/function Stop-Reach[^\n]*\n/)[0] + ["Get-ReachFocusedTextElement", "Get-ReachTextTarget", "Assert-ReachTypingTarget"]
+    const focus = source.match(/function Stop-Reach[^\n]*\n/)[0] + ["Get-ReachTextTarget", "Assert-ReachTypingTarget"]
       .map((name) => source.match(new RegExp(`function ${name}[^\\n]*\\n[\\s\\S]*?\\r?\\n}\\r?\\n`))[0]).join("\n");
     const refusal = source.match(/public class ReachRefusal[^\n]*/)[0];
     // This fixture replaces only the point-provider API, and the window
@@ -292,7 +292,13 @@ Check $true ($refused -is [ReachRefusal])
 $fresh=Get-ReachTextTarget $p $screen
 Check $true $fresh.editable
 Check $true ($fresh.focus -ne $old.focus)
+# A delayed confirmation of the same typing target must not lose edits.
+[System.Windows.Automation.AutomationElement]::FocusDelay=400
 Assert-ReachTypingTarget $fresh.focus
+$edit.Runtime=84
+$refused=$null;try{Assert-ReachTypingTarget $fresh.focus}catch{$refused=$_.Exception}
+Check $true ($refused -is [ReachRefusal])
+[System.Windows.Automation.AutomationElement]::FocusDelay=0
 # Timed-out provider calls cannot accumulate behind later fingers or publish
 # stale results. They continue only as one read-only background worker.
 [System.Windows.Automation.AutomationElement]::Delay=800

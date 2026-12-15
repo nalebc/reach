@@ -335,6 +335,14 @@ public class ReachDesktopFieldProbe {
   }
   return null;
  }
+ // An edit already in progress must verify the current target in order.
+ // A slow answer is not evidence that the user changed fields.
+ public static string TypingRuntime(){
+  var element=FocusedField();
+  if(element==null)return null;
+  var runtime=element.GetRuntimeId();
+  return runtime==null || runtime.Length==0 ? null : String.Join("-",runtime);
+ }
  public static FocusInfo Focus(bool checkPoint,double x,double y){lock(gate){
   if(worker!=null && worker.IsAlive)return null;
   FocusInfo result=null;
@@ -377,16 +385,13 @@ $typingRuntime=''
 function Stop-Reach($message) {throw (New-Object ReachRefusal $message)}
 # The field the keyboard types into: what the probe and the field map call
 # a field (ReachDesktopFieldProbe::Editable), or the console in front.
-function Get-ReachFocusedTextElement {
- return [ReachDesktopFieldProbe]::Focus($false,0,0)
-}
 function Get-ReachTextTarget($payload,$screen) {
  try {
   if($payload.PSObject.Properties.Name -contains 'x') {
    $b=$screen.Bounds
    $x=$b.X+$payload.x*($b.Width-1);$y=$b.Y+$payload.y*($b.Height-1)
    $info=[ReachDesktopFieldProbe]::Focus($true,$x,$y)
-  } else {$info=Get-ReachFocusedTextElement}
+  } else {$info=[ReachDesktopFieldProbe]::Focus($false,0,0)}
   if(!$info){throw 'No focused element'}
   $runtime=$info.Runtime
   if($runtime -ne $script:typingRuntime -or !$script:typingToken){$script:typingRuntime=$runtime;$script:typingToken=[Guid]::NewGuid().ToString()}
@@ -394,8 +399,11 @@ function Get-ReachTextTarget($payload,$screen) {
  } catch {$script:typingRuntime='';$script:typingToken='';return @{editable=$false}}
 }
 function Assert-ReachTypingTarget($token) {
- $element=Get-ReachFocusedTextElement
- if(!$token -or $token -ne $script:typingToken -or !$element -or $element.Runtime -ne $script:typingRuntime){Stop-Reach 'Typing target changed. Tap the field again.'}
+ $runtime=$null
+ if($token -and $token -ceq $script:typingToken){
+  try {$runtime=[ReachDesktopFieldProbe]::TypingRuntime()} catch {}
+ }
+ if(!$runtime -or $runtime -ne $script:typingRuntime){Stop-Reach 'Typing target changed. Tap the field again.'}
 }
 # Whether the clipboard holds a copy its app asked Windows to keep private:
 # ExcludeClipboardContentFromMonitorProcessing, or CanIncludeInClipboardHistory
