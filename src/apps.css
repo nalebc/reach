@@ -20,7 +20,7 @@
   color: #91a698;
 }
 .apps-search:focus-within {
-  border-color: #b9efd473;
+  border-color: #a9c6ef73;
 }
 .apps-search input {
   flex: 1;
@@ -94,7 +94,7 @@
   transform: scale(0.92);
 }
 .app-tile:focus-visible {
-  outline: 2px solid #b9efd480;
+  outline: 2px solid #a9c6ef80;
   outline-offset: 2px;
 }
 .app-tile:disabled {
@@ -124,7 +124,7 @@
 }
 @media (hover: hover) {
   .app-tile:hover {
-    background: #b9efd40a;
+    background: #a9c6ef0a;
   }
 }
 .app-tile.skeleton .app-tile-logo {

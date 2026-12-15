@@ -1,0 +1,77 @@
+.pin-editor {
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: var(--r-lg);
+  padding: 0 16px;
+}
+.pin-editor summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  list-style: none;
+  cursor: pointer;
+}
+.pin-editor summary::-webkit-details-marker {
+  display: none;
+}
+.pin-editor summary span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pin-editor summary::after {
+  content: "›";
+  color: var(--muted);
+  font-size: 22px;
+}
+.pin-editor[open] summary::after {
+  transform: rotate(90deg);
+}
+.pin-editor p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+.pin-editor div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding-bottom: 12px;
+}
+.pin-editor button,
+.screen-pins button {
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pin-editor button[aria-pressed="true"] {
+  border-color: var(--action);
+  background: var(--accent-wash);
+  color: var(--action);
+}
+.pin-editor button:disabled,
+.screen-pins button:disabled {
+  opacity: 0.5;
+}
+.screen-pins {
+  display: flex;
+  max-width: 100%;
+  gap: 4px;
+  pointer-events: auto;
+}
+.screen-pins button {
+  flex: 1 1 auto;
+  font-size: 12px;
+  box-shadow: 0 2px 9px #0005;
+}
+.screen-pins button:active {
+  background: var(--action);
+  color: var(--action-ink);
+}

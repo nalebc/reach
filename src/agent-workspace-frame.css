@@ -3,9 +3,9 @@
   --aw-panel: #19211c;
   --aw-raised: #202a23;
   --aw-line: #ffffff12;
-  --aw-text: #edf2ee;
-  --aw-muted: #a0afa4;
-  --aw-accent: #b9efd4;
+  --aw-text: #ececee;
+  --aw-muted: #adadb3;
+  --aw-accent: #a9c6ef;
   --ag-text: var(--aw-text);
   --ag-muted: var(--aw-muted);
   --ag-ink: var(--aw-text);
@@ -127,7 +127,7 @@
 }
 .aw-nav button[aria-current="page"],
 .aw-more > summary.is-current {
-  background: #b9efd410;
+  background: #a9c6ef10;
   color: var(--aw-accent);
 }
 .aw-more {

@@ -98,7 +98,7 @@
   transition: background 0.12s ease;
 }
 .terminal-row.current {
-  background: color-mix(in srgb, var(--lime, #b9efd4) 8%, transparent);
+  background: color-mix(in srgb, var(--lime, #a9c6ef) 8%, transparent);
 }
 .terminal-row-main {
   flex: 1;
@@ -126,7 +126,7 @@
   color: #dfe8e2;
 }
 .terminal-row.current .terminal-glyph {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .terminal-row-icon {
   flex: 0 0 auto;
@@ -159,7 +159,7 @@
 }
 .terminal-row-check {
   flex: 0 0 auto;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .terminal-row-action {
   flex: 0 0 auto;
@@ -187,7 +187,7 @@
   border-radius: var(--r-sm);
   background: linear-gradient(160deg, #26332b, #141b17);
   box-shadow: inset 0 0 0 1px #ffffff1a;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .terminal-glyph.quiet {
   color: #e9f0ec;
@@ -215,9 +215,9 @@
   width: 100%;
   margin-top: 12px;
   padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--lime, #b9efd4) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lime, #a9c6ef) 35%, transparent);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--lime, #b9efd4) 9%, #0c110f);
+  background: color-mix(in srgb, var(--lime, #a9c6ef) 9%, #101011);
   color: #e9f0ec;
   font:
     500 13px/1.35 system-ui,
@@ -234,10 +234,10 @@
   height: 10px;
   transform: rotate(45deg);
   border-top: 1px solid
-    color-mix(in srgb, var(--lime, #b9efd4) 35%, transparent);
+    color-mix(in srgb, var(--lime, #a9c6ef) 35%, transparent);
   border-left: 1px solid
-    color-mix(in srgb, var(--lime, #b9efd4) 35%, transparent);
-  background: color-mix(in srgb, var(--lime, #b9efd4) 9%, #0c110f);
+    color-mix(in srgb, var(--lime, #a9c6ef) 35%, transparent);
+  background: color-mix(in srgb, var(--lime, #a9c6ef) 9%, #101011);
 }
 .terminal-quick button.hinted .terminal-glyph {
   animation: terminal-hint-pulse 1.8s ease-out infinite;
@@ -252,7 +252,7 @@
   0% {
     box-shadow:
       inset 0 0 0 1px #ffffff1a,
-      0 0 0 0 color-mix(in srgb, var(--lime, #b9efd4) 45%, transparent);
+      0 0 0 0 color-mix(in srgb, var(--lime, #a9c6ef) 45%, transparent);
   }
   70%,
   100% {

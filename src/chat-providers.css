@@ -65,7 +65,7 @@
   flex-shrink: 0;
 }
 .cp-dot.ok {
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
 }
 .cp-dot.warn {
   background: #e0b24a;
@@ -132,7 +132,7 @@
   flex: 1;
 }
 .cp-check {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .cp-card small {
   font-size: 11px;
@@ -152,7 +152,7 @@
 .cp-link {
   border: 0;
   background: none;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
   font-size: 13px;
   cursor: pointer;
 }
@@ -190,7 +190,7 @@
   padding: 10px 16px;
   border-radius: var(--r-pill);
   border: 0;
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: var(--lime-ink, #0f1b15);
   font-size: 14px;
   font-weight: 600;
@@ -208,7 +208,7 @@
 .cp-status {
   margin: 0;
   font-size: 12px;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .cp-quick {
   display: flex;

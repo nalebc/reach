@@ -30,6 +30,7 @@ import { PauseButton } from "./PauseControl";
 import { computerWord, pausedIn } from "./pause";
 import HomeStories from "./HomeStories";
 import { ShortcutLifeContext, type ShortcutLife } from "./ToolsPage";
+import { ContinueWork, type WorkItem } from "./WorkspaceSearch";
 import { outcomeNeeds } from "./outcome-navigation";
 import type { Workflow } from "./Workflows";
 import "./home-live.css";
@@ -72,6 +73,7 @@ export function useOnScreen(ref: { current: Element | null }, graceMs = 5000) {
 
 export default function HomeLive({
   features,
+  work = [],
   pinnedTools,
   device,
   peer,
@@ -96,6 +98,7 @@ export default function HomeLive({
   toast,
 }: {
   features: WorkspaceCapabilities;
+  work?: WorkItem[];
   pinnedTools?: ReactNode;
   device: Device;
   peer: Peer;
@@ -397,6 +400,8 @@ export default function HomeLive({
         </div>
       </section>
 
+      <ContinueWork items={work} />
+
       {/* What's running on the computer, as circles that turn while they
           work: one tap opens it. */}
       {openTerminal && openMacTab && (
@@ -412,6 +417,7 @@ export default function HomeLive({
           openTerminal={openTerminal}
           openMacTab={openMacTab}
           openAgentSession={openAgentSession}
+          resumed={work}
           onStart={() => navigate("terminal")}
           onTerminalWorking={setTerminalWorking}
         />

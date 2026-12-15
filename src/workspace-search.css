@@ -1,0 +1,91 @@
+.app-shell .main-shell .topbar-right > .workspace-search {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--text);
+}
+.screen-popup.reach-search {
+  width: min(510px, calc(100% - 24px));
+  background: var(--panel);
+}
+.reach-search input {
+  width: 100%;
+  padding: 12px;
+  font-size: 16px;
+  border: 1px solid var(--border);
+}
+.reach-results {
+  max-height: min(52dvh, 460px);
+  overflow: auto;
+  margin-top: 10px;
+}
+.resume-work {
+  min-width: 0;
+}
+.resume-work h2 {
+  font-size: 16px;
+  letter-spacing: -0.3px;
+  margin: 0 0 12px;
+}
+.resume-work > div {
+  padding: 3px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.resume-work button,
+.reach-results button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  width: 100%;
+  padding: 10px;
+  font:
+    500 14px/1.4 system-ui,
+    sans-serif;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  border-radius: var(--r-md);
+}
+.resume-work button {
+  padding-inline: 2px;
+  border-radius: 0;
+}
+.resume-work button + button {
+  border-top: 1px solid var(--border);
+}
+.resume-work button svg:first-child,
+.reach-results button svg:first-child {
+  color: var(--tool-color, var(--text));
+}
+.resume-work button svg:last-child,
+.reach-results button svg:last-child {
+  color: var(--muted);
+}
+.resume-work strong,
+.reach-results button span,
+.resume-work small,
+.reach-results small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.resume-work strong {
+  font-weight: 500;
+}
+.resume-work small,
+.reach-results small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.reach-results button[aria-current="true"],
+.reach-results button:hover,
+.resume-work button:active {
+  background: var(--accent-wash);
+}

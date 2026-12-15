@@ -411,7 +411,7 @@ select:focus {
   margin: 0;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: #0c110f;
+  background: #101011;
   color: #dce5dd;
   padding: 16px;
   height: min(48vh, 480px);

@@ -39,11 +39,11 @@
   bottom: -5px;
   padding: 1px;
   border-radius: var(--r-xs);
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: #0b1012;
 }
 .key-row button:active,
 .key-row button[aria-pressed="true"] {
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: #0b1012;
 }

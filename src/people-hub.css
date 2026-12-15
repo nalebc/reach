@@ -54,8 +54,8 @@
   font-weight: 600;
 }
 .ppl-avatar.agent {
-  background: color-mix(in srgb, var(--lime, #b9efd4) 16%, transparent);
-  color: var(--lime, #b9efd4);
+  background: color-mix(in srgb, var(--lime, #a9c6ef) 16%, transparent);
+  color: var(--lime, #a9c6ef);
 }
 .ppl-avatar.new {
   background: none;

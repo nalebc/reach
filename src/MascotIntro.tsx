@@ -112,7 +112,7 @@ function IntroScene({ onDone }: { onDone: () => void }) {
         <svg className="intro-world" viewBox="0 0 320 280" aria-hidden="true">
           <path
             d="M10 200H310"
-            stroke="#2c3a31"
+            stroke="#2a384c"
             strokeWidth="2"
             strokeDasharray="3 6"
           />
@@ -124,7 +124,7 @@ function IntroScene({ onDone }: { onDone: () => void }) {
               <path
                 className="intro-mac-off"
                 d="M15 13H157V99H15Z"
-                fill="#0c1410"
+                fill="#131314"
               />
             </g>
           </g>
@@ -140,7 +140,7 @@ function IntroScene({ onDone }: { onDone: () => void }) {
           <g
             className="intro-cable"
             fill="none"
-            stroke="#8fd3a8"
+            stroke="#b8b9b8"
             strokeWidth="3"
             strokeLinecap="round"
           >
@@ -183,7 +183,7 @@ function IntroScene({ onDone }: { onDone: () => void }) {
                   transform="translate(88 200) scale(2.2)"
                   shapeRendering="crispEdges"
                 >
-                  <path d="M8 -23V-35" stroke="#b9efd4" strokeWidth="4" />
+                  <path d="M8 -23V-35" stroke="#e3e2dc" strokeWidth="4" />
                   <g className="intro-flashlight">
                     <path d="M6 -44H10V-35H6Z" fill="#53635a" />
                     <path
@@ -210,32 +210,32 @@ function IntroScene({ onDone }: { onDone: () => void }) {
                   <path
                     className="intro-leg intro-leg-back"
                     d="M-4 -9L-7 -4L-4 0"
-                    stroke="#a6bea7"
+                    stroke="#a0b5d4"
                   />
                   <path
                     className="intro-leg intro-leg-front"
                     d="M4 -9L7 -4L4 0"
-                    stroke="#e0edd6"
+                    stroke="#deeaff"
                   />
                 </g>
                 <g className="intro-bob">
                   <path
                     d="M-8 -23L-12 -17L-11 -11"
                     fill="none"
-                    stroke="#8bcca8"
+                    stroke="#b8b9b8"
                     strokeWidth="4"
                     strokeLinejoin="bevel"
                   />
-                  <path d="M-17 -28H-12V-12H-17Z" fill="#618c70" />
-                  <path d="M-7 -21H8V-9H-7Z" fill="#88c7a1" />
-                  <path d="M-3 -19H4V-16H-3Z" fill="#d1f6d8" />
+                  <path d="M-17 -28H-12V-12H-17Z" fill="#586b86" />
+                  <path d="M-7 -21H8V-9H-7Z" fill="#88a9d8" />
+                  <path d="M-3 -19H4V-16H-3Z" fill="#edf1fa" />
                   <path
                     d="M-9 -43H9V-39H13V-25H9V-21H-9V-25H-13V-39H-9Z"
-                    fill="#b9efd4"
+                    fill="#e3e2dc"
                   />
-                  <path d="M-9 -41H9V-38H-9Z" fill="#e2ffe6" />
-                  <path d="M-8 -35H8V-27H-8Z" fill="#173a2b" />
-                  <g className="intro-eyes" fill="#f1f3dd">
+                  <path d="M-9 -41H9V-38H-9Z" fill="#fffdf7" />
+                  <path d="M-8 -35H8V-27H-8Z" fill="#292a2d" />
+                  <g className="intro-eyes" fill="#fff6dc">
                     <path d="M-5 -34H-2V-30H-5ZM3 -34H6V-30H3Z" />
                   </g>
                 </g>

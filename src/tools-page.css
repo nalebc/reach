@@ -89,7 +89,7 @@
 }
 .tool-pin[aria-pressed="true"] {
   color: var(--lime);
-  background: #b9efd412;
+  background: #a9c6ef12;
 }
 .tool-open:active,
 .tool-pin:active,
@@ -213,6 +213,9 @@
   font: inherit;
   font-size: 13px;
 }
+[data-tool="terminal"] { --tool-color: #c8baff; }
+[data-tool="files"] { --tool-color: #e6c58d; }
+[data-tool="sessions"] { --tool-color: var(--text); }
 /* Shortcuts on Home: small icon tiles with a short name underneath, in a
    row that wraps, as an app's icons. What each opens is its name; the
    description stays for screen readers. */
@@ -243,7 +246,7 @@
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   box-shadow: var(--lift);
-  color: var(--mint);
+  color: var(--tool-color, var(--text));
   transition: transform var(--t-tap);
 }
 /* Alive: an amber count for what waits for you, a mint dot breathing (and

@@ -1,13 +1,13 @@
 /* Reach's own update in Settings (InterfaceUpdates.tsx). */
 .interface-updates .gs-value.update-ready {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .update-detail .gs-label {
   white-space: normal;
   gap: 6px;
 }
 .update-detail .gs-text-button.update-go {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .update-command {
   display: block;

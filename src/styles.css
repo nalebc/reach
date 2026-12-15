@@ -63,7 +63,7 @@ textarea:focus,
 select:focus {
   outline: none;
   border-color: #8dc447;
-  box-shadow: 0 0 0 3px #b9efd415;
+  box-shadow: 0 0 0 3px #a9c6ef15;
 }
 input,
 textarea,
@@ -382,7 +382,7 @@ svg {
   height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--lime);
+  background: var(--success);
 }
 .status-dot.off {
   background: #758178;
@@ -1541,7 +1541,7 @@ svg {
   z-index: 2;
   width: 0;
   height: 0;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
   pointer-events: none;
 }
 .screen-wave > span {

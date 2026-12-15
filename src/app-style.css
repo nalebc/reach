@@ -441,7 +441,7 @@
     background:
       radial-gradient(
         ellipse at 50% 70%,
-        color-mix(in srgb, var(--lime) 9%, transparent),
+        color-mix(in srgb, var(--ink) 5%, transparent),
         transparent 65%
       ),
       var(--surface-raised);

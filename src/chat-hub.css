@@ -207,7 +207,7 @@
 }
 .hub-team-crew > i {
   width: 10px;
-  border-top: 2px dashed color-mix(in srgb, #b9efd4 70%, transparent);
+  border-top: 2px dashed color-mix(in srgb, #a9c6ef 70%, transparent);
 }
 .hub-team-copy {
   display: flex;
@@ -317,6 +317,8 @@
 
 .hub-view-switch {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--chat-line);
@@ -414,4 +416,23 @@
   .hub-provider-button {
     min-height: 34px;
   }
+}
+
+.chat-hub .hub-view-switch button {
+  min-height: 40px;
+  padding-inline: 8px;
+}
+.chat-hub .hub-view-switch .chat-review-link {
+  color: var(--needs-you);
+}
+.chat-hub .chat-card-preview {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .chat-hub .hub-view-switch button { padding-inline: 5px; font-size: 12px; }
 }

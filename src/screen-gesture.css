@@ -5,7 +5,7 @@
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .screen-gesture-marker {
   position: absolute;
@@ -15,7 +15,7 @@
   box-sizing: border-box;
   transform: translate(-50%, -50%);
   background: #080c0abf;
-  border: 1px solid #b9efd459;
+  border: 1px solid #a9c6ef59;
   box-shadow: 0 2px 12px #0005;
 }
 .screen-gesture-feedback.hold .screen-gesture-marker {

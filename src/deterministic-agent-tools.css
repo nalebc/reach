@@ -7,7 +7,7 @@
 .atl-library .aw-page-heading h1 small {
   font-size: 13px;
   font-weight: 400;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   margin-left: 6px;
   letter-spacing: 0;
 }
@@ -27,7 +27,7 @@
   border-radius: var(--r-sm);
   padding: 10px 12px;
   background: var(--aw-panel, #19211c);
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
 }
 .atl-search > svg {
   flex: none;
@@ -39,7 +39,7 @@
   width: 0;
   flex: 1;
   background: transparent;
-  color: var(--ag-text, #edf2ee);
+  color: var(--ag-text, #ececee);
   padding: 2px 0;
   font: inherit;
   font-size: 14px;
@@ -55,7 +55,7 @@
 .atl-filter {
   max-width: 110px;
   background: var(--aw-panel, #19211c);
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   border: 1px solid var(--ag-border, #ffffff18);
   border-radius: var(--r-sm);
   padding: 8px;
@@ -71,7 +71,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
 }
 .atl-browser-bar label {
@@ -81,7 +81,7 @@
 }
 .atl-browser-bar select {
   background: var(--aw-bg, #111713);
-  color: var(--ag-text, #edf2ee);
+  color: var(--ag-text, #ececee);
   border: 1px solid var(--ag-border, #ffffff18);
   padding: 7px;
   border-radius: var(--r-sm);
@@ -93,14 +93,14 @@
   padding: 7px 2px;
   background: transparent;
   border: 0;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
   font-size: 12px;
 }
 .atl-busy {
   margin: 0;
   padding: 10px 0;
   font-size: 12px;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
   overflow-wrap: anywhere;
 }
 .atl-list,
@@ -109,7 +109,7 @@
 }
 .atl-count {
   font-size: 12px;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   margin: 0 0 12px;
 }
 .atl-card {
@@ -132,7 +132,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
 }
 .atl-inspect {
   flex: 1;
@@ -151,7 +151,7 @@
   overflow-wrap: anywhere;
 }
 .atl-summary {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -167,12 +167,12 @@
   font-size: 12px;
   padding: 8px 10px;
   border-radius: var(--r-sm);
-  background: #b9efd410;
-  border: 1px solid #b9efd420;
-  color: var(--lime, #b9efd4);
+  background: #a9c6ef10;
+  border: 1px solid #a9c6ef20;
+  color: var(--lime, #a9c6ef);
 }
 .atl-run:hover:enabled {
-  background: #b9efd420;
+  background: #a9c6ef20;
 }
 .atl-runner {
   display: grid;
@@ -191,11 +191,11 @@
   place-items: center;
   border: 0;
   background: transparent;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   padding: 6px;
 }
 .atl-description {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
   line-height: 1.6;
   margin: 0;
@@ -231,13 +231,13 @@
   gap: 8px;
 }
 .atl-runner label small {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 9px;
 }
 .atl-runner :is(input, select, textarea),
 .atl-editor textarea {
   background: var(--aw-bg, #111713);
-  color: var(--ag-text, #edf2ee);
+  color: var(--ag-text, #ececee);
   border: 1px solid var(--ag-border, #ffffff18);
   border-radius: var(--r-sm);
   padding: 10px;
@@ -256,7 +256,7 @@
   gap: 8px;
   border: 0;
   border-radius: var(--r-sm);
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: #17261d;
   font-size: 12px;
   font-weight: 600;
@@ -265,7 +265,7 @@
 .atl-browser-note {
   font-size: 11px;
   line-height: 1.6;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   margin: 0;
 }
 .atl-recovery {
@@ -297,7 +297,7 @@
   gap: 8px;
 }
 .atl-result-heading > svg {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .atl-result-heading h2 {
   font-size: 15px;
@@ -307,7 +307,7 @@
 .atl-result-heading > span {
   margin-left: auto;
   font-size: 11px;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
 }
 .atl-result-group {
   display: grid;
@@ -328,7 +328,7 @@
   border-radius: var(--r-sm);
 }
 .atl-result-item > svg {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   flex: none;
   margin-top: 3px;
 }
@@ -344,7 +344,7 @@
   overflow-wrap: anywhere;
 }
 .atl-result-item p > span {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 10px;
   min-width: 50px;
 }
@@ -354,7 +354,7 @@
 }
 .atl-result-item small {
   display: block;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 10px;
   margin-top: 8px;
 }
@@ -375,9 +375,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 9px;
-  border: 1px solid #b9efd428;
-  background: #b9efd409;
-  color: var(--lime, #b9efd4);
+  border: 1px solid #a9c6ef28;
+  background: #a9c6ef09;
+  color: var(--lime, #a9c6ef);
   padding: 7px 10px;
   border-radius: var(--r-sm);
   font-size: 11px;
@@ -407,16 +407,16 @@
 .atl-setup summary {
   font-size: 11px;
   cursor: pointer;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
 }
 .atl-editor {
-  border: 1px solid #b9efd433;
+  border: 1px solid #a9c6ef33;
   padding: 23px;
   border-radius: var(--r-md);
   background: var(--aw-panel, #19211c);
 }
 .atl-editor > p {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
 }
 .atl-editor .aw-section-heading h2 {
@@ -441,7 +441,7 @@
 }
 .atl-editor-grid p,
 .atl-editor-grid details {
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
 }
 .atl-editor-grid form {
@@ -460,7 +460,7 @@
 }
 .atl-setup p {
   max-width: 760px;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
 }
 .atl-recorded {
@@ -470,7 +470,7 @@
 }
 .atl-recorded > summary {
   cursor: pointer;
-  color: var(--ag-muted, #a0afa4);
+  color: var(--ag-muted, #adadb3);
   font-size: 12px;
 }
 .atl-recorded .ap-saved-list {

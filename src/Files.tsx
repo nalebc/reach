@@ -236,6 +236,8 @@ function Highlight({ text, query }: { text: string; query: string }) {
 export default function Files({
   features: suppliedFeatures,
   initialLocation,
+  resumePath,
+  onPreviewFile,
   onLocationChange,
   peer,
   device,
@@ -247,6 +249,8 @@ export default function Files({
   toast,
 }: {
   features?: WorkspaceCapabilities;
+  resumePath?: string;
+  onPreviewFile?: (file: { root: number; dir: string; path: string; name: string } | null) => void;
   initialLocation?: { root: number; dir: string };
   onLocationChange?: (location: { root: number; dir: string }) => void;
   peer: Peer;
@@ -259,6 +263,7 @@ export default function Files({
   openAgentSession?: (s: AgentSession) => void;
   toast: (s: string) => void;
 }) {
+  const resume = useRef(resumePath ? { path: resumePath, root: initialLocation?.root, dir: initialLocation?.dir } : null);
   const [root, setRoot] = useState(initialLocation?.root || 0),
     [dir, setDir] = useState(initialLocation?.dir || ""),
     [revision, setRevision] = useState(0),
@@ -322,6 +327,16 @@ export default function Files({
       .then((listing) => {
         if (!active) return;
         setEntries(listing.items);
+        const target = resume.current;
+        resume.current = null;
+        if (target && target.root === root && target.dir === dir) {
+          const file = listing.items.find(item => item.path === target.path && item.type !== "directory");
+          if (file) setPreview(file);
+          else {
+            onPreviewFile?.(null);
+            toast("That file is no longer in this folder.");
+          }
+        }
         if (listing.truncated && !cached)
           toast(
             "Showing the first 2,000 entries. Open a folder to narrow the list.",
@@ -573,7 +588,10 @@ export default function Files({
     setExpanded("");
     if (selecting) pick(file);
     else if (file.type === "directory") go(file.path);
-    else setPreview(file);
+    else {
+      onPreviewFile?.({ root, dir, path: file.path, name: file.name });
+      setPreview(file);
+    }
   };
   // Grid tiles, like the iPhone Files app: tap to open, press and hold (or
   // right-click) for actions.
