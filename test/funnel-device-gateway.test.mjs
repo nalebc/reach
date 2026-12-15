@@ -235,6 +235,9 @@ test(
   "Funnel device gateway rejects strangers outside a pairing window and admits pairing + WS + uploads + downloads when approved",
   unix,
   async (t) => {
+    // The gateway captures Date.now on construction. Keep network I/O and
+    // timers real, and drive the fixed calendar-minute buckets explicitly.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const { dataDir, socketPath, reach, rawRequest, signedFunnel } = await createHost(t);
     const phoneKey = makeDeviceKey();
 
@@ -427,18 +430,16 @@ test(
     assert.equal(downloaded.text, "abcdef");
 
     // 5. Flood of stranger traffic pauses strangers while enrolled device keeps working!
-    let floodStatus = 0;
-    for (let i = 0; i < 305; i++) {
+    // Start a fresh minute after the setup probes. Real wall time can
+    // otherwise split the burst across two windows on a slower runner.
+    t.mock.timers.tick(60_000 - Date.now() % 60_000);
+    for (let i = 1; i <= 301; i++) {
       const strangerKey = makeDeviceKey();
       const r = await signedFunnel(strangerKey, "GET", "/api/health?probe=1", {
         fromIp: `198.51.100.${(i % 200) + 1}`,
       });
-      if (r.status === 429) {
-        floodStatus = 429;
-        break;
-      }
+      assert.equal(r.status, i <= 300 ? 200 : 429, `global stranger limit at request ${i}`);
     }
-    assert.equal(floodStatus, 429, "stranger flood triggers global stranger rate limit");
     const enrolledDuringFlood = await signedFunnel(phoneKey, "GET", "/api/device", { token });
     assert.equal(enrolledDuringFlood.status, 200, "enrolled Funnel device is unaffected by stranger flood");
 
