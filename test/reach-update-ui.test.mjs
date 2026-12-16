@@ -99,6 +99,26 @@ test("which Reach it is: the version under its name, up to date or not, for anyo
   await view.unmount();
 });
 
+test("checking state shows Checking… and portable available updates install from the app", async () => {
+  mac = { version: "0.1.0", state: "checking" };
+  let view = await dom.render(React.createElement(InterfaceUpdates, { peer, owner: true }));
+  await settle();
+  assert.equal(value(), "Checking…");
+  assert.equal(dom.document.querySelector(".interface-updates").disabled, true);
+  await view.unmount();
+
+  mac = { version: "0.1.0", state: "available", to: "0.2.0", command: "reach update" };
+  sent.length = 0;
+  view = await dom.render(React.createElement(InterfaceUpdates, { peer, owner: true }));
+  await settle();
+  assert.equal(value(), "Update to 0.2.0");
+  await click(dom.document.querySelector(".interface-updates"));
+  await click(button("Update"));
+  assert.deepEqual(sent.at(-1), { action: "install", version: "0.2.0" });
+  assert.equal(value(), "Installing 0.2.0…");
+  await view.unmount();
+});
+
 test("an agent on an older runtime: one command for its machine, with its key over the public link, that installs only the runtime named", () => {
   const sha = "cd".repeat(32);
   const check = `node -e 'const [f,h]=process.argv.slice(1);if(require("crypto").createHash("sha256").update(require("fs").readFileSync(f)).digest("hex")!==h)throw Error("This is not the runtime the computer named.")' ~/.reach-agent/agent.mjs.new ${sha} && mv ~/.reach-agent/agent.mjs.new ~/.reach-agent/agent.mjs`;

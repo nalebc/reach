@@ -234,18 +234,95 @@ test("the update request: that version, read once, while fresh", (t) => {
   assert.throws(() => askUpdate(dataDir, "latest"), /No version/);
 });
 
-test("a portable archive with sources but no git points to the next archive without installing npm", async () => {
+const portableFeed = (version) => async (url) => {
+  assert.equal(url, "https://api.github.com/repos/nalebc/reach/releases/latest");
+  if (!version) return { status: 404, ok: false, text: async () => "{}" };
+  const archiveName = `reach-${version}-portable.tar.gz`;
+  return {
+    status: 200,
+    ok: true,
+    text: async () => JSON.stringify({
+      tag_name: `v${version}`,
+      draft: false,
+      prerelease: false,
+      published_at: "2026-12-15T18:00:00Z",
+      assets: [
+        { name: archiveName, browser_download_url: `https://github.com/nalebc/reach/releases/download/v${version}/${archiveName}` },
+        { name: "SHA256SUMS", browser_download_url: `https://github.com/nalebc/reach/releases/download/v${version}/SHA256SUMS` },
+      ],
+    }),
+  };
+};
+
+test("a writable portable install offers and installs updates directly from GitHub Releases without npm", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-portable-upd-state-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const install = reachInstall("/apps/reach", layout("/apps/reach", { files: { [path.join("/apps/reach", "src", "main.tsx")]: 1 } }));
+  assert.deepEqual(install, { source: false, portable: true, version: "0.1.0", name: PACKAGE, root: "/apps/reach" });
+
+  let installed = "0.1.0", restarted = 0, resolveInstall;
+  const called = [];
+  const updates = createReachUpdates({
+    root: "/apps/reach",
+    dataDir,
+    install,
+    fetch: portableFeed("0.2.0"),
+    spawn: () => assert.fail("portable updates never invoke npm"),
+    installPortable: (version, { log }) => {
+      called.push(version);
+      log?.(`Downloading reach-${version}-portable.tar.gz`);
+      return new Promise((resolve) => { resolveInstall = () => { installed = version; resolve({ version }); }; });
+    },
+    restart: () => restarted++,
+    readVersion: () => installed,
+    platform: "darwin",
+  });
+  const status = await updates.check();
+  assert.equal(status.state, "available");
+  assert.equal(status.to, "0.2.0");
+  assert.deepEqual(updates.offer(), { from: "0.1.0", to: "0.2.0" });
+  assert.equal(updates.start("0.2.0").state, "installing");
+  assert.equal(updates.busy(), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(called, ["0.2.0"]);
+  resolveInstall();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(updates.status().state, "restarting");
+  assert.equal(restarted, 1);
+  assert.match(fs.readFileSync(path.join(dataDir, "update.log"), "utf8"), /portable update to 0\.2\.0[\s\S]*reach-0\.2\.0-portable\.tar\.gz/);
+
+  // Windows portable installs use the same handoff window so Reach stops before replacing files.
+  const handed = [];
+  const winUpdates = createReachUpdates({
+    root: "C:\\Tools\\reach",
+    dataDir,
+    install: { source: false, portable: true, version: "0.1.0", name: PACKAGE, root: "C:\\Tools\\reach" },
+    fetch: portableFeed("0.2.0"),
+    spawn: () => assert.fail("portable updates never invoke npm"),
+    handoff: (version) => handed.push(version),
+    readVersion: () => "0.1.0",
+    platform: "win32",
+    restartGraceMs: 40,
+  });
+  await winUpdates.check();
+  assert.equal(winUpdates.start("0.2.0").state, "restarting");
+  assert.deepEqual(handed, ["0.2.0"]);
+});
+
+test("an unwritable portable install fails closed and links only to the releases page", async () => {
+  const install = reachInstall("/apps/reach", layout("/apps/reach", { files: { [path.join("/apps/reach", "src", "main.tsx")]: 1 }, writable: false }));
   assert.equal(install.source, false);
-  assert.equal(install.reason, "portable");
+  assert.equal(install.portable, true);
+  assert.equal(install.reason, "permission");
+  assert.match(install.manual, /permission.*ownership/i);
   assert.match(install.manual, /portable archive/i);
   // The one link it gives is exactly the releases page (CodeQL #240: not a substring check).
   assert.deepEqual(install.manual.match(/https:\/\/\S+/g), ["https://github.com/nalebc/reach/releases"], install.manual);
-  assert.doesNotMatch(install.manual, /git pull/);
-  const updates = createReachUpdates({ root: "/apps/reach", install, fetch: feed("0.2.0"), spawn: () => assert.fail("portable updates must remain manual") });
+  assert.doesNotMatch(install.manual, /git pull|sudo/);
+  const updates = createReachUpdates({ root: "/apps/reach", install, fetch: portableFeed("0.2.0"), spawn: () => assert.fail("unwritable portable updates remain manual") });
   const status = await updates.check();
   assert.equal(status.state, "manual");
-  assert.equal(status.reason, "portable");
+  assert.equal(status.reason, "permission");
   assert.equal(status.command, install.manual);
   assert.equal(updates.offer(), null);
   assert.throws(() => updates.start("0.2.0"), error => error.status === 409);

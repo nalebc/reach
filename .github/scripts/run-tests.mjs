@@ -54,6 +54,7 @@ export const suites = {
     "file-download-race", "file-download-cleanup", "hidden-root-downloads", "transfers-server", "confined-file",
     "uploads-recovery", "upload-folder-race", "outbox-mutation-recovery", "native-helper-unicode", "supervise",
     "agent-compatibility", "reach-version", "agent-watch", "source-update-guidance",
+    "portable-update", "reach-updates", "reach-update-routes", "reach-update-ui",
     "coding-task-tools", "coding-tasks", "coding-tasks-api", "coding-task-sessions",
     // Outcome foundation: shared provenance, private persistence and owner APIs.
     "result-evidence", "outcomes", "outcomes-routes", "workflow-result-evidence", "outcome-coordinator", "workflow-outcome-ui", "workflow-outcome-browser", "outcome-navigation-ui", "outcome-open-app-ui", "outcome-notifications", "workflows", "relays",

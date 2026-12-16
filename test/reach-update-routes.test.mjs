@@ -84,3 +84,62 @@ test("Reach's own update: owner only, offered once, agents held back until the r
   assert.equal((await call("GET", "/api/reach/update", owner.token)).body.state, "restarting");
   assert.equal((await call("GET", "/api/device", agent.token)).body.runtime, undefined);
 });
+
+test("portable Reach updates: GET /api/reach/update checks right away and owner installs from the app", { timeout: 30000 }, async (t) => {
+  const { createReach } = await import("../server/index.mjs");
+  const { ALL_SCOPES } = await import("../server/core.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-portable-routes-"));
+  const agentRuntimeFile = path.join(dir, "agent.mjs");
+  fs.writeFileSync(agentRuntimeFile, "// the runtime\n");
+  let installed = "0.1.0", restarted = 0;
+  const reachUpdates = createReachUpdates({
+    root: dir,
+    dataDir: path.join(dir, "private"),
+    install: { source: false, portable: true, version: "0.1.0", name: PACKAGE, root: dir },
+    fetch: async () => ({
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify({
+        tag_name: "v0.2.0",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-15T18:00:00Z",
+        assets: [
+          { name: "reach-0.2.0-portable.tar.gz", browser_download_url: "https://github.com/nalebc/reach/releases/download/v0.2.0/reach-0.2.0-portable.tar.gz" },
+          { name: "SHA256SUMS", browser_download_url: "https://github.com/nalebc/reach/releases/download/v0.2.0/SHA256SUMS" },
+        ],
+      }),
+    }),
+    installPortable: async (version) => { installed = version; return { version }; },
+    restart: () => restarted++,
+    readVersion: () => installed,
+  });
+  const reach = await createReach({ roots: [dir], dataDir: path.join(dir, "private"), port: 0, agentRuntimeFile, agentPolicyFile: path.join(dir, "none.json"), reachUpdates });
+  await new Promise((r) => reach.server.listen(0, "127.0.0.1", r));
+  t.after(async () => { await reach.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const owner = reach.auth.issue("owner", ALL_SCOPES);
+  const call = (method, route, token, body) => new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: reach.server.address().port, path: route, method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (text += c));
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text || "null") }));
+    });
+    req.once("error", reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+
+  // Opening Settings right after boot checks immediately instead of sticking on "checking".
+  const first = await call("GET", "/api/reach/update", owner.token);
+  assert.equal(first.status, 200);
+  assert.deepEqual([first.body.state, first.body.to, first.body.version], ["available", "0.2.0", "0.1.0"]);
+  const needs = (await call("GET", "/api/notifications", owner.token)).body.items.filter((item) => item.source === "update");
+  assert.deepEqual(needs.map((item) => item.id), ["update:0.2.0"]);
+  const started = await call("POST", "/api/reach/update", owner.token, { action: "install", version: "0.2.0" });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.state, "installing");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await call("GET", "/api/reach/update", owner.token)).body.state, "restarting");
+  assert.equal(restarted, 1);
+});

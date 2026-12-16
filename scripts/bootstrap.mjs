@@ -347,14 +347,15 @@ process.once("exit", () => {
 });
 const readPackage = () =>
   JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-// `reach update`: the newest Reach from npm, exactly the version it shows,
-// into the folder npm installed this one in; then Reach starts again on it
-// the way it ran (background mode, or this window). It asks first, in
-// Terminal only: run without one (an agent), it never installs, and the
-// owner gets the update on the phone (Needs you) instead. Agents connected
-// to this Mac pick the new version up by themselves.
+// `reach update`: the newest Reach from npm (or the verified portable release
+// archive from GitHub Releases for portable installs), exactly the version it
+// shows, into this Reach's folder; then Reach starts again on it the way it
+// ran (background mode, or this window). It asks first, in Terminal only: run
+// without one (an agent), it never installs, and the owner gets the update on
+// the phone (Needs you) instead. Agents connected to this computer pick the
+// new version up by themselves.
 async function update() {
-  const { PACKAGE, installCommand, latestRelease, reachInstall } = await import("../server/reach-updates.mjs");
+  const { PACKAGE, PORTABLE_MANUAL, installCommand, installPortableUpdate, latestPortableRelease, latestRelease, reachInstall } = await import("../server/reach-updates.mjs");
   const { compareVersions } = await import("../server/versions.mjs");
   const install = reachInstall(root);
   if (install.source) {
@@ -365,27 +366,21 @@ async function update() {
   // Windows: the version you confirmed on the phone, handed to this window by
   // the Reach it updates (server/reach-updates.mjs). Asked nothing more.
   const confirmed = process.platform === "win32" ? await confirmedUpdate() : null;
-  if (install.source) {
-    const { sourceUpdateGuidance } = await import("../server/reach-updates.mjs");
-    console.log(await sourceUpdateGuidance(root, { command, version: install.version }));
-    return;
-  }
-  if (install.reason === "portable") return console.log(install.manual);
   let found;
   if (confirmed) {
     found = { state: "found", version: confirmed };
     if (compareVersions(confirmed, install.version) !== 1) return console.log(`Reach ${install.version} is up to date.`);
     console.log(`Reach ${confirmed}, as you confirmed on your phone (you have ${install.version}).`);
   } else {
-    found = await latestRelease();
+    found = install.portable ? await latestPortableRelease() : await latestRelease();
     if (found.state === "unpublished") return console.log(`No Reach release is published yet. You have ${install.version}.`);
-    if (found.state !== "found") throw Error("Couldn't reach npm to check for a newer Reach. Try again in a moment.");
+    if (found.state !== "found") throw Error(`Couldn't reach ${install.portable ? "GitHub" : "npm"} to check for a newer Reach. Try again in a moment.`);
     if (compareVersions(found.version, install.version) !== 1) return console.log(`Reach ${install.version} is up to date.`);
     console.log(`Reach ${found.version} is out (you have ${install.version}).`);
   }
   if (install.reason) throw Error(`Reach can't install it into its own folder. ${install.reason === "permission" ? "" : "Run: "}${install.manual.replace("@latest", `@${found.version}`)}`);
-  const plan = installCommand(install, found.version);
-  if (!plan) throw Error(`npm wasn't found. Run: npm install --global ${PACKAGE}@${found.version}`);
+  const plan = install.portable ? null : installCommand(install, found.version);
+  if (!install.portable && !plan) throw Error(`npm wasn't found. Run: npm install --global ${PACKAGE}@${found.version}`);
   if (!confirmed && (!process.stdin.isTTY || (await foreignApp()))) {
     console.log(`Update it from your phone (Needs you), or run ${command} update in ${process.platform === "win32" ? "a terminal" : "Terminal"}.`);
     return;
@@ -407,11 +402,10 @@ async function update() {
   const stopFirst = process.platform === "win32" && (running || service);
   if (process.platform === "win32") process.chdir(os.homedir());
   if (stopFirst) {
-    console.log("Reach: stopping Reach so npm can replace its files…");
+    console.log(`Reach: stopping Reach so ${install.portable ? "the update" : "npm"} can replace its files…`);
     const { stopReach } = await import("./stop.mjs");
     await stopReach(root, { yes: true });
   }
-  console.log(`Reach: ${plan.display}`);
   const run = (args) =>
     new Promise((resolve, reject) => {
       child = spawn(process.execPath, args, { stdio: "inherit", ...(process.platform === "win32" && { cwd: os.homedir() }) });
@@ -430,12 +424,25 @@ async function update() {
     }
     throw Error(message);
   };
-  try {
-    await run([plan.file, ...plan.args]);
-  } catch {
-    return failed(`The update didn't finish. Run it yourself: ${plan.display}`);
+  if (install.portable) {
+    try {
+      await installPortableUpdate(install, found.version, {
+        log: (line) => console.log(`Reach: ${line}`),
+      });
+    } catch (error) {
+      return failed(`The update didn't finish (${error?.message || error}). ${PORTABLE_MANUAL}`);
+    }
+    if (reachInstall(root).version !== found.version)
+      return failed(`The portable archive extracted, but Reach ${found.version} isn't in place. ${PORTABLE_MANUAL}`);
+  } else {
+    console.log(`Reach: ${plan.display}`);
+    try {
+      await run([plan.file, ...plan.args]);
+    } catch {
+      return failed(`The update didn't finish. Run it yourself: ${plan.display}`);
+    }
+    if (reachInstall(root).version !== found.version) return failed(`npm finished, but Reach ${found.version} isn't in place. Run it yourself: ${plan.display}`);
   }
-  if (reachInstall(root).version !== found.version) return failed(`npm finished, but Reach ${found.version} isn't in place. Run it yourself: ${plan.display}`);
   if (stopFirst) {
     console.log(`Reach ${found.version} is installed. Starting it again…`);
     return startAgain({ service });
@@ -596,7 +603,7 @@ ${command} configure           Tailscale account and file sharing (part of setup
 ${command} approve             Approve a new phone on this computer
 ${command} invites             Set up invite keys (guests need no Tailscale app)
 ${command} link [name]         Link another Reach computer (approve phones once)
-${command} update              Update to the latest Reach (installed with npm)
+${command} update              Update to the latest Reach (npm or portable install)
 ${command} import <folder>     Bring paired phones and settings from another Reach folder
 ${command} --version           Show the installed version
 ${command} cli                 Make reach a command in every Terminal

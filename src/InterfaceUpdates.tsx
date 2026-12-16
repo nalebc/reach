@@ -40,6 +40,7 @@ const PENDING = ["available", "manual", "installing", "restarting", "installed",
 export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer; owner?: boolean }) {
   const state = useSyncExternalStore(subscribeUpdates, getUpdateState);
   const [mac, setMac] = useState<MacUpdate | null>(null);
+  const [checkingMac, setCheckingMac] = useState(false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   // Anyone's phone may see which Reach this is (/api/health says it to
@@ -55,10 +56,13 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
   }, [peer, owner]);
   const load = useCallback(async (fresh = false) => {
     if (!peer || !owner) return;
+    if (fresh) setCheckingMac(true);
     try {
       setMac(await request<MacUpdate>(peer, `/api/reach/update${fresh ? "?fresh=1" : ""}`));
     } catch {
       /* an older computer, or offline: the interface row still works */
+    } finally {
+      if (fresh) setCheckingMac(false);
     }
   }, [peer, owner]);
   useEffect(() => { void load(); }, [load]);
@@ -86,8 +90,11 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
   };
 
   const pending = !!mac && PENDING.includes(mac.state);
+  const checking = !pending && (checkingMac || mac?.state === "checking" || state === "checking");
   const value = !pending
-    ? messages[state]
+    ? checking
+      ? messages.checking
+      : messages[state]
     : mac.state === "available"
       ? `Update to ${mac.to}`
       : mac.state === "manual"
@@ -101,7 +108,7 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
               : "Couldn't update";
   const disabled = pending
     ? working
-    : state === "checking" || state === "reloading";
+    : checking || state === "reloading";
   const Icon = working ? LoaderCircle : pending ? CircleArrowUp : RefreshCw;
   const version = mac?.version || running;
   return (
@@ -117,7 +124,7 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
           void load(true);
         }}
       >
-        <Icon size={21} className={working || (!pending && state === "checking") ? "spin" : ""} />
+        <Icon size={21} className={working || checking ? "spin" : ""} />
         <span className="gs-label">
           Reach
           {version && <small className="reach-version">Version {version}</small>}
