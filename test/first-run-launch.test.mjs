@@ -150,3 +150,60 @@ test("the public name published (or unknown): nothing is said", mac, async (t) =
   await sleep(500);
   assert.doesNotMatch(reach.output(), /hasn't published/);
 });
+
+test("sandboxed macOS Serve rejection explains private phone pairing without silently switching modes", mac, async t => {
+  await assert.rejects(start(t, { sandboxedMac: true }), /--phone-app/);
+});
+
+test("phone app mode verifies the account and serves only a temporary private route with single-use pairing", mac, async t => {
+  let fake;
+  const prepare = tailscaleMode({ sandboxedMac: true });
+  const reach = await startCleanReach(t, {
+    args: { local: false, phoneApp: true, stayAwake: false, healthWaitMs: 5000 },
+    prepare: async (...args) => {
+      const result = await prepare(...args);
+      fake = result.fake;
+      return result;
+    },
+    pair: false, ready: /First, on your phone/,
+  });
+  const state = await fake.read();
+  assert.ok(!state.calls.some(args => args[0] === "funnel" || args.includes("--bg")));
+  const sessions = Object.values(state.serve.Foreground);
+  assert.equal(sessions.length, 1);
+  const target = sessions[0].Web[HOST + ":8443"].Handlers["/"].Proxy;
+  assert.match(target, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const [, a, b] = reach.output().match(/Pairing code: (\d{4}) (\d{4})/);
+  const pair = () => fetch(target + "/api/pair", {
+    method: "POST", headers: { "Content-Type": "application/json", Host: HOST + ":8443" },
+    body: JSON.stringify({ code: a + b, name: "phone" }),
+  });
+  const first = await pair();
+  assert.ok((await first.json()).token);
+  assert.equal((await pair()).ok, false);
+  reach.child.kill("SIGTERM");
+  await reach.exited;
+  assert.deepEqual((await fake.read()).serve, {});
+});
+
+test("after a sandboxed Mac rejects Serve, choose private pairing in the same terminal and get a QR", mac, async t => {
+  const prepare = tailscaleMode({ sandboxedMac: true }, { FAKE_TTY: "1", TERM: "dumb" });
+  const reach = await startCleanReach(t, {
+    args: { local: false, stayAwake: false, phoneStep: true, healthWaitMs: 5000 },
+    prepare: async (...args) => {
+      const result = await prepare(...args);
+      result.preloads.push("data:text/javascript," + encodeURIComponent('Object.defineProperty(process.stdin,"isTTY",{value:true});'));
+      return result;
+    },
+    pair: false, ready: /Stop here/,
+  });
+  assert.doesNotMatch(reach.output(), /Pairing code:/);
+  const start = Date.now();
+  reach.stdin.write("1\n");
+  while (!reach.output().includes("Scan with your phone camera") && Date.now() - start < 12000 && reach.child.exitCode === null) await sleep(25);
+  t.diagnostic("Choice to QR in simulated Tailscale setup: " + (Date.now() - start) + "ms");
+  assert.match(reach.output(), /▄|█/, reach.output());
+  assert.match(reach.output(), /Pairing code:/);
+  reach.child.kill("SIGTERM");
+  await reach.exited;
+});

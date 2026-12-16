@@ -120,7 +120,9 @@ The first run takes about 3 minutes. It shows three steps, then prompts you thro
    - Type the code your phone shows into the terminal to approve it. Owner setup also prepares this browser's private connection; if you started with the phone app, finish the browser sign-in shown in Reach once. After setup, the same link works with the phone app on, off, absent, or connected to another Tailscale network. Reach switches automatically and preserves open work.
    - On macOS and Windows, Reach verifies its public DNS, HTTPS page and browser client before showing the owner QR. The link stays the same during recovery. Busy private ports are handled automatically. The laptop must remain online with Reach and Tailscale running.
 
-The terminal confirms the phone is approved; finish the browser sign-in shown in Reach once to prepare both connections. Later, when you want them: `reach setup invites` invites people and agents with a link, and `reach setup background` keeps Reach running after the window closes.
+**If Tailscale blocks browser approval on macOS**, choose private pairing when prompted, or run `reach --phone-app`. Turn on Tailscale on the phone using the same account, scan the one-time QR with the phone camera and keep the terminal open. This mode requires the phone app and does not serve invite links.
+
+With browser approval, the terminal confirms the phone is approved; finish the browser sign-in shown in Reach once to prepare both connections. Later, when you want them: `reach setup invites` invites people and agents with a link, and `reach setup background` keeps Reach running after the window closes.
 
 ### Install
 
