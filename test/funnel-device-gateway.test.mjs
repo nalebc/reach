@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
+import https from "node:https";
+import { build } from "esbuild";
+import { createFunnelDeviceGateway } from "../server/funnel-device.mjs";
+import { findChrome, launchChrome, openTab, testCertificate } from "./helpers/headless-chrome.mjs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -231,6 +235,9 @@ test(
   "Funnel device gateway rejects strangers outside a pairing window and admits pairing + WS + uploads + downloads when approved",
   unix,
   async (t) => {
+    // The gateway captures Date.now on construction. Keep network I/O and
+    // timers real, and drive the fixed calendar-minute buckets explicitly.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const { dataDir, socketPath, reach, rawRequest, signedFunnel } = await createHost(t);
     const phoneKey = makeDeviceKey();
 
@@ -336,43 +343,48 @@ test(
     assert.equal(wsTicketRes.status, 200);
     const wsTicket = wsTicketRes.json.ticket;
 
-    const presenceMsg = await new Promise((resolve, reject) => {
-      const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${wsTicket}`, {
-        headers: {
-          Host: PUBLIC_HOST,
-          Origin: PUBLIC_ORIGIN,
-          "Tailscale-Funnel-Request": "?1",
-        },
-      });
-      ws.on("open", () => {
-        ws.send(JSON.stringify({ type: "auth", token, kind: "phone" }));
-      });
-      ws.on("message", (data) => {
-        const parsed = JSON.parse(data.toString());
-        if (parsed.type === "presence") {
-          ws.close();
-          resolve(parsed);
-        }
-      });
-      ws.on("error", reject);
-    });
-    assert.equal(presenceMsg.type, "presence");
-
-    // Reusing the same single-use WS ticket fails immediately.
-    await assert.rejects(
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${wsTicket}`, {
+    for (const origin of [PUBLIC_ORIGIN, PRIVATE_ORIGIN]) {
+      const ticket = origin === PUBLIC_ORIGIN ? wsTicket :
+        (await signedFunnel(phoneKey, "POST", "/api/device/ws-ticket", { token, body: { path: "/ws/presence" } })).json.ticket;
+      const presenceMsg = await new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${ticket}`, {
           headers: {
             Host: PUBLIC_HOST,
-            Origin: PUBLIC_ORIGIN,
+            Origin: origin,
             "Tailscale-Funnel-Request": "?1",
           },
         });
-        ws.on("open", resolve);
+        ws.on("open", () => {
+          ws.send(JSON.stringify({ type: "auth", token, kind: "phone" }));
+        });
+        ws.on("message", (data) => {
+          const parsed = JSON.parse(data.toString());
+          if (parsed.type === "presence") {
+            ws.close();
+            resolve(parsed);
+          }
+        });
         ws.on("error", reject);
-        ws.on("close", () => reject(new Error("closed")));
-      }),
-    );
+      });
+      assert.equal(presenceMsg.type, "presence");
+
+      // Reusing the same single-use WS ticket fails immediately.
+      await assert.rejects(
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(`ws+unix://${socketPath}:/ws/presence?ticket=${ticket}`, {
+            headers: {
+              Host: PUBLIC_HOST,
+              Origin: origin,
+              "Tailscale-Funnel-Request": "?1",
+            },
+          });
+          ws.on("open", resolve);
+          ws.on("error", reject);
+          ws.on("close", () => reject(new Error("closed")));
+        }),
+      );
+
+    }
 
     // Single-use stream ticket for chunked binary upload + download link over Funnel
     const startUpload = await signedFunnel(phoneKey, "POST", "/api/files/uploads", {
@@ -418,18 +430,16 @@ test(
     assert.equal(downloaded.text, "abcdef");
 
     // 5. Flood of stranger traffic pauses strangers while enrolled device keeps working!
-    let floodStatus = 0;
-    for (let i = 0; i < 305; i++) {
+    // Start a fresh minute after the setup probes. Real wall time can
+    // otherwise split the burst across two windows on a slower runner.
+    t.mock.timers.tick(60_000 - Date.now() % 60_000);
+    for (let i = 1; i <= 301; i++) {
       const strangerKey = makeDeviceKey();
       const r = await signedFunnel(strangerKey, "GET", "/api/health?probe=1", {
         fromIp: `198.51.100.${(i % 200) + 1}`,
       });
-      if (r.status === 429) {
-        floodStatus = 429;
-        break;
-      }
+      assert.equal(r.status, i <= 300 ? 200 : 429, `global stranger limit at request ${i}`);
     }
-    assert.equal(floodStatus, 429, "stranger flood triggers global stranger rate limit");
     const enrolledDuringFlood = await signedFunnel(phoneKey, "GET", "/api/device", { token });
     assert.equal(enrolledDuringFlood.status, 200, "enrolled Funnel device is unaffected by stranger flood");
 
@@ -770,3 +780,107 @@ test(
     }
   },
 );
+
+test("Chrome accepts signed gateway reads from the saved private port only", {
+  skip: !process.env.CI && !findChrome() && "Chrome required", timeout: 30000,
+}, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "reach-home-origin-"));
+  const cert = await testCertificate(root, PUBLIC_HOST);
+  const calls = [];
+  const gateway = createFunnelDeviceGateway({
+    origin: PUBLIC_ORIGIN, privateHost: new URL(PRIVATE_ORIGIN).host, auth: {},
+    dispatch(req, res) {
+      calls.push(req.headers.origin);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ product: "Reach", transport: "funnel" }));
+    },
+  });
+  const server = https.createServer(cert, (req, res) => {
+    if (req.url === "/") return res.end("<!doctype html><title>Home Screen</title>");
+    if (!gateway.handle(req, res)) res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const rules = [443, 8443, 9443].map(port =>
+    `MAP ${PUBLIC_HOST}:${port} 127.0.0.1:${server.address().port}`).join(", ");
+  const chrome = await launchChrome(t, { spki: cert.spki, args: ["--host-resolver-rules=" + rules] });
+  const tab = await openTab(chrome);
+  const bundle = (await build({ stdin: { contents: 'export { funnelProbe } from "./src/device-transport.ts";', resolveDir: process.cwd() },
+    bundle: true, write: false, globalName: "fixture", platform: "browser", format: "iife" })).outputFiles[0].text;
+  for (const from of [PRIVATE_ORIGIN, PUBLIC_ORIGIN + ":9443"]) {
+    await tab.navigate(from + "/");
+    await tab.evaluate(bundle + "\nvoid 0");
+    assert.equal(await tab.evaluate(`fixture.funnelProbe("${PUBLIC_ORIGIN}", { timeoutMs: 5000 })`),
+      from === PRIVATE_ORIGIN ? "ok" : "silent");
+  }
+  assert.deepEqual(calls, [PRIVATE_ORIGIN]);
+});
+
+test("Chrome keeps one signing identity across concurrent tabs and transient storage loss", {
+  skip: !process.env.CI && !findChrome() && "Chrome required", timeout: 30000,
+}, async t => {
+  const certDir = await fs.mkdtemp(path.join(os.tmpdir(), "reach-identity-"));
+  const cert = await testCertificate(certDir, PUBLIC_HOST);
+  const server = https.createServer(cert, (_, res) => res.end("<!doctype html><title>Storage</title>"));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(certDir, { recursive: true, force: true });
+  });
+  const chrome = await launchChrome(t, { spki: cert.spki, args: [
+    "--host-resolver-rules=MAP " + PUBLIC_HOST + ":8443 127.0.0.1:" + server.address().port,
+  ] });
+  const bundle = (await build({ stdin: { contents: `
+    export { ensureDeviceKey, ensureFunnelKeyBound } from "./src/device-transport.ts";
+    export { browserOwnerKeys } from "./src/owner-connection.ts";
+  `, resolveDir: process.cwd() }, bundle: true, write: false, globalName: "fixture",
+    platform: "browser", format: "iife" })).outputFiles[0].text;
+  async function open() {
+    const page = await openTab(chrome);
+    await page.navigate(PRIVATE_ORIGIN + "/");
+    await page.evaluate(bundle + "\nvoid 0");
+    return page;
+  }
+  const first = await open(), second = await open();
+  const thumb = "fixture.ensureDeviceKey().then(key => key.thumbprint)";
+  const [a, b] = await Promise.all([first.evaluate(thumb), second.evaluate(thumb)]);
+  assert.equal(a === b, true, "concurrent stores agree");
+  const tab = await open();
+  const state = await tab.evaluate(`(async () => {
+    const original = indexedDB.open.bind(indexedDB);
+    let denied = true, posts = 0, retries = 0;
+    const nonces = new Set();
+    indexedDB.open = (...args) => {
+      if (denied) throw new DOMException("Suspended", "InvalidStateError");
+      return original(...args);
+    };
+    const saved = { id: "mac", url: location.origin, token: "TEST" };
+    const bind = () => fixture.ensureFunnelKeyBound(saved, undefined, () => retries++);
+    window.fetch = async (_, init) => {
+      posts++;
+      if (String(_) !== location.origin + "/api/device/funnel-key") throw Error("Unexpected key destination");
+      nonces.add(JSON.parse(init.body).nonce);
+      if (posts === 1) return new Response("", {status:404});
+      if (posts === 2) return Response.json({ok:true, keyThumbprint:"different"});
+      const key = JSON.parse(init.body).publicKey;
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(key)));
+      const keyThumbprint = btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+      return Response.json({ok:true, keyThumbprint});
+    };
+    const failed = await fixture.browserOwnerKeys.pair("mac").then(() => false, () => true);
+    await bind();
+    const blockedPosts = posts;
+    denied = false;
+    const recovered = await fixture.browserOwnerKeys.pair("mac").then(() => true, () => false);
+    const bound = [await bind(), await bind(), await bind(), await bind()];
+    return { failed, recovered, blockedPosts, retries, bound, posts, nonces: nonces.size };
+  })()`);
+  assert.deepEqual(state, { failed: true, recovered: true, blockedPosts: 0, retries: 2, bound: [false, false, true, true], posts: 3, nonces: 3 });
+  assert.equal(await tab.evaluate(thumb) === a, true, "recovery reuses the previously enrolled key");
+  assert.equal(await (await open()).evaluate(thumb) === a, true, "a reload keeps the same key");
+});

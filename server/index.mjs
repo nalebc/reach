@@ -319,6 +319,7 @@ export async function createReach(overrides = {}) {
     }
   };
   let privateServer, privateSocket;
+  const privateStartup = new AbortController();
   const approvalCleanup = approvals
     ? setInterval(() => approvals.list(), 30000)
     : null;
@@ -7183,6 +7184,7 @@ export async function createReach(overrides = {}) {
         throw Error("Configure Tailscale identity first.");
       privateSocket = socketPath;
       privateServer = await listenPrivateIngress({
+        signal: privateStartup.signal,
         socketPath,
         app,
         upgrade,
@@ -7233,6 +7235,7 @@ export async function createReach(overrides = {}) {
       const shortcutExit = appShortcuts.close();
       const catalogExit = Promise.allSettled([...appReads]);
       const logoExit = agentSessions.logos?.close?.();
+      privateStartup.abort();
       warming.abort();
       appLaunchStore.shutdown();
       maintenanceStore.shutdown();

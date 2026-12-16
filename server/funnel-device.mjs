@@ -171,6 +171,12 @@ export function createFunnelDeviceGateway({
   const publicOrigin = new URL(origin);
   if (publicOrigin.origin !== origin || publicOrigin.protocol !== "https:")
     throw new Error("The Funnel device gateway requires an exact HTTPS origin.");
+  // The installed Home Screen page may live on the configured private
+  // port. Only that exact HTTPS sibling can call back to the signed gateway.
+  const privateOrigin = privateHost && privateHost.split(":")[0] === publicOrigin.hostname
+    ? `https://${privateHost}` : null;
+  const fromPrivate = (req, host) => host === publicOrigin.host && !!privateOrigin &&
+    req.headers.origin === privateOrigin;
   const hosts = new Set([
     publicOrigin.host,
     ...(typeof privateHost === "string" && privateHost ? [privateHost] : []),
@@ -313,20 +319,22 @@ export function createFunnelDeviceGateway({
       const host = requestHost(req);
       if (!hosts.has(host)) throw failure(421, "Unrecognized host.");
       const privately = host === privateHost && host !== publicOrigin.host;
+      const sibling = fromPrivate(req, host);
+      const allowedOrigin = sibling ? privateOrigin : origin;
       if (
         req.headers.origin !== undefined &&
-        req.headers.origin !== origin
+        req.headers.origin !== origin && !sibling
       )
         throw failure(403, "Origin is not permitted.");
       if (
         req.headers["sec-fetch-site"] !== undefined &&
         !["same-origin", "none"].includes(req.headers["sec-fetch-site"]) &&
-        !(privately && req.headers["sec-fetch-site"] === "same-site")
+        !((privately || sibling) && req.headers["sec-fetch-site"] === "same-site")
       )
         throw failure(403, "Cross-site requests are not permitted.");
 
       if (req.method === "OPTIONS") {
-        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
         res.setHeader("Vary", "Origin");
         res.setHeader(
           "Access-Control-Allow-Methods",
@@ -339,8 +347,8 @@ export function createFunnelDeviceGateway({
         return;
       }
 
-      if (privately) {
-        res.setHeader("Access-Control-Allow-Origin", origin);
+      if (privately || sibling) {
+        res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
         res.setHeader("Vary", "Origin");
         res.setHeader(
           "Access-Control-Expose-Headers",
@@ -636,7 +644,7 @@ export function createFunnelDeviceGateway({
     if (!available()) return null;
     const host = requestHost(req);
     if (!hosts.has(host)) return null;
-    if (req.headers.origin !== undefined && req.headers.origin !== origin)
+    if (req.headers.origin !== undefined && req.headers.origin !== origin && !fromPrivate(req, host))
       return null;
     let parsed;
     try {

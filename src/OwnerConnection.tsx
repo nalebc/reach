@@ -15,8 +15,8 @@ const ready: OwnerSetup = { state: "ready" };
 // private Tailscale, so turning off Tailscale falls back with zero second setup.
 // Browser enrollment uses its own identity and proof on the private route.
 export function useOwnerConnection(peer: Peer | undefined, device: Device | null, {
-  reconnect = false, beginBrowser,
-}: { reconnect?: boolean; beginBrowser?: BrowserApproval } = {}) {
+  reconnect = false, beginBrowser, onboarding = false,
+}: { reconnect?: boolean; beginBrowser?: BrowserApproval; onboarding?: boolean } = {}) {
   const key = peer ? `${peer.id}:${peer.url}:${peer.token}` : "";
   const [reported, setReported] = useState({ key: "", setup: ready });
   const [attempt, setAttempt] = useState({ key: "", number: 0 });
@@ -37,7 +37,20 @@ export function useOwnerConnection(peer: Peer | undefined, device: Device | null
       tailnetBrowser()
     )
       return;
-    void ensureFunnelKeyBound(peer);
+    const lifetime = new AbortController();
+    let timer = 0, retries = 0;
+    const bind = () => {
+      if (lifetime.signal.aborted) return;
+      void ensureFunnelKeyBound(peer, lifetime.signal, () => {
+        if (!lifetime.signal.aborted && retries < 3)
+          timer = window.setTimeout(bind, [5000, 30000, 60000][retries++]);
+      });
+    };
+    bind();
+    return () => {
+      lifetime.abort();
+      window.clearTimeout(timer);
+    };
   }, [key, connected, route, attempt]);
   let eligible = false;
   try {
@@ -54,21 +67,21 @@ export function useOwnerConnection(peer: Peer | undefined, device: Device | null
       if (current) setReported({ key, setup });
     }, {
       resumeOnly: !device,
-      deferBrowser: !!device && attempt.key !== key,
+      deferBrowser: !!device && !onboarding && attempt.key !== key,
       beginBrowser: canBegin ? (config, node) => { if (current) begin.current?.(config, node); } : undefined,
     });
     return () => { current = false; stop(); };
-  }, [key, eligible, connected, device?.ownerGrant, route, canBegin, attempt]);
+  }, [key, eligible, connected, device?.ownerGrant, route, canBegin, onboarding, attempt]);
   return { setup: eligible && reported.key === key ? reported.setup : ready, retry: () => setAttempt(old => ({ key, number: old.number + 1 })) };
 }
 
-// Actionable standby setup belongs in Settings, outside the connection wait.
-export function OwnerSetupNotice({ setup, onRetry }: { setup: OwnerSetup; onRetry: () => void }) {
+// New owners finish on Home. Returning owners can resume in Settings.
+export function OwnerSetupNotice({ setup, onRetry, expanded }: { setup: OwnerSetup; onRetry: () => void; expanded?: boolean }) {
   const waiting = setup.state === "preparing" || (setup.state === "signin" && !setup.url);
   const [attempt, setAttempt] = useState(0);
   const slow = useConnectionWait(waiting, attempt);
   if (setup.state === "ready" || (waiting && !slow)) return null;
-  return <details className="owner-connection-setup">
+  return <details className="owner-connection-setup" open={expanded}>
     <summary>
       <Link2 size={20} aria-hidden="true" />
       <span>

@@ -65,6 +65,17 @@ const waitFor = async (check, ms = 3000) => {
   }
 };
 
+async function within(promise, ms, phase) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error(`Timed out waiting for ${phase}`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test("view only → edit files: the same link and credential can edit at once", async (t) => {
   const { call, owner, work, invite, change } = await start(t);
   const ali = await invite({ folders: work, write: false });
@@ -121,7 +132,7 @@ test("an agent: more or less in its folders, never the screen, apps or access", 
 });
 
 test("less access ends at once: an open terminal is cut, and the phone hears the change live", async (t) => {
-  const { call, work, invite, change, socket } = await start(t);
+  const { reach, call, work, invite, change, socket } = await start(t);
   const ali = await invite({ folders: work, terminal: true });
   const presence = await socket("/ws/presence", { type: "auth", token: ali.token, kind: "phone" });
   await waitFor(() => presence.messages.some((m) => m.changes?.access));
@@ -130,9 +141,16 @@ test("less access ends at once: an open terminal is cut, and the phone hears the
   assert.equal(shell.status, 200, JSON.stringify(shell.body));
   const terminal = await socket("/ws/terminal", { type: "auth", token: ali.token, sessionId: shell.body.id });
   await waitFor(() => terminal.messages.some((m) => m.type === "snapshot"));
+  const session = reach.terminals.get(shell.body.id);
+  if (process.platform !== "win32") {
+    // A snapshot only means the socket attached. Prove the login shell has
+    // actually executed guest input before starting the revocation clock.
+    terminal.ws.send(JSON.stringify({ type: "input", data: "echo reach-ready-$((6*7))\r" }));
+    await waitFor(() => session.buffer.includes("reach-ready-42"), 10000);
+  }
   const at = Date.now();
   assert.equal((await change(ali.id, { folders: "keep" })).status, 200);
-  const closed = await terminal.closed;
+  const closed = await within(terminal.closed, 900, "revoked terminal WebSocket to close");
   assert.equal(closed.code, 4002, "cut by the change itself, not a later check");
   assert.ok(Date.now() - at < 900);
   // Their phone's live connection stays, and carries the change.
@@ -146,7 +164,20 @@ test("less access ends at once: an open terminal is cut, and the phone hears the
   assert.equal(files.ws.readyState, WebSocket.OPEN);
   presence.ws.close();
   files.ws.close();
-  await call(`/api/terminals/${shell.body.id}`, { token: ali.token, method: "DELETE" }).catch(() => {});
+  // The guest no longer has terminal permission. Retire the fixture from
+  // the host and verify the native exit instead of ignoring a denied DELETE.
+  assert.equal(session.status, "running");
+  if (process.platform !== "win32") {
+    // A login shell can ignore SIGHUP. End this disposable shell normally
+    // through the host and retain the real exit and WebSocket assertions.
+    session.proc.write("exit 0\r");
+    await within(session.ended, 6000, "guest login shell to exit");
+    assert.equal(session.exitCode, 0);
+  } else {
+    await within(reach.terminals.close(shell.body.id), 10000, "guest shell to exit");
+  }
+  await within(Promise.all([presence.closed, files.closed]), 5000, "presence sockets to close");
+  assert.equal(session.status, "exited");
 });
 
 test("a full-access guest can't change anyone's access, its own included", async (t) => {

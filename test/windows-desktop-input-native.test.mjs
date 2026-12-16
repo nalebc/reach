@@ -31,11 +31,12 @@ test("Windows implements the advertised field probe with a bounded read-only hit
   );
   assert.match(fieldProbe, /worker!=null && worker\.IsAlive/);
   assert.match(fieldProbe, /depth<4/);
+  assert.match(fieldProbe, /worker\.Join\(250\)\?result:null/);
   // One rule for the probe, the field map and the focus check (Editable):
   // a read-only value is never a field, an offscreen one neither.
   assert.match(fieldProbe, /if\(!info\.IsEnabled \|\| info\.IsOffscreen \|\| !info\.IsKeyboardFocusable\)return false;/);
   assert.match(fieldProbe, /TryGetCurrentPattern\(ValuePattern\.Pattern,out pattern\)\)return !\(\(ValuePattern\)pattern\)\.Current\.IsReadOnly;/);
-  assert.match(source, /if\(\[ReachDesktopFieldProbe\]::Editable\(\$element\)\) \{return \$element\}/);
+  assert.match(source, /if\(Editable\(element\)\)return element;/);
   assert.doesNotMatch(
     fieldProbe,
     /\.SetFocus\(|\.Current\.Value\b|ReachDesktopInput|mouse_event/,
@@ -76,7 +77,7 @@ test("Windows completes rapid pairs with timestamped input and releases partiall
 test(
   "Windows field detection rejects disabled, read-only, offscreen and out-of-bounds inputs without reading text or blocking clicks",
   {
-    skip: process.platform !== "win32",
+    skip: process.platform !== "win32" && process.env.REACH_TEST_PWSH_PROVIDER !== "1",
   },
   async (t) => {
     const provider = `
@@ -121,7 +122,8 @@ namespace System.Windows.Automation {
    value=Value;return Value!=null;
   }
   public int Runtime=42;
-  public int[] GetRuntimeId(){return new int[]{Runtime};}
+  public static int FocusDelay,FocusCalls;
+  public int[] GetRuntimeId(){FocusCalls++;if(FocusDelay>0)System.Threading.Thread.Sleep(FocusDelay);return new int[]{Runtime};}
  }
  public class TreeWalker {
   public static readonly TreeWalker RawViewWalker=new TreeWalker();
@@ -129,7 +131,7 @@ namespace System.Windows.Automation {
  }
 }
 `;
-    const focus = source.match(/function Stop-Reach[^\n]*\n/)[0] + ["Get-ReachFocusedTextElement", "Get-ReachTextTarget", "Assert-ReachTypingTarget"]
+    const focus = source.match(/function Stop-Reach[^\n]*\n/)[0] + ["Get-ReachTextTarget", "Assert-ReachTypingTarget"]
       .map((name) => source.match(new RegExp(`function ${name}[^\\n]*\\n[\\s\\S]*?\\r?\\n}\\r?\\n`))[0]).join("\n");
     const refusal = source.match(/public class ReachRefusal[^\n]*/)[0];
     // This fixture replaces only the point-provider API, and the window
@@ -151,6 +153,13 @@ namespace System.Windows.Automation {
     assert.match(pointProbe, / static string ClassOf\(IntPtr window\)\{[^\n]*\}/);
     pointProbe = pointProbe.replace(/ static string ClassOf\(IntPtr window\)\{[^\n]*\}/,
       ' public static IntPtr ConsoleWindow;static string ClassOf(IntPtr window){return window!=IntPtr.Zero && window==ConsoleWindow?"ConsoleWindowClass":"";}');
+    // Optional PowerShell Core simulation outside Windows. Only omit the
+    // thread apartment and DPI setup that require Windows.
+    if (process.platform !== "win32") {
+      pointProbe = pointProbe.replaceAll("SetThreadDpiAwarenessContext(new IntPtr(-4));", "")
+        .replaceAll("worker.SetApartmentState(ApartmentState.MTA);", "")
+        .replaceAll("t.SetApartmentState(ApartmentState.MTA);", "");
+    }
     const script = `
 $ErrorActionPreference='Stop'
 Add-Type @'
@@ -265,6 +274,31 @@ Check $false (Get-ReachTextTarget ([pscustomobject]@{x=(340.0/1439);y=(40.0/999)
 [ReachDesktopFieldProbe]::Front=[IntPtr]::Zero;[ReachDesktopFieldProbe]::Pointed=[IntPtr]::Zero
 # (The probe's own line above reused $field for its answer.)
 $edit=Field;[System.Windows.Automation.AutomationElement]::Hit=$edit;[System.Windows.Automation.AutomationElement]::FocusedElement=$edit
+# A slow focus read must neither block a second tap for a second nor
+# publish an old typing token when the delayed provider finally returns.
+$old=Get-ReachTextTarget $p $screen
+Check $true $old.editable
+[System.Windows.Automation.AutomationElement]::FocusDelay=1500
+$calls=[System.Windows.Automation.AutomationElement]::FocusCalls
+$clock=[Diagnostics.Stopwatch]::StartNew()
+Check $false (Get-ReachTextTarget $p $screen).editable
+Check $false (Get-ReachTextTarget $p $screen).editable
+Check $true ($clock.ElapsedMilliseconds -lt 1000)
+Check ($calls+1) ([System.Windows.Automation.AutomationElement]::FocusCalls)
+Start-Sleep -Milliseconds 1600
+[System.Windows.Automation.AutomationElement]::FocusDelay=0
+$refused=$null;try{Assert-ReachTypingTarget $old.focus}catch{$refused=$_.Exception}
+Check $true ($refused -is [ReachRefusal])
+$fresh=Get-ReachTextTarget $p $screen
+Check $true $fresh.editable
+Check $true ($fresh.focus -ne $old.focus)
+# A delayed confirmation of the same typing target must not lose edits.
+[System.Windows.Automation.AutomationElement]::FocusDelay=400
+Assert-ReachTypingTarget $fresh.focus
+$edit.Runtime=84
+$refused=$null;try{Assert-ReachTypingTarget $fresh.focus}catch{$refused=$_.Exception}
+Check $true ($refused -is [ReachRefusal])
+[System.Windows.Automation.AutomationElement]::FocusDelay=0
 # Timed-out provider calls cannot accumulate behind later fingers or publish
 # stale results. They continue only as one read-only background worker.
 [System.Windows.Automation.AutomationElement]::Delay=800
@@ -283,7 +317,7 @@ Write-Output 'Windows field probe and focus guards passed'
     const file = path.join(dir, "probe.ps1");
     await fs.writeFile(file, script, "utf8");
     const { stdout } = await exec(
-      "powershell.exe",
+      process.platform === "win32" ? "powershell.exe" : "pwsh",
       [
         "-NoProfile",
         "-ExecutionPolicy", "Bypass", "-File", file,

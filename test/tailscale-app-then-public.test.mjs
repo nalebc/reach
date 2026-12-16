@@ -188,3 +188,18 @@ test("a brand-new phone with no public link at all gets the browser's own Tailsc
     assert.equal(f.boots.length, 0);
   } finally { await f.close(); }
 });
+
+test("temporary signing keys cannot replace an existing device binding", async () => {
+  const dom = await startDom({ url: config.origin });
+  let posts = 0, retries = 0;
+  try {
+    dom.window.fetch = async () => { posts++; return Response.json({ ok: true }); };
+    const { ensureFunnelKeyBound, ensureDeviceKey } = await dom.load("/src/device-transport.ts");
+    const first = await ensureDeviceKey();
+    assert.equal(first.persistent, false, "the simulated phone has no IndexedDB");
+    assert.equal(await ensureFunnelKeyBound(peer("APP"), undefined, () => retries++), false);
+    assert.equal((await ensureDeviceKey()).thumbprint, first.thumbprint);
+    assert.equal(retries, 1);
+    assert.equal(posts, 0);
+  } finally { await dom.close(); }
+});

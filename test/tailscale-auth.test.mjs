@@ -5,6 +5,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import http from "node:http";
+import net from "node:net";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import { createReach } from "../server/index.mjs";
@@ -733,14 +734,98 @@ test(
   },
 );
 
+for (const scenario of ["recover", "stop", "replacement", "live", "permission failure"]) test(`private socket startup handles ${scenario}`, {
+  skip: process.platform === "win32" && "Windows uses keyed loopback ingress",
+}, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reach-s-"));
+  const socketPath = path.join(dir, "s");
+  const original = net.createServer(socket => socket.end());
+  let server;
+  t.after(async () => {
+    for (const listener of [server, original]) {
+      if (listener?.listening) await new Promise(resolve => listener.close(resolve));
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  // Moving the fixture before close leaves a real dead Unix socket.
+  original.listen(scenario === "live" ? socketPath : path.join(dir, "old"));
+  await once(original, "listening");
+  const controller = new AbortController();
+  const open = () => listenPrivateIngress({ socketPath, signal: controller.signal,
+    app: (_req, res) => res.end(), resolveIdentity: async () => identity, upgrade() {},
+  });
+  if (scenario === "live") {
+    await assert.rejects(open(), /already running/);
+    const client = net.connect(socketPath);
+    await once(client, "connect");
+    client.destroy();
+    return;
+  }
+  await fs.rename(path.join(dir, "old"), socketPath);
+  await new Promise(resolve => original.close(resolve));
+  if (scenario === "replacement") {
+    const connect = net.connect;
+    t.mock.method(net, "connect", (...args) => {
+      const socket = connect(...args);
+      socket.once("error", () => {
+        fsSync.renameSync(socketPath, path.join(dir, "retired"));
+        fsSync.writeFileSync(socketPath, "keep");
+      });
+      return socket;
+    });
+    await assert.rejects(async () => { server = await open(); }, /Unsafe Reach socket path/);
+    assert.equal(await fs.readFile(socketPath, "utf8"), "keep");
+    return;
+  }
+  if (scenario === "permission failure") {
+    const chmod = fs.chmod;
+    t.mock.method(fs, "chmod", async (target, mode) => {
+      if (target === socketPath) throw Error("permission denied");
+      return chmod(target, mode);
+    });
+    await assert.rejects(async () => { server = await open(); }, /permission denied/);
+    assert.equal(fsSync.existsSync(socketPath), false);
+    return;
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const warnings = [];
+  t.mock.method(console, "warn", message => warnings.push(message));
+  const unlink = fs.unlink;
+  let yielded = false;
+  t.mock.method(fs, "unlink", async target => {
+    if (target === socketPath) {
+      await new Promise(resolve => setImmediate(resolve));
+      yielded = true;
+      if (scenario === "stop") controller.abort();
+      t.mock.timers.tick(3100);
+    }
+    await unlink(target);
+  });
+  if (scenario === "stop") {
+    await assert.rejects(async () => { server = await open(); }, { name: "AbortError" });
+    assert.equal(fsSync.existsSync(socketPath), false);
+  } else {
+    server = await open();
+    assert.equal(server.listening, true);
+    assert.equal((await fs.lstat(socketPath)).mode & 0o777, 0o600);
+  }
+  assert.equal(yielded, true);
+  t.mock.timers.tick(3100);
+  assert.equal(warnings.length, scenario === "stop" ? 0 : 1);
+  if (scenario === "recover") {
+    assert.match(warnings[0], /waiting for its private connection/);
+    assert.ok(!warnings[0].includes(dir));
+  }
+});
+
 for (const mode of [0o700, 0o755]) test(`private ingress reopens an owned ${mode.toString(8)} directory without unnecessary permission writes`, {
   skip: process.platform === "win32" && "Windows uses keyed loopback ingress, not POSIX socket permissions",
 }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reach-ingress-mode-"));
   await fs.chmod(dir, mode);
-  const chmod = fsSync.chmodSync;
+  const chmod = fs.chmod;
   let repairs = 0, server;
-  t.mock.method(fsSync, "chmodSync", (target, permission) => {
+  t.mock.method(fs, "chmod", (target, permission) => {
     if (target === dir) {
       repairs++;
       if (mode === 0o700) throw Error("Redundant directory metadata write is unavailable");

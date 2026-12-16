@@ -318,6 +318,47 @@ public class ReachDesktopFieldProbe {
  static string ClassOf(IntPtr window){var name=new StringBuilder(260);int length=GetClassNameW(window,name,name.Capacity);return length>0?name.ToString(0,length):"";}
  // The console in front, if one is: the typing target the probe found there.
  public static IntPtr FrontConsole(){Rect area;IntPtr window=GetForegroundWindow();return ConsoleArea(window,out area)?window:IntPtr.Zero;}
+ // A focus lookup may block inside a UI Automation provider. Keep only
+ // field metadata on return. No background work can issue a
+ // typing token, inject input or change the target after a timeout.
+ public class FocusInfo {
+  public string Runtime;
+  public bool IsPassword;
+ }
+ static AutomationElement FocusedField(){
+  IntPtr console=FrontConsole();
+  if(console!=IntPtr.Zero)return AutomationElement.FromHandle(console);
+  var element=AutomationElement.FocusedElement;
+  for(int depth=0;element!=null && depth<4;depth++){
+   if(Editable(element))return element;
+   element=TreeWalker.RawViewWalker.GetParent(element);
+  }
+  return null;
+ }
+ // An edit already in progress must verify the current target in order.
+ // A slow answer is not evidence that the user changed fields.
+ public static string TypingRuntime(){
+  var element=FocusedField();
+  if(element==null)return null;
+  var runtime=element.GetRuntimeId();
+  return runtime==null || runtime.Length==0 ? null : String.Join("-",runtime);
+ }
+ public static FocusInfo Focus(bool checkPoint,double x,double y){lock(gate){
+  if(worker!=null && worker.IsAlive)return null;
+  FocusInfo result=null;
+  worker=new Thread(()=>{
+   try{
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    var element=FocusedField();
+    if(element==null || (checkPoint && !Inside(element,x,y)))return;
+    var runtime=element.GetRuntimeId();
+    if(runtime==null || runtime.Length==0)return;
+    result=new FocusInfo{Runtime=String.Join("-",runtime),IsPassword=element.Current.IsPassword};
+   }catch{}
+  });
+  worker.IsBackground=true;worker.SetApartmentState(ApartmentState.MTA);worker.Start();
+  return worker.Join(250)?result:null;
+ }}
  // Whether a tap at this point is on the typing target: a console's text
  // area, any other element's own rectangle.
  public static bool Inside(AutomationElement element,double x,double y){
@@ -344,36 +385,25 @@ $typingRuntime=''
 function Stop-Reach($message) {throw (New-Object ReachRefusal $message)}
 # The field the keyboard types into: what the probe and the field map call
 # a field (ReachDesktopFieldProbe::Editable), or the console in front.
-function Get-ReachFocusedTextElement {
- $console=[ReachDesktopFieldProbe]::FrontConsole()
- if($console -ne [IntPtr]::Zero){return [System.Windows.Automation.AutomationElement]::FromHandle($console)}
- $element=[System.Windows.Automation.AutomationElement]::FocusedElement
- for($depth=0;$element -and $depth -lt 4;$depth++) {
-  if([ReachDesktopFieldProbe]::Editable($element)) {return $element}
-  $element=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($element)
- }
- return $null
-}
 function Get-ReachTextTarget($payload,$screen) {
  try {
-  $element=Get-ReachFocusedTextElement
-  if(!$element){throw 'No focused element'}
-  $info=$element.Current
-  $editable=$true
   if($payload.PSObject.Properties.Name -contains 'x') {
    $b=$screen.Bounds
    $x=$b.X+$payload.x*($b.Width-1);$y=$b.Y+$payload.y*($b.Height-1)
-   $editable=$editable -and [ReachDesktopFieldProbe]::Inside($element,$x,$y)
-  }
-  if(!$editable){throw 'Not an editable field'}
-  $runtime=($element.GetRuntimeId() -join '-')
+   $info=[ReachDesktopFieldProbe]::Focus($true,$x,$y)
+  } else {$info=[ReachDesktopFieldProbe]::Focus($false,0,0)}
+  if(!$info){throw 'No focused element'}
+  $runtime=$info.Runtime
   if($runtime -ne $script:typingRuntime -or !$script:typingToken){$script:typingRuntime=$runtime;$script:typingToken=[Guid]::NewGuid().ToString()}
   return @{editable=$true;focus=$script:typingToken;secure=$info.IsPassword}
  } catch {$script:typingRuntime='';$script:typingToken='';return @{editable=$false}}
 }
 function Assert-ReachTypingTarget($token) {
- $element=Get-ReachFocusedTextElement
- if(!$token -or $token -ne $script:typingToken -or !$element -or ($element.GetRuntimeId() -join '-') -ne $script:typingRuntime){Stop-Reach 'Typing target changed. Tap the field again.'}
+ $runtime=$null
+ if($token -and $token -ceq $script:typingToken){
+  try {$runtime=[ReachDesktopFieldProbe]::TypingRuntime()} catch {}
+ }
+ if(!$runtime -or $runtime -ne $script:typingRuntime){Stop-Reach 'Typing target changed. Tap the field again.'}
 }
 # Whether the clipboard holds a copy its app asked Windows to keep private:
 # ExcludeClipboardContentFromMonitorProcessing, or CanIncludeInClipboardHistory

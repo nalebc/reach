@@ -547,6 +547,7 @@ export function statusText(hosts, { command = "reach", started = new Map(), now,
     const interruptions = routes?.private?.interruptions || 0;
     return [
       `Reach: running ${describe(h, { started: started.get(h.pid), now, dir })}`,
+      ...(!url && !routes ? [`Connection readiness unknown. Check ${h.service ? "the service logs" : whereItRuns(h).startsWith("in the background") ? "the launch output" : "the Reach window"} for setup or permission requests.`] : []),
       ...(browserLink?.ready === false
         ? [`Private link (same Tailscale network): ${origin}`, `Browser link: preparing — ${browserLink.reason}`]
         : url ? [`Link: ${url}`] : []),

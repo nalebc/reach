@@ -138,32 +138,24 @@ export function createIdentityResolver({
 // the mark from everything else, including a copy sent by the client.
 export const fromInternet = (req) =>
   req.headers["tailscale-funnel-request"] !== undefined;
-// One address for everything: Tailscale may send the internet's requests here
-// too (Funnel) and on the same connection as your devices'. Each request is
-// sorted on its own: the internet only ever gets `publicApp` (the start page),
-// never Reach; WebSockets from the internet are refused.
-export async function listenPrivateIngress({
-  socketPath,
-  app,
-  upgrade,
-  resolveIdentity,
-  publicApp,
-  publicUpgrade = null,
-}) {
-  if (process.platform === "win32")
-    throw Error("Private Tailscale ingress requires POSIX socket ownership and permissions.");
+// macOS can hold a filesystem operation pending a privacy decision.
+// Leave the event loop available for status, diagnostics and shutdown.
+async function preparePrivateSocket(socketPath, signal) {
   const dir = path.dirname(socketPath);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stat = fs.lstatSync(dir);
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+  const stat = await fs.promises.lstat(dir);
   if (!stat.isDirectory() || stat.uid !== process.getuid())
     throw Error("Unsafe Reach socket directory.");
   // Reopening an already private directory must not require another metadata
   // write. Protected filesystem locations can block that redundant operation
   // before the private listener is available to answer a reconnect.
-  if ((stat.mode & 0o7777) !== 0o700) fs.chmodSync(dir, 0o700);
-  if (fs.existsSync(socketPath)) {
-    const old = fs.lstatSync(socketPath);
-    if (!old.isSocket() || old.uid !== process.getuid())
+  if ((stat.mode & 0o7777) !== 0o700) await fs.promises.chmod(dir, 0o700);
+  const inspect = () => fs.promises.lstat(socketPath, { bigint: true }).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const old = await inspect();
+  if (old) {
+    if (!old.isSocket() || old.uid !== BigInt(process.getuid()))
       throw Error("Unsafe Reach socket path.");
     const alive = await new Promise((resolve, reject) => {
       const socket = net.connect(socketPath);
@@ -178,13 +170,57 @@ export async function listenPrivateIngress({
       );
     });
     if (alive) throw Error("Reach's private listener is already running.");
-    fs.unlinkSync(socketPath);
+    // The probe yields. Never retire a different entry found on return.
+    const current = await inspect();
+    if (current) {
+      if (!current.isSocket() || current.uid !== old.uid || current.dev !== old.dev || current.ino !== old.ino)
+        throw Error("Unsafe Reach socket path.");
+      signal?.throwIfAborted();
+      await fs.promises.unlink(socketPath).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
   }
+}
+
+// One address for everything: Tailscale may send the internet's requests here
+// too (Funnel) and on the same connection as your devices'. Each request is
+// sorted on its own: the internet only ever gets `publicApp` (the start page),
+// never Reach; WebSockets from the internet are refused.
+export async function listenPrivateIngress({
+  socketPath,
+  app,
+  upgrade,
+  resolveIdentity,
+  publicApp,
+  publicUpgrade = null,
+  signal,
+}) {
+  if (process.platform === "win32")
+    throw Error("Private Tailscale ingress requires POSIX socket ownership and permissions.");
+  signal?.throwIfAborted();
+  const waiting = setTimeout(() => {
+    if (!signal?.aborted) console.warn(process.platform === "darwin"
+      ? "Reach is waiting for its private connection. Check for a macOS permission prompt for the app running Reach."
+      : "Reach is waiting for its private connection. Check access to the socket directory.");
+  }, 3000);
+  try {
+    await preparePrivateSocket(socketPath, signal);
+    return await bindPrivateSocket({ socketPath, signal, resolveIdentity, app, upgrade, publicApp, publicUpgrade });
+  } finally {
+    clearTimeout(waiting);
+  }
+}
+
+async function bindPrivateSocket({ socketPath, signal, resolveIdentity, app, upgrade, publicApp, publicUpgrade }) {
+  signal?.throwIfAborted();
+  let ready = false;
   const prepare = async (req) => {
     trusted.add(req);
     req.reachIdentity = await resolveIdentity(req);
   };
   const server = http.createServer((req, res) => {
+    if (!ready || signal?.aborted) return req.destroy();
     ingress.add(req);
     if (fromInternet(req)) {
       if (publicApp) return publicApp(req, res);
@@ -199,6 +235,7 @@ export async function listenPrivateIngress({
       });
   });
   server.on("upgrade", (req, socket, head) => {
+    if (!ready || signal?.aborted) return req.destroy();
     ingress.add(req);
     if (fromInternet(req)) {
       if (!publicUpgrade || !publicUpgrade(req)) return socket.destroy();
@@ -215,8 +252,17 @@ export async function listenPrivateIngress({
     server.once("error", reject);
     server.listen(socketPath, resolve);
   });
-  fs.chmodSync(socketPath, 0o600);
-  return server;
+  try {
+    signal?.throwIfAborted();
+    await fs.promises.chmod(socketPath, 0o600);
+    signal?.throwIfAborted();
+    ready = true;
+    return server;
+  } catch (error) {
+    server.close();
+    server.closeAllConnections();
+    throw error;
+  }
 }
 export function trustedRequest(req) {
   return trusted.has(req);

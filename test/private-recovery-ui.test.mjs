@@ -1280,3 +1280,92 @@ for (const cold of [true, false]) test(`a changed selected grant cancels a held 
     assert.equal(f.transport.privateWay(), "native");
   } finally { pending.resolve(); await f.close(); }
 });
+
+for (const path of ["native", "browser", "funnel", "none", "unrelated"]) test(`Home Screen browser session without a loaded device recovers via ${path}`, async () => {
+  const f = await fixture("browser");
+  try {
+    const selected = Object.assign(f.saved.browser[0], { ownerGrant: "paired" });
+    f.saved.native[0].ownerGrant = "paired";
+    f.setSelected(selected);
+    f.setCurrent(null);
+    f.network.candidate.ownerGrant = path === "unrelated" ? "different" : "paired";
+    f.network.native = path === "native" || path === "unrelated";
+    f.network.browser = path === "browser";
+    f.network.public = true;
+    if (path === "none") f.network.publicStatus = 403;
+    await Promise.all([f.recovery.resume(), f.recovery.check()]);
+    const expected = ["none", "unrelated"].includes(path) ? [] : [path];
+    assert.deepEqual(f.changes.map(change => change.mode), expected);
+    assert.equal(f.traffic.filter(c => c.route === "native" && c.token).length, 1);
+    assert.ok(f.traffic.every(c => c.method === "GET" && (!c.token || c.token ===
+      (c.route === "browser" ? "Bearer BROWSER" : "Bearer APP"))));
+    if (path === "native" || path === "browser") assert.ok(!f.traffic.some(c => c.route === "public"));
+    if (path === "funnel") {
+      f.network.native = true;
+      await f.recovery.resume();
+      assert.deepEqual(f.changes.map(c => c.mode), ["funnel", "native"]);
+    }
+  } finally { await f.close(); }
+});
+
+test("a private-port Home Screen approval survives repeated signed gateway handoffs without rewriting storage", async () => {
+  const f = await fixture("native");
+  try {
+    f.saved.browser.length = 0;
+    f.network.public = true;
+    f.network.candidate.ownerGrant = f.current().device.ownerGrant = "paired";
+    Object.assign(f.saved.native[0], { url: config.origin, ownerGrant: "paired" });
+    Object.assign(f.current().peer, f.saved.native[0]);
+    const before = JSON.stringify(f.saved);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      f.network.native = false;
+      await Promise.all([f.recovery.resume(), f.recovery.check()]);
+      assert.equal(f.transport.privateWay(), "funnel", "outage " + cycle);
+      f.network.native = true;
+      await f.recovery.resume();
+      assert.equal(f.transport.privateWay(), "native");
+      assert.equal(f.current().peer.url, config.home);
+    }
+    assert.deepEqual(f.changes.map(change => change.mode), ["funnel", "native", "funnel", "native", "funnel", "native"]);
+    assert.equal(JSON.stringify(f.saved), before);
+    assert.equal(new Set(f.changes.map(change => change.peer.workspaceKey)).size, 1);
+    assert.ok(f.traffic.every(call => call.method === "GET" && (!call.token || call.token === "Bearer APP")));
+  } finally { await f.close(); }
+});
+
+for (const cold of [true, false]) test(`browser startup exception still allows authenticated gateway recovery (cold=${cold})`, async () => {
+  const f = await fixture("native");
+  try {
+    f.network.public = true;
+    f.network.native = false;
+    if (cold) f.setCurrent(null);
+    f.options.browser = async () => { throw Error("standby unavailable"); };
+    await Promise.all([f.recovery.check(), f.recovery.check()]);
+    assert.deepEqual(f.changes.map(c => c.mode), ["funnel"]);
+    assert.equal(f.traffic.filter(c => c.route === "public" && c.token === "Bearer APP").length, 1);
+    f.network.native = true;
+    await f.recovery.resume();
+    assert.deepEqual(f.changes.map(c => c.mode), ["funnel", "native"]);
+    assert.ok(f.traffic.every(call => call.method === "GET"));
+  } finally { await f.close(); }
+});
+
+for (const status of [401, 403]) test(`wake with healthy network and native device ${status} recovers only the paired browser grant`, async () => {
+  const f = await fixture("native");
+  try {
+    f.current().device.ownerGrant = "paired";
+    f.saved.browser[0].ownerGrant = "paired";
+    f.network.nativeStatus = status;
+    f.network.candidate.ownerGrant = "unrelated";
+    f.network.public = true;
+    await f.recovery.resume();
+    assert.equal(f.changes.length, 0);
+    f.network.candidate.ownerGrant = "paired";
+    await f.recovery.check();
+    assert.deepEqual(f.changes.map(change => [change.mode, change.peer.token]), [["browser", "BROWSER"]]);
+    assert.equal(f.traffic.some(call => call.route === "public"), false);
+    delete f.network.nativeStatus;
+    await f.recovery.check();
+    assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
+  } finally { await f.close(); }
+});

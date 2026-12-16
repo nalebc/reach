@@ -66,10 +66,18 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     if (nativeLost) generation++;
     nativeLost = false;
   };
+  const availableBrowser = async (wake: boolean) => {
+    try { return await options.browser?.(wake) || null; }
+    catch {
+      // Browser storage and a suspended runtime can both fail before a
+      // probe starts. The signed gateway still has its own authorization.
+      return null;
+    }
+  };
   const wakeBrowser = async () => {
     if (lifetime.signal.aborted || wokenGeneration === generation) return null;
     wokenGeneration = generation;
-    return await options.browser?.(true) || null;
+    return availableBrowser(true);
   };
   const browserForRecovery = async () => {
     if (wakeRequested && wokenGeneration !== generation) {
@@ -80,7 +88,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     // Ordinary polls must let an existing relay finish connecting. Real Go
     // wake closes all DERP connections; repeating it before every probe can
     // keep a slow but eligible private route offline indefinitely.
-    const browser = await options.browser?.(false) || null;
+    const browser = await availableBrowser(false);
     // A bounded asset/startup attempt must release the check before another
     // attempt. The next check revalidates native availability first.
     if (!browser && wokenGeneration !== generation) wakeRequested = true;
@@ -141,18 +149,23 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     // started on Funnel while the phone's Tailscale VPN was still waking up.
     // Test each saved identity before mounting; credentials are never mixed.
     const initialMode = mode();
-    if (awaiting || (initialMode !== "native" && initialMode !== "funnel") || guestPeers()) return;
+    if (awaiting || guestPeers()) return;
     const selected = options.selected?.();
     const selection = selectionKey(selected);
     if (selected && (selected.transport === "funnel" || privateOrigin(selected)?.hostname !== location.hostname)) return;
+    // A Home Screen restore may already have chosen the browser node before
+    // the first device read finishes. Only switch away for a verified pair.
+    const browserBoot = initialMode === "browser";
+    if (browserBoot && (!selected?.ownerGrant || !stillSaved("browser", selected))) return;
     const candidates = candidatesFor("browser", location.hostname).filter(candidate =>
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     const native = candidatesFor("native", location.hostname).filter(candidate =>
+      !browserBoot || candidate.ownerGrant === selected?.ownerGrant).filter(candidate =>
       !selected || (candidate.id === selected.id && (!selected.computerId || candidate.computerId === selected.computerId)));
     if (!candidates.length && !native.length) return;
     const unchanged = () => !lifetime.signal.aborted && !guestPeers() && !options.current() && mode() === initialMode &&
       selectionKey(options.selected?.()) === selection;
-    for (const saved of native) bindPrivatePeer(saved, "native");
+    for (const saved of native) bindPrivatePeer(saved, initialMode === "funnel" ? "funnel" : "native");
     for (const candidate of native) {
       try {
         // Any usable native grant wins, including a deliberately restricted
@@ -163,10 +176,11 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
           candidate.token,
           initialMode === "native" ? 1000 : 1800,
         );
-        if (initialMode === "funnel") {
+        if (initialMode !== "native") {
           if (
             !device ||
             device.id !== candidate.id ||
+            (browserBoot && (!owner(device) || device.ownerGrant !== selected?.ownerGrant)) ||
             (candidate.computerId && device.computerId !== candidate.computerId) ||
             !unchanged() || !stillSaved("native", candidate)
           )
@@ -212,7 +226,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       }
       if (repair && unchanged() && candidates.some(candidate => stillSaved("browser", candidate))) await wakeBrowser();
     }
-    if (initialMode !== "native" || !unchanged()) return;
+    if (initialMode === "funnel" || !unchanged()) return;
     if (options.funnel && native.length) {
       const publicUrl = `https://${location.hostname}`;
       for (const candidate of native) {
@@ -249,12 +263,16 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     };
     const storeFrom: PrivateWay = from === "funnel" ? "native" : from;
     for (const peer of [...peers(storeFrom), current.peer]) bindPrivatePeer(peer, from);
+    // The active private port can differ from the bookmarked one after
+    // returning from Funnel. Snapshot the actual stored grant in both
+    // directions so a later removal or replacement still cancels the probe.
+    const host = privateOrigin(current.peer)!.hostname;
+    const approval = from === "browser" ? undefined : candidatesFor("native", host).find(saved =>
+      saved.id === current.peer.id && saved.token === current.peer.token &&
+      saved.sessionId === current.peer.sessionId &&
+      (!saved.computerId || saved.computerId === current.device.computerId) &&
+      (!saved.ownerGrant || saved.ownerGrant === current.device.ownerGrant));
     if (from === "funnel") {
-      const host = privateOrigin(current.peer)!.hostname;
-      // The gateway may use a different port from the stored native route.
-      const approval = candidatesFor("native", host).find(saved =>
-        saved.id === current.peer.id && saved.token === current.peer.token &&
-        (!saved.ownerGrant || saved.ownerGrant === current.device.ownerGrant));
       const canUpgrade = () => !!approval && unchanged() && stillSaved("native", approval);
       const candidateOrigins = [...new Set([
         ...(config.home && new URL(config.home).hostname === host ? [config.home] : []),
@@ -293,13 +311,16 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       }
     }
     if (from === "browser" && wakeRequested) await browserForRecovery();
+    let nativeDenied = false;
+    let checkingDevice = false;
     if (from === "native") {
       try {
         const health = await read(direct, current.peer.url + "/api/health", undefined, 900);
         if (health?.product === "Reach" && health.transport !== "funnel") {
           // A wake can put the same host on a route that answers health
-          // but cannot authenticate this client. Recheck once per wake.
-          if (wakeRequested && current.device.ownerGrant) {
+          // but cannot authenticate this client. Recheck until recovered.
+          if ((wakeRequested || nativeLost) && current.device.ownerGrant) {
+            checkingDevice = true;
             wakeRequested = false;
             const device: Device = await read(direct, current.peer.url + "/api/device", current.peer.token, 1200);
             if (!sameOwner(current.device, device)) return;
@@ -309,7 +330,10 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         }
       } catch (error) {
         const status = (error as { status?: number }).status;
-        if (status && status !== 404 && status !== 503) return;
+        // Only a device rejection on a healthy route can trigger this
+        // recovery. Never retry that credential over the public gateway.
+        nativeDenied = checkingDevice && (status === 401 || status === 403);
+        if (!nativeDenied && status && status !== 404 && status !== 503) return;
         // Without the OS route, this same address reaches the public start
         // page (or its closed door), which deliberately returns health 404.
         // That is availability loss, never approval: the other route
@@ -360,7 +384,8 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       } catch { /* A gateway still needs its own authorization. */ }
       if (!unchanged()) return;
     }
-    const gatewayPeer = from === "native" ? current.peer : from === "browser" ?
+    if (nativeDenied) return;
+    const gatewayPeer = from === "native" ? approval : from === "browser" ?
       candidates.find(peer => peer.id === current.peer.id && peer.token !== current.peer.token &&
         (!current.peer.computerId || peer.computerId === current.peer.computerId)) : undefined;
     if (gatewayPeer && options.funnel && stillSaved("native", gatewayPeer)) {

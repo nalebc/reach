@@ -199,12 +199,14 @@ test("runtime status belongs to the observed process on every supported host", t
       fs.writeFileSync(file, JSON.stringify({ ...saved, ...(pid !== undefined && { pid }) }));
       assert.deepEqual(runtime(host), {}, `${platform || "POSIX discovery"}: stale, absent or differently typed PID is not this run`);
       const output = text();
+      assert.match(output, /Connection readiness unknown/);
       assert.match(output, platform === "win32" ? /^Reach: running in a terminal window \(process 7000\), since / : /^Reach: running in a Terminal window \(ttys003\), since /);
       assert.doesNotMatch(output, /Link:|Private link|Browser link|Private route:|Public link:|Sleep prevention:|Browser sign-in|fixture\.invalid|private\.invalid/);
     }
     fs.writeFileSync(file, JSON.stringify({ ...saved, pid: host.pid }));
     assert.deepEqual(runtime(host), { ...saved, pid: host.pid }, "matching PID retains this process's runtime fields");
     assert.match(text(), /Private link \(same Tailscale network\): https:\/\/private\.invalid:8443/);
+    assert.doesNotMatch(text(), /Connection readiness unknown/);
     assert.match(text(), /Private route: up/);
     assert.match(text(), /Public link: on/);
     assert.match(text(), /Sleep prevention: always · active/);
@@ -428,7 +430,7 @@ test("Windows: a second start says where Reach runs and what that costs there; s
     "Reach: running in a terminal window (process 330), from C:\\Users\\Me\\reach\nLink: https://pc.tail.ts.net\nPrivate route: up\nPublic link: on, start page only; access requires approval\nSleep prevention: always · active\nBrowser sign-in is off for now: Tailscale is older than 1.104; update Tailscale.",
   );
   assert.match(statusText([inCode], { command: ".\\reach.cmd", runtime: () => ({}) }), /\nIt ends when VS Code closes\. Run \.\\reach\.cmd restart to move it to a window of its own\.$/);
-  assert.match(statusText([service], { command: "reach", runtime: () => ({}), state: () => "C:\\Users\\Me\\.reach" }), /^Reach: running as the background service, from [^\n]+\nLogs: C:\\Users\\Me\\\.reach[\\/]logs$/);
+  assert.match(statusText([service], { command: "reach", runtime: () => ({}), state: () => "C:\\Users\\Me\\.reach" }), /^Reach: running as the background service, from [^\n]+\nConnection readiness unknown\. Check the service logs for setup or permission requests\.\nLogs: C:\\Users\\Me\\\.reach[\\/]logs$/);
   // A file another run left: not this Reach's link.
   assert.equal(runtimeOf({ ...reach }, { read: () => ({ pid: 1, link: "https://old" }) }).link, undefined);
   // Only this folder's known: said first.
@@ -501,4 +503,31 @@ test("Windows: a Reach watches for its stop request in its folder and, by its id
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(stops, 1);
   assert.equal(fs.existsSync(personal), false);
+});
+
+test("the guarded npm runner keeps inherited state outside disposable checkouts", t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "reach-test-state-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const live = path.join(temp, "existing");
+  const fixture = path.join(temp, "checkout");
+  fs.mkdirSync(live);
+  fs.writeFileSync(path.join(live, "preferences.json"), "unchanged");
+  const probe = path.join(temp, "state.test.mjs");
+  fs.writeFileSync(probe, `
+    import fs from "node:fs";
+    import path from "node:path";
+    import { stateDir } from ${JSON.stringify(new URL("../scripts/home.mjs", import.meta.url).href)};
+    const state = stateDir(${JSON.stringify(fixture)});
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(state, "preferences.json"), "fixture");
+    if (process.env.REACH_DATA || process.env.REACH_CREDENTIAL || process.env.REACH_AGENT_HOME || process.env.REACH_ROOTS)
+      throw Error("Inherited state override reached a test");
+  `);
+  const env = { ...process.env, REACH_HOME: live, REACH_DATA: live, REACH_CREDENTIAL: live,
+    REACH_ROOTS: live, REACH_AGENT_HOME: live };
+  delete env.NODE_TEST_CONTEXT;
+  execFileSync(process.execPath, [process.env.npm_execpath, "run", "test:file", "--", probe],
+    { env, timeout: 30000, stdio: "pipe" });
+  assert.equal(fs.readFileSync(path.join(live, "preferences.json"), "utf8"), "unchanged");
+  assert.equal(fs.readFileSync(path.join(fixture, ".reach", "preferences.json"), "utf8"), "fixture");
 });

@@ -18,8 +18,10 @@ for (const kind of ["iPhone-16", "iPad-Air-11-inch-M3"]) test(`Safari simulator 
     platform: "browser", target: "safari17", jsx: "automatic", loader: { ".svg": "dataurl", ".css": "empty" },
     define: { "process.env.NODE_ENV": '"production"' } });
   const result = Promise.withResolvers();
+  let pageRequested = false;
   const server = http.createServer((req, res) => {
     if (req.url === "/") {
+      pageRequested = true;
       res.setHeader("Content-Type", "text/html");
       return res.end('<!doctype html><meta name="viewport" content="width=device-width"><div id="root"></div><script src="/case.js"></script>');
     }
@@ -56,10 +58,16 @@ for (const kind of ["iPhone-16", "iPad-Air-11-inch-M3"]) test(`Safari simulator 
       await Promise.race([sim("openurl", id, url), result.promise]);
       break;
     } catch (error) {
-      if (attempt || !error.stderr?.includes("code=60")) throw error;
+      if (error.code !== 60) throw error;
+      // Never restart a running test, even if simctl reports a timeout.
+      if (pageRequested) break;
+      if (attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      if (pageRequested) break;
+      t.diagnostic("Retrying Safari launch before first page request");
     }
   }
   const timer = setTimeout(() => result.reject(Error("Safari did not finish the fixture")), 60000);
   t.after(() => clearTimeout(timer));
-  assert.deepEqual(JSON.parse(await result.promise), { paths: ["browser", "native"], clicks: 1, held: 0, sameOrigin: true });
+  assert.deepEqual(JSON.parse(await result.promise), { paths: ["browser", "native", "browser", "native"], clicks: 1, held: 0, sameOrigin: true });
 });

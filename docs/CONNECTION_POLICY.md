@@ -10,7 +10,7 @@ Each computer has one stable owner link. Setup, QR codes, bookmarks, home-screen
 
 **Reach tries the native Tailscale connection, the approved private browser connection, then the signed gateway.** Each route must authenticate. A reachable health endpoint alone cannot grant access.
 
-For a new app-first owner, Reach registers a signing key while the private connection works. Open **Settings → Browser access → Set up private browser access** and sign in once. Reach verifies the separate browser credential before clearing the reminder. This step also migrates an existing app-only owner. Deferring the first browser runtime until setup reduces memory pressure on phones.
+For a new app-first owner, Reach registers a signing key while the private connection works. Browser setup starts during pairing. If Home asks for sign-in, complete it once and return to Reach. Reach verifies the separate browser credential before clearing the reminder. For an existing app-only owner or interrupted setup, open **Settings → Browser access → Set up private browser access**.
 
 A phone opening Reach for the first time (or one that only used the public link) does the same: it keeps trying the app and then the public link while the public link is merely slow. The browser's own Tailscale sign-in is offered only after ~12 s with no answer, or at once when the computer answers without a public link gateway (older Reach).
 

@@ -83,16 +83,23 @@ test("a chat's play button: its command is typed into a new terminal in the chat
     assert.equal((await call("/api/terminals", { cwd: project, input: "ls", run: "codex" })).status, 400);
     assert.equal((await call("/api/terminals", { cwd: os.homedir() === root ? "/" : path.dirname(root), input: "ls" })).status, 403);
     assert.equal((await call("/api/terminals", { cwd: "project", input: "ls" })).status, 403, "a full path only");
-    // The shell prints what the command computes, not the typed text.
-    const started = await call("/api/terminals", { cwd: project, input: "pwd; echo ran-$((40+2))" });
+    // A prompt redraw can evict output from the two-line Home preview.
+    // Check the effect of exactly one command in the requested directory.
+    const input = `node -e "require('fs').appendFileSync('result.txt',String(40+2));console.log('ran-'+(40+2))"`;
+    const started = await call("/api/terminals", { cwd: project, input });
     assert.equal(started.status, 200);
-    let preview = "";
-    for (let i = 0; i < 100 && !/ran-42/.test(preview); i++) {
+    const result = path.join(project, "result.txt");
+    let output = "";
+    const session = reach.terminals.get(started.body.id);
+    for (let i = 0; i < 100 && (!output || !session.buffer.includes("ran-42")); i++) {
       await new Promise((r) => setTimeout(r, 100));
-      const list = (await call("/api/terminals")).body;
-      preview = String(list.find((t) => t.id === started.body.id)?.preview ?? "");
+      try { output = await fs.readFile(result, "utf8"); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
     }
-    assert.match(preview, /ran-42/);
+    assert.equal(output, "42", "the shell must compute the result in the shared project");
+    assert.ok(session.buffer.includes("ran-42"), "the computed result must reach the terminal");
+    const list = (await call("/api/terminals")).body;
+    assert.ok(list.some(t => t.id === started.body.id));
     await call(`/api/terminals/${started.body.id}`, undefined, "DELETE");
     // No folder (OpenClaw, a Gemini chat Reach can't place): the home
     // folder, which this Reach doesn't share.

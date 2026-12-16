@@ -10,7 +10,13 @@ before(async () => {
   dom = await startDom({
     url: "https://mac.t.ts.net/",
     fakes: { "src/owner-connection.ts": "test/dom/fakes/owner-enrollment.mjs" },
-    routes: { "/api/device": () => deviceResponse?.() || {} },
+    routes: {
+      "/api/device": () => deviceResponse?.() || {},
+      "/api/auth/method": () => ({ method: "tailscale", eligible: true }),
+      "/api/auth/requests": () => ({ id: "new", secret: "demo", expiresAt: Date.now() + 60000 }),
+      "/api/auth/requests/new": () => ({ status: "approved", device: { id: "mac", name: "Studio-Mac", platform: "darwin" }, token: "NEW" }),
+      "/api/terminals": () => [], "/api/chats": () => [], "/api/handoffs": () => [],
+    },
   });
   React = dom.React;
   Object.defineProperty(dom.window.navigator, "onLine", { configurable: true, get: () => online });
@@ -47,6 +53,7 @@ function feedbackClock() {
     if (!timers.delete(handle)) realClear(handle);
   };
   return {
+    pending: () => timers.size,
     advance(ms) {
       now += ms;
       for (const [handle, timer] of timers) if (timer.at <= now) {
@@ -232,18 +239,26 @@ test("Settings retains an explicit retry for a long standby wait without another
   let view;
   try {
     view = await renderOwner();
+    // The first render is also empty before enrollment reports. Advance
+    // simulated time only after React commits the waiting effect.
+    await dom.waitFor(() => clock.pending() === 1);
+    dom.update(() => clock.advance(7999));
     assert.equal(view.container.textContent, "", "ordinary standby setup stays quiet");
-    dom.update(() => clock.advance(8000));
+    dom.update(() => clock.advance(1));
     assert.match(view.container.textContent, /Browser access.*Needs attention/);
     assert.match(view.container.textContent, /Reach is connected/);
     assert.equal(view.container.querySelector(".spin,.connection-loading-dot,.connection-state"), null);
     dom.update(() => fixture.update({ state: "signin", url: "" }));
     assert.ok(view.container.querySelector("button"), "polling does not reset the long-wait recovery action");
     dom.update(() => view.container.querySelector("button").click());
-    await settle();
+    await dom.waitFor(() => fixture.starts === 2);
     assert.equal(fixture.starts, 2);
     assert.equal(fixture.stops, 1);
+    await dom.waitFor(() => clock.pending() === 1 && view.container.textContent === "");
+    dom.update(() => clock.advance(7999));
     assert.equal(view.container.textContent, "", "an explicit retry starts a fresh quiet wait");
+    dom.update(() => clock.advance(1));
+    assert.match(view.container.textContent, /Browser access.*Needs attention/, "the retry has its own full wait");
   } finally { await view?.unmount(); clock.restore(); }
 });
 
@@ -251,6 +266,7 @@ test("an app-only owner can start one-time browser setup from Settings", async (
   const fixture = ownerFixture({ state: "setup" });
   const view = await renderOwner();
   try {
+    await dom.waitFor(() => view.container.querySelector("details button"));
     assert.equal(fixture.options.deferBrowser, true);
     const button = view.container.querySelector("details button");
     assert.equal(button.textContent, "Set up private browser access");
@@ -266,6 +282,7 @@ test("owner setup distinguishes sign-in, errors, and completion", async () => {
   const view = await renderOwner();
   try {
     const summary = () => view.container.querySelector("summary")?.textContent;
+    await dom.waitFor(summary);
     assert.match(summary(), /Browser access.*Sign-in required/);
     const signIn = view.container.querySelector("a");
     assert.equal(signIn.href, "https://login.tailscale.com/a/fixture");
@@ -289,6 +306,7 @@ test("owner reconnect explains browser preparation, offers sign-in when ready, a
     device: null, reconnect: true, onActive: value => active.push(value), beginBrowser,
   });
   try {
+    await dom.waitFor(() => active.at(-1) === true);
     assert.ok(view.container.querySelector('.connection-state[aria-label="Computer connection"]'));
     assert.equal(view.container.querySelector("details.owner-connection-setup"), null, "reconnecting uses the same primary feedback as loading");
     assert.equal(view.container.querySelector("a"), null, "preparation does not advertise a sign-in URL it lacks");
@@ -309,7 +327,7 @@ test("owner reconnect explains browser preparation, offers sign-in when ready, a
     const retry = [...view.container.querySelectorAll("button")].find(button => /Try (?:setup )?again/.test(button.textContent));
     assert.ok(retry, "a failed browser setup provides an actionable retry");
     dom.update(() => retry.click());
-    await settle();
+    await dom.waitFor(() => fixture.starts === 2);
     assert.equal(fixture.starts, 2);
     assert.equal(fixture.stops, 1);
     assert.equal(fixture.options.resumeOnly, true, "retry does not turn recovery into a new enrollment");
@@ -409,4 +427,68 @@ test("changing computer or losing owner access retires stale setup reports", asy
     assert.equal(view.container.textContent, "");
     assert.equal(fixture.starts, 2, "guest access never starts an owner enrollment");
   } finally { await view.unmount(); }
+});
+
+for (const setup of [{ state: "preparing" }, { state: "error", message: "Access expired or was revoked." },
+  { state: "signin", url: "https://login.tailscale.com/a/fixture" }]) test(`a rejected Home Screen approval wins over browser setup: ${setup.state}`, async () => {
+  let approvals = 0;
+  const view = await renderStatus({ setup, needsApproval: true, error: "Pair this device again.",
+    onConnect: () => approvals++, onSetupRetry: () => assert.fail("cannot retry a refused credential") });
+  try {
+    const page = view.container.querySelector(".connection-state");
+    assert.match(page.textContent, /Approval needed/);
+    assert.doesNotMatch(page.textContent, /out of reach|Trying again automatically/);
+    assert.equal(page.querySelector("a"), null);
+    dom.update(() => page.querySelector("button").click());
+    assert.equal(approvals, 1);
+  } finally { await view.unmount(); }
+});
+
+test("a saved phone with two expired approvals opens reapproval at its original private address", async () => {
+  const saved = { ...peer, url: "https://mac.t.ts.net:8443", platform: "darwin" };
+  dom.window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  dom.window.HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+  const socket = globalThis.WebSocket;
+  globalThis.WebSocket = class { close() {} send() {} };
+  const fixture = ownerFixture({ state: "error", message: "Access expired or was revoked." });
+  const browser = JSON.stringify([{ ...saved, token: "OTHER" }]);
+  let view;
+  try {
+    deviceResponse = () => Response.json({ error: "Access expired or was revoked." }, { status: 401 });
+    localStorage.setItem("reach.devices", JSON.stringify([saved]));
+    localStorage.setItem("reach.browser.devices", browser);
+    localStorage.setItem("reach.active", saved.id);
+    localStorage.setItem("reach.ways", "1");
+    sessionStorage.setItem("reach.arrival.v1", "seen");
+    const { default: App } = await dom.load("/src/App.tsx");
+    view = await dom.render(React.createElement(App));
+    const action = await dom.waitFor(() => view.container.querySelector(".connection-state-actions button"));
+    assert.equal(action.textContent, "Connect again");
+    assert.equal(fixture.starts, 0, "an expired credential must not restart standby enrollment");
+    dom.update(() => action.click());
+    const input = await dom.waitFor(() => dom.document.querySelector('.pair-sheet input[type="url"]'));
+    assert.equal(input.value, saved.url);
+    assert.equal(localStorage.getItem("reach.browser.devices"), browser);
+    assert.equal(JSON.parse(localStorage.getItem("reach.devices"))[0].token, saved.token);
+    const connect = await dom.waitFor(() => [...dom.document.querySelectorAll(".pair-sheet button")].find(b =>
+      !b.disabled && b.textContent.includes("Connect to this computer")));
+    fixture.state = { state: "signin", url: "https://login.tailscale.com/a/fixture" };
+    deviceResponse = () => ({ ...device, platform: "darwin", ownerGrant: "new-grant",
+      roots: [], memory: { total: 1, free: 1 }, network: { connected: true, peers: [] }, capabilities: {} });
+    dom.update(() => connect.click());
+    await dom.waitFor(() => fixture.starts === 1);
+    assert.equal(fixture.options.deferBrowser, false, "new approval starts the browser half without a visit to Settings");
+    assert.equal(fixture.options.resumeOnly, false);
+    assert.equal(JSON.parse(localStorage.getItem("reach.devices"))[0].token, "NEW");
+    assert.equal(localStorage.getItem("reach.browser.devices"), browser, "native approval cannot overwrite the other identity");
+    const signin = await dom.waitFor(() => view.container.querySelector(".page-overview .owner-connection-setup[open] a"));
+    assert.equal(signin.href, fixture.state.url);
+    dom.update(() => fixture.update({ state: "ready" }));
+    assert.equal(view.container.querySelector(".owner-connection-setup"), null);
+  } finally {
+    await view?.unmount();
+    globalThis.WebSocket = socket;
+    deviceResponse = undefined;
+    localStorage.removeItem("reach.browser.devices");
+  }
 });

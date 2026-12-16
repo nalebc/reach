@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import DesktopSurface from "../../src/DesktopSurface";
 import { createPrivateRecovery } from "../../src/app-watch";
 import { browserApprovalIdentity } from "../../src/browser-node";
+import { ensureDeviceKey } from "../../src/device-transport";
 import { browserOwnerKeys } from "../../src/owner-connection";
 
 async function exercise() {
@@ -19,6 +20,16 @@ async function exercise() {
     const bytes = new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
     localStorage.setItem("reach.tailnet:" + key, Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(""));
   }
+  // Exercise an interrupted storage open in WebKit, then use real
+  // IndexedDB and WebCrypto to verify that the same page can recover.
+  const open = indexedDB.open;
+  indexedDB.open = () => { throw new DOMException("Suspended", "InvalidStateError"); };
+  try {
+    if ((await ensureDeviceKey()).persistent) throw Error("volatile key registered");
+    const failed = await browserOwnerKeys.pair("fixture").then(() => false, () => true);
+    if (!failed) throw Error("blocked storage unexpectedly available");
+  } finally { indexedDB.open = open; }
+  if (!(await ensureDeviceKey(true)).persistent) throw Error("device storage did not recover");
   const pair = await browserOwnerKeys.pair("fixture");
   const again = await browserOwnerKeys.pair("fixture");
   const data = new TextEncoder().encode("fixture");
@@ -26,12 +37,13 @@ async function exercise() {
   const signature = await crypto.subtle.sign(algorithm, pair.privateKey, data);
   if (!await crypto.subtle.verify(algorithm, again.publicKey, signature, data)) throw Error("key persistence");
   Object.assign(saved.browser[0], { browserIdentity: await browserApprovalIdentity()!.binding() });
-  let native = false, current = { peer: saved.native[0], device };
+  let native = false, denied = false, current = { peer: saved.native[0], device };
   const paths: string[] = [];
   const route = (token: string) => async (input, init) => {
     if (token === "APP" && !native) throw TypeError("offline");
     if (String(input).endsWith("/api/health")) return Response.json({ product: "Reach" });
     if (new Headers(init.headers).get("Authorization") !== "Bearer " + token) throw Error("credential mismatch");
+    if (token === "APP" && denied) return Response.json({}, { status: 401 });
     return Response.json(device);
   };
   const recovery = createPrivateRecovery({ product: "Reach", name: "Computer", origin, instance: "test", tailnet: null }, {
@@ -42,6 +54,11 @@ async function exercise() {
   await Promise.all([recovery.check(), recovery.check()]);
   native = true;
   await recovery.resume();
+  // Health still succeeds on wake, but the native identity is rejected.
+  denied = true;
+  await recovery.resume();
+  denied = false;
+  await recovery.check();
   recovery.stop();
   const root = createRoot(document.getElementById("root")!);
   const canvas = createRef<HTMLCanvasElement>();
