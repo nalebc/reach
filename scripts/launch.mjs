@@ -620,7 +620,16 @@ async function launchRun(options, root, ownPrivateFolders) {
         console.log(line);
         log.write(line);
       };
+      const probePrivateLink = async () => {
+        const response = await fetch(`${privateOrigin}/api/health`, {
+          signal: AbortSignal.timeout(4000),
+          redirect: "error",
+        });
+        const health = response.ok && (await response.json());
+        return health?.product === "Reach" && health.instance === reach.instance;
+      };
       recovery = new PrivateLinkRecovery({
+        probe: probePrivateLink,
         origin,
         target: serveTarget,
         owns: foreground
@@ -691,13 +700,7 @@ async function launchRun(options, root, ownPrivateFolders) {
         try {
           const config = await tailscaleJson(["serve", "status", "--json"], { redact });
           if (ownsServeRoute(config, origin, serveTarget)) {
-            const response = await fetch(`${origin}/api/health`, {
-              signal: AbortSignal.timeout(4000),
-              redirect: "error",
-            });
-            const health = response.ok && (await response.json());
-            healthy =
-              health?.product === "Reach" && health.instance === reach.instance;
+            healthy = await probePrivateLink();
           }
         } catch {}
         if (healthy) break;

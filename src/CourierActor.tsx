@@ -296,17 +296,17 @@ export default function CourierActor({
         cy="1"
         rx="11"
         ry="2"
-        fill="#050d08"
+        fill="#131314"
         opacity=".22"
       />
       <g fill="none" strokeWidth="4" strokeLinejoin="bevel">
-        <path className="actor-leg" d="M-4 -9L-7 -4L-4 0" stroke="#a6bea7" />
-        <path className="actor-leg" d="M4 -9L7 -4L4 0" stroke="#e0edd6" />
+        <path className="actor-leg" d="M-4 -9L-7 -4L-4 0" stroke="#a0b5d4" />
+        <path className="actor-leg" d="M4 -9L7 -4L4 0" stroke="#deeaff" />
       </g>
       <g className="actor-body">
-        <path d="M-17 -28H-12V-12H-17Z" fill="#618c70" />
-        <path d="M-7 -21H8V-9H-7Z" fill="#88c7a1" />
-        <path d="M-3 -19H4V-16H-3Z" fill="#d1f6d8" />
+        <path d="M-17 -28H-12V-12H-17Z" fill="#586b86" />
+        <path d="M-7 -21H8V-9H-7Z" fill="#88a9d8" />
+        <path d="M-3 -19H4V-16H-3Z" fill="#edf1fa" />
         {courierHead.shell.map((shape, index) => (
           <rect key={index} {...shape} />
         ))}
@@ -320,9 +320,9 @@ export default function CourierActor({
         <path
           className="actor-arm"
           d="M-8 -23L-12 -17L-11 -11"
-          stroke="#8bcca8"
+          stroke="#b8b9b8"
         />
-        <path className="actor-arm" d="M8 -23L12 -17L11 -11" stroke="#b9efd4" />
+        <path className="actor-arm" d="M8 -23L12 -17L11 -11" stroke="#e3e2dc" />
       </g>
     </g>
   );

@@ -8,6 +8,15 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.4] — 2026-12-16
+
+- Graphite brings neutral surfaces, a silver laptop and a pearl courier to Reach.
+- Search Reach opens tools and recent work with a tap or Command-K / Ctrl-K.
+- Terminal adds selectable output, command drafts, recall and focus mode. Screen supports up to three pinned shortcuts.
+- Chats can narrow the list to work in progress and requests that need an answer.
+- Portable installs can update directly through `reach update` or in-app settings with `SHA256SUMS` verification.
+- Verified private connections stay active when Tailscale status checks stall, and pairing no longer competes with background screen preloading.
+
 ## [0.6.3] — 2026-12-15
 
 - Returning from the lock screen or app switcher clears a stale recovery overlay when the workspace is visible again.

@@ -207,6 +207,7 @@ export default function HomeStories({
   openTerminal,
   openMacTab,
   openAgentSession,
+  resumed = [],
   onStart,
   onTerminalWorking,
 }: {
@@ -223,6 +224,7 @@ export default function HomeStories({
   openMacTab: (id: string) => void;
   openAgentSession?: (session: AgentSession) => void;
   // ＋: where agents and terminals are started.
+  resumed?: import("./WorkspaceSearch").WorkItem[];
   onStart?: () => void;
   // Whether a terminal printed in the last two minutes (Home's Terminal
   // shortcut shows it working).
@@ -317,9 +319,14 @@ export default function HomeStories({
   };
   stories.sort((a, b) => rank[a.state] - rank[b.state] || b.at - a.at);
   // At most six agent sessions, chosen after ranking so attention is never cut.
+  // Keep additional sessions and native tabs reachable without duplicating
+  // the two direct links in Continue working.
+  const terminal = resumed.find(item => item.kind === "terminal");
+  const chat = resumed.find(item => item.kind === "sessions");
   let agentShown = 0;
   const shown = stories.filter(
-    (s) => !s.key.startsWith("agent:") || ++agentShown <= 6,
+    (s) => (!terminal || s.key !== "terminal:" + terminal.id) && (!chat || s.key !== "agent:" + chat.id) &&
+      (!s.key.startsWith("agent:") || ++agentShown <= 6),
   );
   // Nothing running: no row at all (Home stays quiet). Once something runs,
   // ＋ leads the row to start another.

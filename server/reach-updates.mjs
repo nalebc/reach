@@ -1,11 +1,12 @@
-// Reach's own updates: a newer @nalebc/reach on npm, installed into the very
-// folder npm installed this Reach in, then Reach restarts on it. Phones
-// follow the Mac (build-reload), and agents follow it too (they fetch the
-// new runtime themselves: scripts/agent-remote.mjs runtimeUpdater).
+// Reach's own updates: a newer @nalebc/reach on npm (or a verified portable
+// release archive from GitHub Releases for portable installs), installed into
+// this Reach's folder, then Reach restarts on it. Phones follow the computer
+// (build-reload), and agents follow it too (they fetch the new runtime
+// themselves: scripts/agent-remote.mjs runtimeUpdater).
 //
-// Fails closed. An update is offered only for an npm install in a layout
-// Reach recognizes, a folder it can write to, and a published version newer
-// than this one. Exactly the version the owner confirmed is installed, never
+// Fails closed. An update is offered only for a recognized npm or portable
+// install in a folder Reach can write to, and a published version newer than
+// this one. Exactly the version the owner confirmed is installed, never
 // "latest" at install time, never with sudo. A source checkout is left to
 // git. Nothing published yet is "no release", not an error.
 import fs from "node:fs";
@@ -13,6 +14,9 @@ import path from "node:path";
 import { execFileSync, spawn as spawnChild } from "node:child_process";
 import { compareVersions, parseVersion } from "./versions.mjs";
 import { boundedResponseText } from "./http-response.mjs";
+import { PORTABLE_MANUAL, installPortableUpdate, latestPortableRelease } from "./portable-update.mjs";
+
+export { PORTABLE_MANUAL, installPortableUpdate, latestPortableRelease };
 
 export const PACKAGE = "@nalebc/reach";
 const CHECK_EVERY_MS = 6 * 3600_000;
@@ -41,7 +45,21 @@ export function reachInstall(root, {
   const manual = `npm install --global ${PACKAGE}@latest`;
   if (exists(path.join(root, "src", "main.tsx"))) {
     if (exists(path.join(root, ".git"))) return { source: true, version, name };
-    return { source: false, version, name, reason: "portable", manual: "Download the new portable archive from https://github.com/nalebc/reach/releases and follow docs/RELEASE.md to replace this copy." };
+    if (!name || !version) return { source: false, version, name, reason: "unknown", manual: PORTABLE_MANUAL };
+    let real;
+    try { real = realpath(root); } catch { return { source: false, version, name, reason: "unknown", manual: PORTABLE_MANUAL }; }
+    if (!writable(real)) {
+      return {
+        source: false,
+        portable: true,
+        version,
+        name,
+        root: real,
+        reason: "permission",
+        manual: `You don't have permission to update this folder. Fix ownership of ${quote(real, platform)}, or ${PORTABLE_MANUAL.charAt(0).toLowerCase()}${PORTABLE_MANUAL.slice(1)}`,
+      };
+    }
+    return { source: false, portable: true, version, name, root: real };
   }
   if (!name || !version) return { source: false, version, name, reason: "unknown", manual };
   let real;
@@ -207,6 +225,7 @@ export function createReachUpdates({
   onChange = () => {},
   record = () => {},
   command = (version) => installCommand(install, version, { platform }),
+  installPortable = (version, options) => installPortableUpdate(install, version, { fetch: get, platform, ...options }),
   readVersion = () => reachInstall(root).version,
   restartGraceMs = RESTART_GRACE_MS,
 } = {}) {
@@ -228,7 +247,7 @@ export function createReachUpdates({
     // Known answers keep for hours; an unknown one is asked again sooner.
     const keepMs = release.state === "found" || release.state === "unpublished" ? CHECK_EVERY_MS : RETRY_OFFLINE_MS;
     if (!fresh && release.checkedAt && now() - release.checkedAt < keepMs) return status();
-    checking ||= latestRelease({ fetch: get }).then((found) => {
+    checking ||= (install.portable ? latestPortableRelease({ fetch: get }) : latestRelease({ fetch: get })).then((found) => {
       const differs = found.state !== release.state || found.version !== release.version;
       release = { ...found, checkedAt: now() };
       if (differs) changed();
@@ -245,6 +264,7 @@ export function createReachUpdates({
     if (release.state !== "found") return { ...base, state: release.state === "unknown" ? "checking" : "offline" };
     if (!newer()) return { ...base, state: "current", latest: release.version };
     if (install.reason) return { ...base, state: "manual", to: release.version, reason: install.reason, command: install.manual.replace("@latest", `@${release.version}`) };
+    if (install.portable) return { ...base, state: "available", to: release.version, command: platform === "win32" ? ".\\reach.cmd update" : "reach update" };
     const plan = command(release.version);
     if (!plan) return { ...base, state: "manual", to: release.version, reason: "npm", command: `npm install --global ${PACKAGE}@${release.version}` };
     return { ...base, state: "available", to: release.version, command: plan.display };
@@ -278,8 +298,8 @@ export function createReachUpdates({
     if (busy()) throw Object.assign(Error(`Reach ${target} is already being installed.`), { status: 409 });
     if (now_.state !== "available" || parseVersion(version)?.text !== now_.to)
       throw Object.assign(Error("That update isn't the one offered now. Check again."), { status: 409 });
-    const plan = command(now_.to);
-    if (!plan) throw Object.assign(Error("npm wasn't found on this computer."), { status: 409 });
+    const plan = install.portable ? null : command(now_.to);
+    if (!install.portable && !plan) throw Object.assign(Error("npm wasn't found on this computer."), { status: 409 });
     phase = "installing"; target = now_.to; error = "";
     record(`Updating Reach to ${target}`);
     changed();
@@ -299,14 +319,19 @@ export function createReachUpdates({
     }
     let tail = "";
     const keep = (chunk) => { tail = (tail + chunk.toString()).slice(-8192); };
+    let settled = false;
+    let deadline = null;
+    const header = plan ? plan.display : `portable update to ${target}`;
     const finish = (ok, why) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(deadline);
       child = null;
-      if (logFile) try { fs.writeFileSync(logFile, `${plan.display}\n\n${tail}`, { mode: 0o600 }); } catch { /* best effort */ }
+      if (logFile) try { fs.writeFileSync(logFile, `${header}\n\n${tail}`, { mode: 0o600 }); } catch { /* best effort */ }
       const installed = ok && readVersion() === target;
       if (!installed) {
         phase = "failed";
-        error = why || (ok ? "npm finished, but the new version isn't in place." : "npm didn't finish.");
+        error = why || (ok ? (install.portable ? "The portable archive extracted, but the new version isn't in place." : "npm finished, but the new version isn't in place.") : (install.portable ? "The portable update didn't finish." : "npm didn't finish."));
         record(`Reach ${target} didn't install: ${error}`);
         return changed();
       }
@@ -325,13 +350,25 @@ export function createReachUpdates({
       }, restartGraceMs);
       stuck.unref?.();
     };
+    if (install.portable) {
+      const controller = new AbortController();
+      deadline = setTimeout(() => { controller.abort(); finish(false, "The portable update took too long."); }, INSTALL_TIMEOUT_MS);
+      deadline.unref?.();
+      Promise.resolve()
+        .then(() => installPortable(target, { signal: controller.signal, log: (line) => keep(`${line}\n`) }))
+        .then(
+          () => finish(true, ""),
+          (e) => finish(false, e?.message || String(e)),
+        );
+      return status();
+    }
     try {
       child = spawn(process.execPath, [plan.file, ...plan.args], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, npm_config_update_notifier: "false" } });
     } catch (e) {
       phase = "failed"; error = `npm didn't start (${e?.message || e}).`; changed();
       throw Object.assign(Error(error), { status: 500 });
     }
-    const deadline = setTimeout(() => { try { child?.kill("SIGTERM"); } catch { /* gone */ } finish(false, "npm took too long."); }, INSTALL_TIMEOUT_MS);
+    deadline = setTimeout(() => { try { child?.kill("SIGTERM"); } catch { /* gone */ } finish(false, "npm took too long."); }, INSTALL_TIMEOUT_MS);
     deadline.unref?.();
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
@@ -398,7 +435,13 @@ export function mountReachUpdates(app, { updates, notPaused = () => {}, record =
   };
   app.get("/api/reach/update", async (req, res) => {
     owner(req);
-    res.set("Cache-Control", "no-store").json(req.query.fresh === "1" ? await updates.check({ fresh: true }) : updates.status());
+    const current = updates.status();
+    const result = req.query.fresh === "1"
+      ? await updates.check({ fresh: true })
+      : current.state === "checking"
+        ? await updates.check()
+        : current;
+    res.set("Cache-Control", "no-store").json(result);
   });
   app.post("/api/reach/update", async (req, res) => {
     owner(req);

@@ -6,14 +6,22 @@ import { startDom, settle } from "./dom/harness.mjs";
 // with it (called straight from the tap, as Safari requires), the first
 // browser is offered it for next time, and the code at the computer always
 // stays as the fallback.
-let dom, React, ConnectForm;
+let dom, React, ConnectForm, realSetTimeout;
 before(async () => {
+  realSetTimeout = globalThis.setTimeout;
+  // ConnectForm polls approval every 1500ms; accelerate that poll timer so
+  // tests verify the same polling loop without sleeping 12+ seconds or racing.
+  globalThis.setTimeout = (fn, ms, ...args) =>
+    realSetTimeout(fn, ms === 1500 ? 15 : ms, ...args);
   // A page on your tailnet, as Reach is always reached.
   dom = await startDom({ mobile: true, url: "https://reach.t.ts.net/" });
   React = dom.React;
   ConnectForm = (await dom.load("/src/ConnectForm.tsx")).default;
 });
-after(async () => dom?.close());
+after(async () => {
+  if (realSetTimeout) globalThis.setTimeout = realSetTimeout;
+  await dom?.close();
+});
 
 const REQUEST = "11111111-2222-3333-4444-555555555555";
 const bytes = (...b) => Uint8Array.from(b).buffer;
@@ -93,7 +101,7 @@ test("a new browser of yours: Use Face ID approves it, called straight from the 
   assert.equal(calls.get.length, 1, "called synchronously in the tap");
   assert.equal(calls.get[0].publicKey.rpId, "reach.t.ts.net");
   assert.deepEqual([...new Uint8Array(calls.get[0].publicKey.allowCredentials[0].id)], [1, 2, 3]);
-  await settle(1800); // the usual poll picks up the approval
+  await dom.waitFor(() => paired.length === 1); // the usual poll picks up the approval
   const sent = log.find(([, , p]) => p === `/api/auth/requests/${REQUEST}/passkey`)[3];
   assert.equal(sent.secret, "s3cret");
   assert.equal(sent.credential.rawId, "AQID");
@@ -138,7 +146,7 @@ test("the first browser, signed in from the browser: offered Face ID for next ti
   const { log, calls } = phone({ passkey: false });
   const { view, c, paired } = await render();
   await connect(c);
-  await settle(1800);
+  await dom.waitFor(() => /Next time, this phone’s other browsers can use Face ID/.test(c.textContent));
   assert.match(c.textContent, /Next time, this phone’s other browsers can use Face ID/);
   assert.equal(paired.length, 0, "connected once the offer is answered");
   const add = button(c, "Use Face ID next time");
@@ -164,13 +172,13 @@ test("Not now: connected at once, and not offered again on this computer", async
   phone({ passkey: false });
   let { view, c, paired } = await render();
   await connect(c);
-  await settle(1800);
+  await dom.waitFor(() => !!button(c, "Not now"));
   await click(button(c, "Not now"));
   assert.equal(paired.length, 1);
   await view.unmount();
   ({ view, c, paired } = await render());
   await connect(c);
-  await settle(1800);
+  await dom.waitFor(() => paired.length === 1);
   assert.equal(button(c, "Not now"), undefined, "not asked twice");
   assert.equal(paired.length, 1);
   await view.unmount();
@@ -180,7 +188,7 @@ test("Not now: connected at once, and not offered again on this computer", async
   phone({ passkey: false });
   ({ view, c, paired } = await render());
   await connect(c);
-  await settle(1800);
+  await dom.waitFor(() => paired.length === 1);
   assert.equal(paired.length, 1, "the app already makes every browser one device");
   await view.unmount();
 });
@@ -211,7 +219,7 @@ test("leaving during the offer (phone locked, reload) keeps the approval: saved 
   phone({ passkey: false });
   const { view, c, paired } = await render();
   await connect(c);
-  await settle(1800);
+  await dom.waitFor(() => /Use Face ID next time/.test(c.textContent));
   assert.match(c.textContent, /Use Face ID next time/, "the offer is up");
   assert.equal(paired.length, 0);
   // Already saved, with its new credential, as the computer to open (signed
@@ -232,8 +240,8 @@ test("the offer, cancelled: said, fresh options fetched, and the next tap works 
   const { log, calls } = phone({ passkey: false });
   const { view, c, paired } = await render();
   await connect(c);
-  await settle(1800);
   const asked = () => log.filter(([, , p]) => p === "/api/auth/passkeys/options").length;
+  await dom.waitFor(() => asked() === 1 && !!button(c, "Use Face ID next time") && !button(c, "Use Face ID next time").disabled);
   assert.equal(asked(), 1);
   calls.createResult = () => Promise.reject(Object.assign(new Error("x"), { name: "NotAllowedError" }));
   await click(button(c, "Use Face ID next time"));

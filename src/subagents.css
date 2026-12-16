@@ -25,7 +25,7 @@
   font-size: 14px;
 }
 .sa-card.running .sa-card-head > svg:first-child {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .sa-card-name {
   min-width: 0;
@@ -144,7 +144,7 @@
   text-decoration: line-through;
 }
 .sa-todo-list li.in_progress svg {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .sa-todo-list li.completed svg {
   color: #9fe3bb;
@@ -166,7 +166,7 @@
 /* How many run, in the chat's header (as "Your Mac needs you"). */
 .as-page .as-bar-pill .as-icon.sa-badge {
   position: relative;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .as-page .as-bar-pill .as-icon.sa-badge small {
   position: absolute;
@@ -175,7 +175,7 @@
   min-width: 15px;
   padding: 0 4px;
   border-radius: var(--r-pill);
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: #1b1b1b;
   font-size: 10px;
   font-weight: 700;

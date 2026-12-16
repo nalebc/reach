@@ -140,7 +140,7 @@
 }
 .screen-agents-wait > svg {
   flex: none;
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .screen-agents-wait > span {
   overflow: hidden;
@@ -203,7 +203,7 @@
   -webkit-appearance: none;
 }
 button.gs-row[aria-pressed="true"] .gs-value {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .screen-menu .gs-back {
   margin-top: -6px;

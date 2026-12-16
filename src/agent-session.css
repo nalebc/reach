@@ -1979,8 +1979,8 @@ button.as-image-more {
 }
 .as-edit-actions button.primary {
   border-color: transparent;
-  background: var(--lime, #b9efd4);
-  color: var(--lime-ink, #16362a);
+  background: var(--lime, #a9c6ef);
+  color: var(--lime-ink, #111923);
 }
 
 /* Codex's Plan toggle, beside the permission mode (the Codex app's Plan). */
@@ -2028,8 +2028,8 @@ button.as-image-more {
   padding: 0 12px;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--lime, #b9efd4);
-  color: var(--lime-ink, #16362a);
+  background: var(--lime, #a9c6ef);
+  color: var(--lime-ink, #111923);
   font-weight: 600;
 }
 
@@ -2187,8 +2187,8 @@ button.as-image-more {
 }
 .as-rewind-actions button.primary {
   border-color: transparent;
-  background: var(--lime, #b9efd4);
-  color: var(--lime-ink, #16362a);
+  background: var(--lime, #a9c6ef);
+  color: var(--lime-ink, #111923);
 }
 .as-rewind-actions button.quiet {
   border-color: transparent;

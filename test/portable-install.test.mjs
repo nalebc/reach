@@ -12,7 +12,7 @@ const exec = promisify(execFile);
 
 // Opt in with the archive made by verify:package. This is the real first
 // launch: no node_modules, setup stamp or git checkout is carried over.
-test("portable archive: first launch installs and builds, serves the phone, and update names the archive", {
+test("portable archive: first launch installs and builds, serves the phone, and update checks GitHub releases", {
   skip: process.platform === "win32" || !process.env.REACH_TEST_PORTABLE_ARCHIVE,
   timeout: 540000,
 }, async t => {
@@ -44,7 +44,20 @@ test("portable archive: first launch installs and builds, serves the phone, and 
   await fs.writeFile(preload, `import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module';
     const run = cp.execFileSync;
     cp.execFileSync = (file, ...args) => file === '/bin/ps' ? '' : run(file, ...args);
-    syncBuiltinESMExports();`);
+    syncBuiltinESMExports();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === 'https://api.github.com/repos/nalebc/reach/releases/latest') {
+        return new Response(JSON.stringify({
+          tag_name: 'v99.0.0', draft: false, prerelease: false, published_at: '2026-12-15T18:00:00Z',
+          assets: [
+            { name: 'reach-99.0.0-portable.tar.gz', browser_download_url: 'https://github.com/nalebc/reach/releases/download/v99.0.0/reach-99.0.0-portable.tar.gz' },
+            { name: 'SHA256SUMS', browser_download_url: 'https://github.com/nalebc/reach/releases/download/v99.0.0/SHA256SUMS' },
+          ],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return realFetch(url, init);
+    };`);
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("REACH_"))),
     HOME: home, SHELL: shell, REACH_HOME: state, REACH_DATA: path.join(state, "quick"),
@@ -52,9 +65,10 @@ test("portable archive: first launch installs and builds, serves the phone, and 
     NODE_OPTIONS: ["--import", cleanPreload, "--import", preload].map(value => JSON.stringify(value)).join(" "),
     npm_config_cache: path.join(root, "npm-cache"), npm_config_update_notifier: "false",
   };
-  // Exercise update before the expensive first launch; no network needed.
+  // Exercise update before the expensive first launch; no network or node_modules needed.
   const update = await exec("/bin/sh", [path.join(app, "reach"), "update"], { cwd: app, env, timeout: 10000 });
-  assert.match(update.stdout, /portable archive/i);
+  assert.match(update.stdout, /Reach 99\.0\.0 is out/);
+  assert.match(update.stdout, /Update it from your phone \(Needs you\), or run .* update in Terminal\./);
   assert.doesNotMatch(update.stdout, /git pull/);
   child = spawn("/bin/sh", [path.join(app, "reach"), "--local", "--no-stay-awake", "--folder", home], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"] });
   exited = once(child, "exit");

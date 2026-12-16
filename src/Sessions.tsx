@@ -1,3 +1,6 @@
+import TerminalActions from "./TerminalActions";
+import TerminalCopy from "./TerminalCopy";
+import { openWorkspaceSearch } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -87,6 +90,19 @@ export function TerminalView({
     socket = useRef<WebSocket | null>(null),
     ctrlArmed = useRef(false);
   const history = useTerminalHistory();
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    if (!focus) return;
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        event.stopPropagation();
+        setFocus(false);
+      }
+    };
+    window.addEventListener("keydown", exit, true);
+    return () => window.removeEventListener("keydown", exit, true);
+  }, [focus]);
   const [connected, setConnected] = useState(false),
     [error, setError] = useState(""),
     [menu, setMenu] = useState<"switch" | "new" | null>(null),
@@ -127,6 +143,7 @@ export function TerminalView({
     : current
       ? `reach:${current.id}`
       : "";
+  useEffect(() => { setFocus(false); }, [currentKey]);
   const position = items.findIndex((item) => item.key === currentKey);
   const choose = (item: (typeof items)[number], direction?: "next" | "previous") => {
     setSlide(direction ?? "");
@@ -613,7 +630,7 @@ export function TerminalView({
     claude: "Claude Code",
   };
   return (
-    <div className={`terminal-page${atRoot ? " at-root" : ""}`} ref={page}>
+    <div className={`terminal-page${atRoot ? " at-root" : ""}`} ref={page} data-focus={focus || undefined}>
       <header className="terminal-bar" {...swipeHandlers}>
         <button className="terminal-bar-icon" aria-label="Leave terminal" title="Leave terminal" onClick={onExit}>
           <ChevronLeft size={20} />
@@ -632,6 +649,9 @@ export function TerminalView({
             <small>{heading.detail}</small>
             <ChevronDown size={16} />
           </button>
+        )}
+        {!macTab && current && !listing && (
+          <TerminalCopy key={currentKey} terminal={terminal} className="terminal-bar-icon terminal-copy-button" />
         )}
         {(macTab || current?.status === "running") && (
           <button
@@ -743,6 +763,21 @@ export function TerminalView({
             onClick={() => terminal.current?.focus()}
           />
           {history.reading && <button className="terminal-latest" onClick={history.latest}>↓ Latest output</button>}
+          <TerminalActions
+            title={current.name}
+            focus={focus}
+            onFocus={() => setFocus(value => !value)}
+            search={openWorkspaceSearch}
+            connected={connected && current.status === "running"}
+            interrupt={() => { armCtrl(false); send("\x03"); }}
+            recall={() => { armCtrl(false); arrow("up"); terminal.current?.focus(); }}
+            insert={text => {
+              if (!terminal.current || !connected || socket.current?.readyState !== WebSocket.OPEN) return false;
+              armCtrl(false);
+              terminal.current.paste(text);
+              return true;
+            }}
+          />
           {phonePaste.box}
           <KeyRow
             className="terminal-key-row"

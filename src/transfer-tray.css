@@ -45,7 +45,7 @@
   width: 26px;
   height: 26px;
   border-radius: var(--r-sm);
-  background: #b9efd426;
+  background: #a9c6ef26;
   color: #dcfab3;
 }
 .transfer-tray.is-failed .transfer-icon {
@@ -134,13 +134,13 @@
 .transfer-actions .transfer-action {
   width: auto;
   padding: 0 12px;
-  border: 1px solid #b9efd455;
+  border: 1px solid #a9c6ef55;
   border-radius: var(--r-pill);
   color: #dcfab3;
   font-size: 13px;
 }
 .transfer-actions button:hover {
-  background: #b9efd410;
+  background: #a9c6ef10;
 }
 .transfer-list li i {
   left: 14px;

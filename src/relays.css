@@ -9,8 +9,8 @@
   --reach-route: #3a4a3f;
   --reach-muted: #93a096;
   --reach-ink: #eef4ef;
-  --reach-mint: #b9efd4;
-  --reach-mint-ink: #16362a;
+  --reach-mint: #a9c6ef;
+  --reach-mint-ink: #111923;
 }
 /* The sheet itself takes Reach's colours (its frame reads --as-*). */
 .reach-chat-sheet.reach-native {
@@ -292,7 +292,7 @@
 }
 .relay-mini-route > i {
   width: 14px;
-  border-top: 2px dashed color-mix(in srgb, var(--reach-mint, #b9efd4) 70%, transparent);
+  border-top: 2px dashed color-mix(in srgb, var(--reach-mint, #a9c6ef) 70%, transparent);
 }
 .relay-mini-route > i.moving {
   animation: relay-dash 0.8s linear infinite;
@@ -318,7 +318,7 @@
   border: 0;
   border-radius: var(--r-pill);
   background: none;
-  color: var(--reach-mint, #b9efd4);
+  color: var(--reach-mint, #a9c6ef);
   font: inherit;
   font-weight: 600;
 }
@@ -343,7 +343,7 @@
 }
 .relay-opinion > svg,
 .relay-when-chip > svg {
-  color: #b9efd4;
+  color: #a9c6ef;
 }
 .relay-when-chip {
   display: inline-flex;
@@ -443,7 +443,7 @@
   background: var(--cs-press);
 }
 .continue-choice:focus-visible {
-  outline: 2px solid var(--lime, #b9efd4);
+  outline: 2px solid var(--lime, #a9c6ef);
   outline-offset: -2px;
 }
 .continue-icon {
@@ -511,7 +511,7 @@
   pointer-events: none;
 }
 .continue-priority label:has(input:focus-visible) {
-  outline: 2px solid var(--lime, #b9efd4);
+  outline: 2px solid var(--lime, #a9c6ef);
   outline-offset: 2px;
   border-radius: var(--r-md);
 }
@@ -638,7 +638,7 @@
   animation: relay-hint 4s ease forwards;
 }
 .relay-hint > svg {
-  color: var(--reach-mint, #b9efd4);
+  color: var(--reach-mint, #a9c6ef);
 }
 @keyframes relay-hint {
   0% {

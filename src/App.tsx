@@ -1,3 +1,4 @@
+import WorkspaceSearch, { type WorkItem } from "./WorkspaceSearch";
 // Before anything reads storage: a browser that refuses it still opens Reach.
 import "./storage-fallback";
 import { viewScope, useViewScroll } from "./view-memory";
@@ -175,18 +176,6 @@ export default function App() {
   );
 }
 function ReachWorkspace() {
-  // Once the app has settled, fetch the screens that load on demand, so
-  // opening them later is instant (and cached for good after that).
-  useEffect(() => {
-    const warm = () =>
-      void Promise.all([loadScreen(), loadSessions()]).catch(() => {});
-    const timer = setTimeout(
-      () =>
-        "requestIdleCallback" in window ? requestIdleCallback(warm) : warm(),
-      3000,
-    );
-    return () => clearTimeout(timer);
-  }, []);
   const [peers, setPeers] = useState(() => compactPeers(readPeers())),
     [active, setActive] = useState(
       () => localStorage.getItem(activeKey()) || readPeers()[0]?.id || "",
@@ -232,7 +221,34 @@ function ReachWorkspace() {
   >({});
   const connections = useFleetConnections(peers);
   const peer = peers.find((p) => p.id === active) || peers[0];
+  const hasPeer = Boolean(peer);
+  const warmed = useRef(false);
+  // Once a computer is paired and the workspace has settled, fetch the screens
+  // that load on demand, so opening them later is instant without competing
+  // with pairing requests on the welcome screen.
+  useEffect(() => {
+    if (!hasPeer || warmed.current) return;
+    const warm = () => {
+      warmed.current = true;
+      void Promise.all([loadScreen(), loadSessions()]).catch(() => {
+        warmed.current = false;
+      });
+    };
+    let idle: number | undefined;
+    const timer = setTimeout(() => {
+      if ("requestIdleCallback" in window) idle = requestIdleCallback(warm);
+      else warm();
+    }, 3000);
+    return () => {
+      clearTimeout(timer);
+      if (idle !== undefined && "cancelIdleCallback" in window)
+        cancelIdleCallback(idle);
+    };
+  }, [hasPeer]);
   const peerKey = peer ? `${peer.id}:${peer.url}:${peer.token}` : "";
+  type RecentFile = { root: number; dir: string; path: string; name: string };
+  const recentFile = useRef<RecentFile | null>(null);
+  const resumeFile = useRef<RecentFile | null>(null);
   const currentPeerKey = useRef(peerKey);
   currentPeerKey.current = peerKey;
   const device = deviceState?.key === peerKey ? deviceState.value : null;
@@ -341,6 +357,10 @@ function ReachWorkspace() {
   } | null>(null);
   const { pinned, toggle: togglePin, move: movePin } = usePinnedTools();
   const visiblePages = menuPages.filter((p) => pageAccessible(p.id, features));
+  useEffect(() => {
+    recentFile.current = null;
+    resumeFile.current = null;
+  }, [peerKey, features.files]);
   const mobilePages = visiblePages
     .filter((p) => mobileOrder.includes(p.id))
     .sort((a, b) => mobileOrder.indexOf(a.id) - mobileOrder.indexOf(b.id));
@@ -947,6 +967,30 @@ function ReachWorkspace() {
       ? { agent: target.agent as AgentName, id: target.id } : undefined;
     navigate(target.page, { opening: true, chat });
   }
+  const work: WorkItem[] = [];
+  if (features.terminal) {
+    const running = terminals.filter(t => t.status === "running");
+    running.sort((a,b) => Number(b.id === terminalId) - Number(a.id === terminalId) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    for (const t of running) work.push({
+      kind: "terminal", id: t.id, title: t.name, detail: "Terminal · Running",
+      open: () => navigate("terminal", { then: () => { setTerminalSource("reach"); setTerminalId(t.id); } }),
+    });
+  }
+  const lastFile = recentFile.current;
+  if (lastFile && features.files && page !== "files" && device?.roots.some(root => root.id === lastFile.root)) {
+    work.push({
+      kind: "files", id: lastFile.path, title: lastFile.name, detail: "Files · Recently opened",
+      open: () => navigate("files", { then: () => { resumeFile.current = lastFile; } }),
+    });
+  }
+  if (features.owner && chatPeer?.id === peer.id) {
+    const recent = (agentFeed.sessions || []).filter(s => !s.archived).sort((a,b) => b.updatedAt - a.updatedAt);
+    for (const s of recent.slice(0, 12)) work.push({
+      kind: "sessions", id: s.agent + ":" + s.id, title: s.title || "Untitled chat",
+      detail: s.agent + " · " + s.status,
+      open: () => openChat({ agent: s.agent, id: s.id }),
+    });
+  }
   return (
     <NotificationCenter peer={peer} enabled={!!device && !!features.settings} changes={live} onOpen={({ target }) => openTargetNow(target)}>
     <div className="app-shell">
@@ -1050,6 +1094,8 @@ function ReachWorkspace() {
             </strong>
           </div>
           <div className="topbar-right">
+            {device && <WorkspaceSearch key={peer.id} features={features} navigate={navigate} page={page}
+              items={work} switchComputer={() => setComputerMenu(true)} shortcuts={() => setQuickLaunch(true)} />}
             <NotificationBell compact />
             {features.settings && (
               <button
@@ -1144,6 +1190,7 @@ function ReachWorkspace() {
                 )}
                 {page === "overview" && (
                   <HomeLive
+                    work={work}
                     pinnedTools={
                       <PinnedTools features={features} pinned={pinned} onNavigate={navigate} onTogglePin={togglePin} onMove={movePin} alive={{ sessions: { waiting: agentsWaiting, working: agentsWorking } }} />
                     }
@@ -1191,8 +1238,11 @@ function ReachWorkspace() {
                     peer={peer}
                     peers={peers}
                     device={device}
-                    initialLocation={workspaces.current[peer.id]?.files}
+                    initialLocation={resumeFile.current || workspaces.current[peer.id]?.files}
+                    resumePath={resumeFile.current?.path}
+                    onPreviewFile={file => { recentFile.current = file; }}
                     onLocationChange={(files) => {
+                      resumeFile.current = null;
                       const previous = workspaces.current[peer.id];
                       workspaces.current[peer.id] = {
                         ...(previous || {
@@ -1501,7 +1551,7 @@ async function pairWith(
         ...(key ? { deviceKey: key.jwk } : {}),
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
   } catch {
     throw Error(

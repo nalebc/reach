@@ -10,14 +10,22 @@ const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebK
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/141.0 Mobile Safari/537.36";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15";
 const APP_URL = "https://studio.example.ts.net";
-let dom, React, PhonePrompts, nudges, clock;
+let dom, React, PhonePrompts, nudges, clock, realSetTimeout;
 before(async () => {
+  realSetTimeout = globalThis.setTimeout;
+  // PhonePrompts delays its nudge by 1200ms / 4000ms for Home to settle;
+  // accelerate those display timers so the 20+ prompt states don't sleep 90s.
+  globalThis.setTimeout = (fn, ms, ...args) =>
+    realSetTimeout(fn, ms === 1200 || ms === 4000 ? 5 : ms, ...args);
   dom = await startDom({ mobile: true });
   React = dom.React;
   ({ default: PhonePrompts } = await dom.load("/src/PhonePrompts.tsx"));
   nudges = await dom.load("/src/nudges.ts");
 });
-after(() => dom?.close());
+after(() => {
+  if (realSetTimeout) globalThis.setTimeout = realSetTimeout;
+  return dom?.close();
+});
 
 // A phone: its browser, whether Reach is opened from the Home Screen, and
 // whether this page runs its own Tailscale node (no app).
@@ -51,7 +59,7 @@ const show = async (props = {}) => {
   views.add(view);
   const unmount = view.unmount.bind(view);
   view.unmount = async () => (views.delete(view), unmount());
-  await settle(4200);
+  await settle(40);
   return view;
 };
 const click = async (el) => {

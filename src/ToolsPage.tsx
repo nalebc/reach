@@ -203,6 +203,7 @@ export function PinnedTools({
             return (
               <button
                 key={id}
+                data-tool={id}
                 className={`shortcut-open${waiting ? " waiting" : working ? " working" : ""}`}
                 aria-label={
                   waiting

@@ -52,7 +52,7 @@
     border-radius: var(--r-pill);
     background: none;
     box-shadow: none;
-    color: #87948b;
+    color: var(--muted);
     transition:
       color var(--t-tap),
       background var(--t-tap);
@@ -78,7 +78,7 @@
   .app-shell nav.mobile-nav button.active {
     background: none;
     box-shadow: none;
-    color: #f1f6f2;
+    color: var(--action);
   }
   .app-shell nav.mobile-nav button.active > svg {
     color: var(--lime);

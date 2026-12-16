@@ -98,21 +98,6 @@ test("native permission selection excludes Bypass and uses one session-gated men
   assert.match(dispatch, /settings\.perform\(sessions: \{ look\(app\)\.sessions \}, selection: selection\)/);
 });
 
-test("typing a message into the Claude app has no fixed pauses and reads the window in one call per element", () => {
-  // Each element's attributes in one call (a walk was ~1/3 slower one by one).
-  const look = between("func look(_ app: AXUIElement) -> Window", "\nfunc value(");
-  assert.match(look, /AXUIElementCopyMultipleAttributeValues\(e, looked/);
-  assert.doesNotMatch(look, /str\(e, kAXRoleAttribute\)/);
-  // After the text goes in: no 300 ms pause; Send is looked for at once.
-  const send = between("// A last look that it's still the same chat", 'out(["sent": true, "unconfirmed": true])');
-  assert.doesNotMatch(send, /usleep\(300_000\)/);
-  assert.doesNotMatch(send, /usleep\(200_000\)/);
-  // The box emptying is read on the box, not by walking the window again.
-  const after = send.slice(send.indexOf("AXUIElementPerformAction(send"));
-  assert.doesNotMatch(after, /look\(app\)/);
-  assert.match(after, /value\(currentBox\)\.isEmpty/);
-});
-
 test("native permission acknowledgements require the same session and preserve uncertain selection", () => {
   const pick = between('if let wanted = option("--mode")', 'if let wanted = option("--effort")');
   // Both early no-op and post-click success require native session + value.

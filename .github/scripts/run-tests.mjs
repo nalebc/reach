@@ -42,7 +42,7 @@ export const suites = {
     "screen-control-fixes-ui", "screen-fullscreen-and-smoothness", "screen-typing-reconnect-ui", "screen-typing-reconnect-chrome", "screen-control-diagnostics",
     // Shared Home / Screen / Tools navigation and permission-aware shortcuts.
     "tools-page-ui", "computer-menu-ui", "chat-tab-home-ui", "chat-back-reload-ui", "anything-chat",
-    "waiting-computer-ui", "phone-prompts-ui", "view-memory-ui", "home-logos", "home-glance-ui", "home-layout-chrome", "pause-ui",
+    "waiting-computer-ui", "phone-prompts-ui", "view-memory-ui", "home-logos", "home-glance-ui", "home-layout-chrome", "workspace-actions-ui", "pause-ui",
     // Bug bash recovery: shared chat/file/tool UI and native input refusals.
     "agent-markdown-ui", "back-stack-ui", "agent-tool-workspace-ui", "agent-too-old-ui",
     "chat-send-recovery-ui", "file-send-recovery-ui", "app-context-recovery-ui",
@@ -54,6 +54,7 @@ export const suites = {
     "file-download-race", "file-download-cleanup", "hidden-root-downloads", "transfers-server", "confined-file",
     "uploads-recovery", "upload-folder-race", "outbox-mutation-recovery", "native-helper-unicode", "supervise",
     "agent-compatibility", "reach-version", "agent-watch", "source-update-guidance",
+    "portable-update", "reach-updates", "reach-update-routes", "reach-update-ui",
     "coding-task-tools", "coding-tasks", "coding-tasks-api", "coding-task-sessions",
     // Outcome foundation: shared provenance, private persistence and owner APIs.
     "result-evidence", "outcomes", "outcomes-routes", "workflow-result-evidence", "outcome-coordinator", "workflow-outcome-ui", "workflow-outcome-browser", "outcome-navigation-ui", "outcome-open-app-ui", "outcome-notifications", "workflows", "relays",
@@ -103,8 +104,8 @@ export const suites = {
     // The first run's install alongside its setup, numbered menus included,
     // on Windows' own Node (audit #31; the real console is workstream U's).
     "first-start", "prompts",
-    // Setup, status and stop on Windows' own Node: first run there Oct 14.
-    "setup", "instances", "stop",
+    // Status and stop on Windows' own Node: first run there Oct 14 (setup is listed above).
+    "instances", "stop",
     // Workstream B, the agent desktop helper (docs/parity/B-desktop-helper.md):
     // its build, start and launch checks; its policy against the shared corpus;
     // on a real screen only with REACH_TEST_WINDOWS_DESKTOP (ci.yml's step).
@@ -117,7 +118,7 @@ export const suites = {
     // on it; the first run, Ctrl+C and crash relaunch in a real console;
     // Files' ways out, icons and drives; reach-agent's join, MCP, pipe, keep
     // and restore, with the PowerShell commands agents are given.
-    "windows-tailscale-stand-in", "windows-sign-in-launch", "windows-console", "windows-files", "file-icons", "archives",
+    "windows-tailscale-stand-in", "windows-console", "windows-files", "file-icons", "archives",
     "agent-remote", "agent-runtime-pin", "agent-link-steps", "agent-credential-rotation", "agent-runtime-update", "agent-cli",
     // Shared credential renewal, browser tabs and recovery after lost replies.
     "agent-funnel-reconnect", "agent-computer-tools", "mcp-navigation", "funnel-agent-ui", "agent-guide", "agent-services", "service-connectors", "service-tools-ui",

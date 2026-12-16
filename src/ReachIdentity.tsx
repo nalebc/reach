@@ -23,33 +23,33 @@ export function ReachMark() {
 function Courier() {
   return (
     <g className="courier-sprite" shapeRendering="crispEdges">
-      <path d="M-5 15H0V32H-5Z" fill="#648b78" />
+      <path d="M-5 15H0V32H-5Z" fill="#586b86" />
       <g className="courier-bob">
-        <path d="M4 3H22V7H26V21H22V25H4V21H0V7H4Z" fill="#b9efd4" />
-        <path d="M4 5H22V8H4Z" fill="#e1ffe9" />
-        <path d="M5 11H21V19H5Z" fill="#16362c" />
+        <path d="M4 3H22V7H26V21H22V25H4V21H0V7H4Z" fill="#e3e2dc" />
+        <path d="M4 5H22V8H4Z" fill="#fffdf7" />
+        <path d="M5 11H21V19H5Z" fill="#292a2d" />
         <path
           className="courier-eyes"
           d="M8 12H11V16H8ZM16 12H19V16H16Z"
-          fill="#f2f1dc"
+          fill="#fff6dc"
         />
-        <path d="M6 25H21V37H6Z" fill="#84c5a6" />
-        <path d="M10 27H17V30H10Z" fill="#d4f7de" />
+        <path d="M6 25H21V37H6Z" fill="#88a9d8" />
+        <path d="M10 27H17V30H10Z" fill="#edf1fa" />
         <path
           className="courier-arm"
           d="M21 27H26V23H30V30H26V33H21Z"
-          fill="#b9efd4"
+          fill="#e3e2dc"
         />
       </g>
       <path
         className="courier-leg-one"
         d="M6 36H12V43H3V40H6Z"
-        fill="#d9e6d6"
+        fill="#deeaff"
       />
       <path
         className="courier-leg-two"
         d="M16 36H22V40H25V43H16Z"
-        fill="#88a592"
+        fill="#a0b5d4"
       />
     </g>
   );
@@ -74,18 +74,18 @@ export function Computer({
       >
         <path
           d="M8 0H164V5H169V112H3V5H8ZM15 13V99H157V13Z"
-          fill="#71867b"
+          fill="#95969a"
           fillRule="evenodd"
         />
         <path
           d="M9 7H163V105H9ZM15 13V99H157V13Z"
-          fill="#101b18"
+          fill="#151517"
           fillRule="evenodd"
         />
-        <path d="M3 112H169L189 130V135H-17V130Z" fill="#97a697" />
-        <path d="M15 116H157L169 126H3Z" fill="#496153" />
-        <path d="M65 127H106V131H65Z" fill="#c4d0bd" />
-        <path d="M-12 135H184V139H-12Z" fill="#4b6657" />
+        <path d="M3 112H169L189 130V135H-17V130Z" fill="#c5c5c6" />
+        <path d="M15 116H157L169 126H3Z" fill="#606167" />
+        <path d="M65 127H106V131H65Z" fill="#eeeeef" />
+        <path d="M-12 135H184V139H-12Z" fill="#737378" />
       </g>
     );
   return (
@@ -93,28 +93,28 @@ export function Computer({
       transform={`translate(${x} ${y}) scale(${scale})`}
       shapeRendering="crispEdges"
     >
-      <path d="M8 0H164V5H169V112H3V5H8Z" fill="#71867b" />
-      <path d="M9 7H163V105H9Z" fill="#101b18" />
-      <path d="M15 13H157V99H15Z" fill="#1b3028" />
-      <path d="M15 13H157V24H15Z" fill="#2b4438" />
+      <path d="M8 0H164V5H169V112H3V5H8Z" fill="#95969a" />
+      <path d="M9 7H163V105H9Z" fill="#151517" />
+      <path d="M15 13H157V99H15Z" fill="#232326" />
+      <path d="M15 13H157V24H15Z" fill="#35353b" />
       <path
         d="M20 17H23V20H20ZM27 17H30V20H27ZM34 17H37V20H34Z"
-        fill="#8aab95"
+        fill="#93add0"
       />
-      <g className="pixel-screen-lines" fill="#b9efd4">
+      <g className="pixel-screen-lines" fill="#b9d5ff">
         <path d="M27 41H31V45H35V49H31V53H27V49H31V45H27ZM39 53H51V56H39Z" />
         <path d="M27 67H70V70H27ZM27 76H59V79H27Z" opacity=".35" />
       </g>
       <g className="pixel-screen-window">
-        <path d="M101 39H140V80H96V45H101Z" fill="#60866e" />
-        <path d="M102 49H134V74H102Z" fill="#a7d1ad" />
-        <path d="M107 57H128V60H107ZM107 64H122V67H107Z" fill="#63886b" />
+        <path d="M101 39H140V80H96V45H101Z" fill="#6182ae" />
+        <path d="M102 49H134V74H102Z" fill="#b8cff0" />
+        <path d="M107 57H128V60H107ZM107 64H122V67H107Z" fill="#567199" />
       </g>
-      <path d="M3 112H169L189 130V135H-17V130Z" fill="#97a697" />
-      <path d="M15 116H157L169 126H3Z" fill="#496153" />
-      <path d="M65 127H106V131H65Z" fill="#c4d0bd" />
-      <path d="M-12 135H184V139H-12Z" fill="#4b6657" />
-      <path className="pixel-port" d="M0 99H7V106H0Z" fill="#c4f3d5" />
+      <path d="M3 112H169L189 130V135H-17V130Z" fill="#c5c5c6" />
+      <path d="M15 116H157L169 126H3Z" fill="#606167" />
+      <path d="M65 127H106V131H65Z" fill="#eeeeef" />
+      <path d="M-12 135H184V139H-12Z" fill="#737378" />
+      <path className="pixel-port" d="M0 99H7V106H0Z" fill="#c7deff" />
     </g>
   );
 }
@@ -225,7 +225,7 @@ export const ReachScene = memo(function ReachScene({
         />
         {single ? (
           <>
-            <g shapeRendering="crispEdges" fill="#304235">
+            <g shapeRendering="crispEdges" fill="#505056">
               <path d="M97 185H331V190H97ZM115 190H121V212H115ZM305 190H311V212H305Z" />
             </g>
             <Computer x={119} y={32} scale={1.1} open={liveScreen} />
@@ -244,23 +244,23 @@ export const ReachScene = memo(function ReachScene({
             <g shapeRendering="crispEdges">
               <path
                 d="M37 146H76V151H81V214H76V219H37V214H32V151H37Z"
-                fill="#8caa97"
+                fill="#a0b5d4"
               />
-              <path d="M37 153H76V209H37Z" fill="#20372c" />
-              <path d="M48 149H65V152H48Z" fill="#213b2e" />
-              <g className="phone-signal" fill="#b9efd4">
+              <path d="M37 153H76V209H37Z" fill="#292a2d" />
+              <path d="M48 149H65V152H48Z" fill="#292a2d" />
+              <g className="phone-signal" fill="#e3e2dc">
                 <path d="M45 189H50V200H45ZM54 181H59V200H54ZM63 173H68V200H63Z" />
               </g>
             </g>
             <path
               d="M81 199H96V218H237V167H265"
-              stroke="#486c57"
+              stroke="#586b86"
               strokeWidth="3"
             />
             <path
               className="courier-current"
               d="M81 199H96V218H237V167H265"
-              stroke="#c0f6d5"
+              stroke="#e3e2dc"
               strokeWidth="3"
               pathLength="100"
             />
@@ -274,16 +274,16 @@ export const ReachScene = memo(function ReachScene({
                 )}
                 <path
                   d="M27 27H33V17H39V-8H44"
-                  stroke="#b9efd4"
+                  stroke="#e3e2dc"
                   strokeWidth="3"
                 />
-                <path d="M40 -12H48V-4H40Z" fill="#e2f7dd" />
+                <path d="M40 -12H48V-4H40Z" fill="#fffdf7" />
               </g>
             </g>
             <path
               className="courier-spark"
               d="M249 151V143M240 155L235 150M250 177V185"
-              stroke="#dcffbd"
+              stroke="#a8cbff"
               strokeWidth="3"
             />
             <text x="56" y="248" textAnchor="middle">
