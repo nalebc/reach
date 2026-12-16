@@ -110,6 +110,7 @@ test("chat libraries restore searches and expanded folders independently without
     const $ = (s) => dom.document.querySelector(s);
     dom.update(() => $('.chat-list-top button[aria-label="Search chats"]').click());
     type(dom, $('input[aria-label="Search chats"]'), "task");
+    dom.update(() => $(".conversation-switch").click());
     dom.update(() => $(".chat-list-more").click());
     assert.equal(dom.document.querySelectorAll(".chat-card").length, 8);
     dom.update(() => change("claude"));

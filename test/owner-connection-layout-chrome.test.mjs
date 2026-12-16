@@ -25,7 +25,7 @@ for (const platform of ["darwin", "win32"]) test(`connected Home stays clear whi
     stdin: { resolveDir: repo, sourcefile: "setup-layout.tsx", loader: "tsx", contents: `
 import React from "react";
 import { createRoot } from "react-dom/client";
-${["styles", "atmosphere", "workspace", "identity", "workspace-pages", "app-style"].map(f => `import ${abs(`src/${f}.css`)};`).join("\n")}
+${["styles", "atmosphere", "workspace", "identity", "workspace-pages", "app-style", "top-bar"].map(f => `import ${abs(`src/${f}.css`)};`).join("\n")}
 const platform = new URL(location.href).searchParams.get("host") === "win32" ? "win32" : "darwin";
 const peer = { id: "mac", name: platform === "win32" ? "Studio-PC" : "Studio-Mac", url: location.origin, token: "fixture", platform };
 const device = { ...peer, ownerConnection: 1, access: { kind: "device", scopes: ${JSON.stringify(ALL_SCOPES)} }, roots: [], memory: { total: 1, free: 1 }, network: { connected: true, peers: [] }, capabilities: { files: true, terminal: true, apps: true, screen: true } };
@@ -47,6 +47,8 @@ localStorage.setItem("reach.pinnedTools", '["sessions"]');
 sessionStorage.setItem("reach.arrival.v1", "seen");
 sessionStorage.removeItem("reach.place");
 history.replaceState(null, "");
+const { setTheme } = await import(${abs("src/theme.ts")});
+setTheme(platform === "darwin" ? "dark" : "light");
 const { default: App } = await import(${abs("src/App.tsx")});
 createRoot(document.getElementById("root")).render(<App/>);
 ` },
@@ -67,6 +69,7 @@ createRoot(document.getElementById("root")).render(<App/>);
   const server = http.createServer((req, res) => {
     if (req.url === "/favicon.ico") return res.writeHead(204).end();
     const route = new URL(req.url, "http://fixture").pathname;
+    if (route === "/dusk.jpg") return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(fs.readFileSync(path.join(repo, "public/dusk.jpg")));
     if (route === "/") return res.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/entry.css"><div id="root"></div><script type="module" src="/entry.js"></script>');
     if (route !== "/entry.js" && route !== "/entry.css") return res.writeHead(404).end();
     res.writeHead(200, { "Content-Type": route.endsWith("css") ? "text/css" : "text/javascript" });
@@ -155,7 +158,7 @@ createRoot(document.getElementById("root")).render(<App/>);
     await shot(`setup-open-${platform}-${width}`);
     await click(`document.querySelector('.mobile-nav [aria-label="Home"]')`);
     await waitFor("!!document.querySelector('.home-live')");
-    await click(`document.querySelector('.mobile-nav [aria-label="Chat"]')`);
+    await click(`document.querySelector('.mobile-nav [aria-label="Chats"]')`);
     await waitFor("!!document.querySelector('.chat-library')");
     assert.equal(await tab.evaluate("!!document.querySelector('.owner-connection-setup')"), false, "no setup notice above the chat header");
     const chat = await tab.evaluate(`(() => {

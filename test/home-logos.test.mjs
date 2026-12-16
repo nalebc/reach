@@ -55,9 +55,9 @@ test("Home retains agent icons on requests that need attention", async () => {
   await dom.waitFor(() => icons().length === 1);
   assert.deepEqual(icons().map((i) => i.alt).sort(), ["Codex"]);
   assert.equal(icons()[0].getAttribute("src"), LOGO);
-  // The waiting chat also wears its real icon in its circle, amber.
-  await dom.waitFor(() => dom.document.querySelector('.story[aria-label="Fix login, needs you"] img.agent-logo'));
-  assert.ok(dom.document.querySelector('.story[aria-label="Fix login, needs you"] .story-ring.attention'));
+  const recent = await dom.waitFor(() => dom.document.querySelector(".home-recent-row img.agent-logo"));
+  assert.equal(recent.getAttribute("src"), LOGO);
+  assert.match(recent.closest("button").textContent, /Fix login.*Needs you/);
   assert.equal(dom.document.querySelector(".home-terminals"), null);
   assert.deepEqual(dom.errors, []);
   await view.unmount();

@@ -37,13 +37,12 @@ test(`Terminals: a terminal opened from the phone runs on this ${word} and answe
   const computer = await startComputer(t);
   const page = await phone(t, computer);
   await page.skipIntro();
-  await page.tap(`nav.mobile-nav button[aria-label="Tools"]`, "Tools");
-  await page.tap(`.tools-page button[aria-label="Terminal"]`, "Terminal in Tools");
+  await page.tap(`nav.mobile-nav button[aria-label="Terminals"]`, "Terminals");
   await page.see(() => document.querySelector('[aria-label="Start a terminal"]'), "the ways to start a terminal");
-  // The list, opened from Tools: its arrow goes back there, and the bottom
+  // The list, opened from Home: its arrow goes back there, and the bottom
   // bar is still there to tap (nothing painted over it).
-  const barOnTop = `(() => { const b = document.querySelector('nav.mobile-nav button[aria-label="Tools"]'); if (!b) return false; const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && b.contains(hit); })()`;
-  await page.see({ js: `${barOnTop} && !!document.querySelector('button[aria-label="Leave terminal"]')` }, "the bottom bar over the list, its arrow back to Tools");
+  const barOnTop = `(() => { const b = document.querySelector('nav.mobile-nav button[aria-label="Terminals"]'); if (!b) return false; const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && b.contains(hit); })()`;
+  await page.see({ js: `${barOnTop} && !!document.querySelector('button[aria-label="Leave terminal"]')` }, "the bottom bar over the list, its arrow back to Home");
   await page.shot("terminal-list");
   await page.tap({ selector: `[aria-label="Start a terminal"] button`, text: /^Terminal$/ }, "Terminal, to start one");
   // Its shell's prompt: the computer's own shell answered.
@@ -83,8 +82,7 @@ test(
     await page.skipIntro();
     const title = marker("window");
     const window = await computerTerminal(t, title);
-    await page.tap(`nav.mobile-nav button[aria-label="Tools"]`, "Tools");
-    await page.tap(`.tools-page button[aria-label="Terminal"]`, "Terminal in Tools");
+    await page.tap(`nav.mobile-nav button[aria-label="Terminals"]`, "Terminals");
     // Listed under the computer's own, by the title it was given.
     const group = `On your ${word}`;
     const row = await page.see(
@@ -115,8 +113,7 @@ test(
     // Closed from the phone: asked first, then gone from the list and from
     // the computer.
     await page.tap(`button[aria-label="Leave terminal"]`, "Leave");
-    await page.tap(`nav.mobile-nav button[aria-label="Tools"]`, "Tools");
-    await page.tap(`.tools-page button[aria-label="Terminal"]`, "Terminal in Tools");
+    await page.tap(`nav.mobile-nav button[aria-label="Terminals"]`, "Terminals");
     await page.tap({ selector: `section[aria-label="${group}"] button.terminal-row-action`, text: new RegExp(`^Close .*${title}.* on your ${word}$`) }, "the window's Close");
     await page.see(
       { js: `!([...document.querySelectorAll('section[aria-label="${group}"] button.terminal-row-main')].some((b) => b.innerText.includes(${JSON.stringify(title)})))` },

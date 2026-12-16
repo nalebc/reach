@@ -1,12 +1,12 @@
 import WorkspaceSearch, { type WorkItem } from "./WorkspaceSearch";
 // Before anything reads storage: a browser that refuses it still opens Reach.
 import "./storage-fallback";
+import { useTheme } from "./theme";
 import { viewScope, useViewScroll } from "./view-memory";
 import { useFleetConnections, type FleetConnection } from "./useFleetConnections";
 import { watchInterfaceUpdates } from "./build-reload";
 import { watchStalls } from "./stall-watch";
 import { onAppResume } from "./page-visible";
-import { reconnectUrl } from "./page-recovery";
 import InterfaceUpdates from "./InterfaceUpdates";
 import ConnectionReport from "./ConnectionReport";
 import KeepInSync from "./KeepInSync";
@@ -20,6 +20,7 @@ import {
 } from "./capabilities";
 import { useCodexAvailability } from "./useCodexAvailability";
 import ScreenBoundary from "./ScreenBoundary";
+import { reconnectUrl } from "./page-recovery";
 import { lazyPage } from "./lazy-page";
 import ConnectForm from "./ConnectForm";
 import QuickLauncher from "./QuickLauncher";
@@ -35,10 +36,10 @@ import {
 import {
   House,
   LayoutGrid,
+  Workflow,
   ChevronDown,
   ChevronLeft,
   UsersRound,
-  Command,
   Settings,
   RefreshCw,
   RotateCw,
@@ -51,6 +52,10 @@ import {
   MessageCircle,
   SquareTerminal,
   ScreenShare,
+  PanelLeft,
+  Sun,
+  Moon,
+  MoreHorizontal,
 } from "lucide-react";
 import {
   isNative,
@@ -89,13 +94,12 @@ import {
   Terminal,
   AppWindow,
   ShieldCheck,
-  Plus,
   ChevronRight,
 } from "./ui";
 import Files from "./Files";
 import EverythingChat from "./EverythingChat";
-import { openMacSetting, sendMacPassword, useAgentSessions, useChatAgent, type AgentName, type MacPrompt } from "./agent-sessions";
-import { AgentLogo, useAgentLogos } from "./agent-logos";
+import { openMacSetting, sendMacPassword, useAgentSessions, type AgentName, type MacPrompt } from "./agent-sessions";
+import { useAgentLogos } from "./agent-logos";
 import Apps from "./Apps";
 import PeopleHub from "./PeopleHub";
 import HomeLive from "./HomeLive";
@@ -112,7 +116,7 @@ import { MonitorPlay } from "lucide-react";
 import { homeOrigin, setHomeOrigin } from "./home-origin";
 import { ensureDeviceKey } from "./device-transport";
 import { tailnetSuffix, type StartConfig } from "./start-flow";
-import { bindPrivatePeer, funnelBrowser, installTailnet, tailnetBrowser, type TailnetNode } from "./tailnet-transport";
+import { bindPrivatePeer, installTailnet, type TailnetNode } from "./tailnet-transport";
 import { watchPrivateRecovery } from "./app-watch";
 import { keepDoorKey } from "./door-key";
 import { connectionName, connectionWay, tailscaleAppLink, useConnectionStatus } from "./connection";
@@ -141,29 +145,19 @@ const pages = [
   { id: "overview", name: "Home", icon: House },
   { id: "tools", name: "Tools", icon: LayoutGrid },
   // Every Codex and Claude Code session on the computer.
-  { id: "sessions", name: "Chat", icon: MessageCircle },
+  { id: "sessions", name: "Chats", icon: MessageCircle },
   { id: "files", name: "Files", icon: Folder },
   { id: "apps", name: "Apps", icon: AppWindow },
   { id: "terminal", name: "Terminals", icon: SquareTerminal },
   { id: "screen", name: "Screen", icon: ScreenShare },
-  { id: "invite", name: "Agents & people", icon: UsersRound },
+  { id: "invite", name: "People", icon: UsersRound },
 ];
-// Stable destinations on phones and tablets (Chat is one); the other tool
-// pages sit under Tools.
-const mobileOrder = ["overview", "sessions", "screen", "tools"];
+// Stable destinations on phones and tablets; overflow tools sit under Tools.
+const mobileOrder = ["overview", "sessions", "screen", "terminal", "invite"];
 // Off the menus for now (Oct 11): Apps opens only for an app an agent handed
 // you (Home, notifications).
 const offMenus = new Set(["apps"]);
 const menuPages = pages.filter((p) => !offMenus.has(p.id));
-const connectionLabel = (url: string) => {
-  const host = new URL(url).hostname;
-  if (funnelBrowser() || (typeof document !== "undefined" && document.documentElement.dataset.connection === "funnel"))
-    return "Public link · faster and more secure with Tailscale";
-  // Signed in from the browser: works anywhere, but the app connects device
-  // to device and is faster.
-  if (tailnetBrowser()) return "Tailscale in browser · faster with the app";
-  return host.endsWith(".ts.net") ? "Tailscale" : "Direct connection";
-};
 // The apps Reach opens a chat in (a deep link or a saved history entry for
 // anything else opens the page without one).
 const CHAT_APPS = ["codex", "claude", "antigravity", "api"];
@@ -203,6 +197,7 @@ function ReachWorkspace() {
       root: number;
     } | null>(null),
     [computerMenu, setComputerMenu] = useState(false),
+    [sidebarCompact, setSidebarCompact] = useState(false),
     [waitingSheet, setWaitingSheet] = useState<WaitingComputer | null>(null),
     [pairLink, setPairLink] = useState<PairLink | null>(null),
     [requests, setRequests] = useState<AgentRequest[]>([]),
@@ -330,26 +325,11 @@ function ReachWorkspace() {
     }
   }, [liveChanges]);
   const agentFeed = useAgentSessions(chatPeer, undefined, sessionsRevision);
-  // The Chat tab wears the logo of the agent it shows (real app icons).
   const agentLogos = useAgentLogos(chatPeer);
-  const [chatAgent] = useChatAgent();
-  const pageIcon = (p: (typeof pages)[number], size: number) =>
-    p.id === "sessions" && agentLogos[chatAgent] ? (
-      <AgentLogo
-        agent={chatAgent}
-        logos={agentLogos}
-        size={size + 2}
-        className="nav-agent-logo"
-      />
-    ) : (
-      <p.icon size={size} />
-    );
+  const pageIcon = (p: (typeof pages)[number], size: number) => <p.icon size={size} />;
   const agentsWaiting = (agentFeed.sessions || []).filter(
     (s) => s.status === "waiting",
   ).length;
-  const agentsWorking = (agentFeed.sessions || []).some(
-    (s) => s.status === "running" && !s.archived,
-  );
   const [workflowTarget, setWorkflowTarget] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{
     agent: AgentName;
@@ -741,6 +721,10 @@ function ReachWorkspace() {
       then?: () => void;
     } = {},
   ) => {
+    if (to === "workflows") {
+      if (features.owner) openTargetNow({ page: "sessions", workflow: "all" });
+      return;
+    }
     const id = to.startsWith("invite") ? "invite" : to;
     if (id === "invite")
       setInviteStart(to === "invite:new" ? { kind: "choose", at: Date.now() } : null);
@@ -765,7 +749,7 @@ function ReachWorkspace() {
     if (id === page && !chatRoot) return show();
     // A chat opened straight from Home or a notification sits on the page
     // it came from (Back returns there), even though Chat is a tab.
-    if (id === "overview" || (mobileOrder.includes(id) && !detail && !opening)) return toTab(id, show);
+    if (id === "overview" || id === "tools" || (mobileOrder.includes(id) && !detail && !opening)) return toTab(id, show);
     if (chatRoot) return leaveTo(pageAt.current, show);
     // Keep the exact view underneath: Settings opened from a conversation
     // returns to that conversation, not its list or the Tools page.
@@ -993,82 +977,118 @@ function ReachWorkspace() {
   }
   return (
     <NotificationCenter peer={peer} enabled={!!device && !!features.settings} changes={live} onOpen={({ target }) => openTargetNow(target)}>
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCompact ? " sidebar-compact" : ""}`}>
       <aside className="sidebar">
-        <Logo companion={page !== "overview" && page !== "screen"} />
-        <div className="workspace-label">WORKSPACE</div>
-        <nav>
-          {visiblePages.map((p) => (
-            <button
-              key={p.id}
-              className={page === p.id ? "active" : ""}
-              aria-current={page === p.id ? "page" : undefined}
-              onClick={() => navigate(p.id)}
-            >
-              {pageIcon(p, 19)}
-              {p.name}
-              {p.id === "terminal" &&
-                terminals.filter((s) => s.status === "running").length > 0 && (
-                  <span className="nav-count">
-                    {terminals.filter((s) => s.status === "running").length}
-                  </span>
-                )}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-devices">
-          <div className="workspace-label">
-            YOUR COMPUTERS
-            <button
-              className="icon-button"
-              title="Add computer" aria-label="Add computer"
-              onClick={() => setPairing(true)}
-            >
-              <Plus size={15} />
-            </button>
-          </div>
-          {peers.map((p) => (
-            <button
-              className={`sidebar-device ${p.id === peer?.id ? "selected" : ""}`}
-              key={p.id}
-              onClick={() => choose(p.id)}
-            >
-              <Monitor size={17} />
-              <span>{p.name}</span>
-              {p.id === peer?.id && device && <i className="status-dot" />}
-            </button>
-          ))}
+        <div className="sidebar-head">
+          <Logo companion={page !== "overview" && page !== "screen"} />
+          <button
+            className="icon-button sidebar-collapse"
+            aria-label="Toggle sidebar"
+            aria-pressed={sidebarCompact}
+            title="Toggle sidebar"
+            onClick={() => setSidebarCompact((c) => !c)}
+          >
+            <PanelLeft size={18} />
+          </button>
         </div>
-        <div className="sidebar-bottom">
-          <div className="private-card">
-            <ShieldCheck size={20} />
-            <div>
-              Paired with you.
-              <small>{connectionLabel(peer.url)}</small>
-            </div>
-          </div>
+        <nav>
+          {visiblePages
+            .filter((p) => p.id === "overview")
+            .map((p) => (
+              <button
+                key={p.id}
+                className={page === p.id ? "active" : ""}
+                aria-current={page === p.id ? "page" : undefined}
+                title={p.name}
+                onClick={() => navigate(p.id)}
+              >
+                {pageIcon(p, 19)}
+                <span className="nav-label">{p.name}</span>
+              </button>
+            ))}
+          <div className="workspace-label">Workspace</div>
+          {visiblePages
+            .filter((p) => ["sessions", "screen", "terminal", "files"].includes(p.id))
+            .map((p) => (
+              <button
+                key={p.id}
+                className={page === p.id ? "active" : ""}
+                aria-current={page === p.id ? "page" : undefined}
+                title={p.name}
+                onClick={() => navigate(p.id)}
+              >
+                {pageIcon(p, 19)}
+                <span className="nav-label">{p.name}</span>
+                {p.id === "sessions" && agentsWaiting > 0 && (
+                  <span className="nav-count">{agentsWaiting}</span>
+                )}
+                {p.id === "terminal" &&
+                  terminals.filter((s) => s.status === "running").length > 0 && (
+                    <span className="nav-count">
+                      {terminals.filter((s) => s.status === "running").length}
+                    </span>
+                  )}
+              </button>
+            ))}
+          {features.owner && (
+            <button title="Workflows" onClick={() => navigate("workflows")}>
+              <Workflow size={19} />
+              <span className="nav-label">Workflows</span>
+            </button>
+          )}
+          {features.owner && <div className="workspace-label">Manage</div>}
+          {visiblePages
+            .filter((p) => p.id === "invite")
+            .map((p) => (
+              <button
+                key={p.id}
+                className={page === p.id ? "active" : ""}
+                aria-current={page === p.id ? "page" : undefined}
+                title={p.name}
+                onClick={() => navigate(p.id)}
+              >
+                {pageIcon(p, 19)}
+                <span className="nav-label">{p.name}</span>
+              </button>
+            ))}
           {features.settings && (
             <button
               className={`settings-nav ${page === "settings" ? "active" : ""}`}
+              aria-current={page === "settings" ? "page" : undefined}
+              title="Settings"
               onClick={() => navigate("settings")}
             >
-              <Settings size={18} />
-              Settings
+              <Settings size={19} />
+              <span className="nav-label">Settings</span>
             </button>
           )}
-          <div className="profile">
-            <span className="avatar">
-              {peer?.name.slice(0, 1).toUpperCase()}
+        </nav>
+        <div className="sidebar-bottom">
+          <button
+            className="sidebar-device-card"
+            aria-label={`${device?.name || peer.name}, switch computer`}
+            onClick={() => setComputerMenu(true)}
+          >
+            <Monitor size={19} />
+            <span className="sidebar-device-copy">
+              <strong>{device?.name || peer.name}</strong>
+              <small>
+                <i className={`status-dot ${device && !error ? "" : "off"}`} aria-hidden="true" />
+                {device?.paused ? "Paused" : device && !error ? "Connected" : "Offline"}
+              </small>
             </span>
-            <div>
-              My workspace<small>Personal devices</small>
-            </div>
-            <span className="version">v0.1</span>
-          </div>
+            <MoreHorizontal className="sidebar-device-more" size={16} aria-hidden="true" />
+          </button>
         </div>
       </aside>
       <div className="main-shell">
         <header className="topbar">
+          {(features.files || features.owner) && (
+            <button className="icon-button workspace-all-tools" aria-label="All tools"
+              aria-pressed={page === "tools"} onClick={() => navigate("tools")}>
+              <LayoutGrid size={20} />
+            </button>
+          )}
           <button
             className="workspace-computer"
             aria-label={`${device?.name || peer.name}, switch computer`}
@@ -1080,15 +1100,13 @@ function ReachWorkspace() {
               className={`status-dot ${device && !error ? "" : "off"}`}
               aria-hidden="true"
             />
-            <span>{device?.name || peer.name}</span>
+            <span>{page === "overview" ? "Home" : device?.name || peer.name}</span>
             <ChevronDown size={16} aria-hidden="true" />
           </button>
           <div className="mobile-brand">
             <Logo companion={page !== "overview" && page !== "screen"} />
           </div>
           <div className="topbar-crumb">
-            <span className="topbar-root">Workspace</span>
-            <ChevronRight size={14} />
             <strong>
               {pages.find((p) => p.id === page)?.name || "Settings"}
             </strong>
@@ -1109,18 +1127,7 @@ function ReachWorkspace() {
                 {connectionAction && <><i className="connection-attention-dot" aria-hidden="true" /><span id="owner-connection-attention" hidden>Browser access needs attention in Connection settings.</span></>}
               </button>
             )}
-            {page !== "screen" && features.shortcuts && (
-              <button
-                className="icon-button"
-                aria-label="Shortcuts"
-                title="Shortcuts"
-                onClick={() => setQuickLaunch(true)}
-              >
-                <Command size={18} />
-              </button>
-            )}
-            {/* Animation is on/off in Settings and follows Reduce Motion. */}
-            <span className="topbar-status">
+            <span className="topbar-status" role="status">
               <i className={`status-dot ${device && !error ? "" : "off"}`} />
               {device ? (error ? "Reconnecting…" : "Computer connected") : "Disconnected"}
             </span>
@@ -1131,16 +1138,10 @@ function ReachWorkspace() {
             >
               <RefreshCw size={17} />
             </button>
-            <a
-              className="icon-button workspace-refresh"
-              title="Reload Reach" aria-label="Reload Reach"
-              href={reconnectUrl(location.href)}
-            >
+            <a className="icon-button workspace-refresh" href={reconnectUrl(location.href)}
+              title="Reload Reach" aria-label="Reload Reach">
               <RotateCw size={17} />
             </a>
-            <span className="avatar small">
-              {peer?.name.slice(0, 1).toUpperCase()}
-            </span>
           </div>
         </header>
         <ComputerSwitcher
@@ -1172,7 +1173,7 @@ function ReachWorkspace() {
                 {onboarding && features.owner && page === "overview" && (
                   <OwnerSetupNotice expanded setup={ownerConnection.setup} onRetry={ownerConnection.retry} />
                 )}
-                {(!mobileOrder.includes(page) || (page === "screen" && pageAt.current > 1)) && (
+                {(!mobileOrder.includes(page) || ((page === "screen" || page === "invite") && pageAt.current > 1)) && (
                   <button className="workspace-back" aria-label="Back to previous view" onClick={goBack}>
                     <ChevronLeft size={18} />Back
                   </button>
@@ -1181,6 +1182,7 @@ function ReachWorkspace() {
                   <ToolsPage
                     features={features}
                     pinned={pinned}
+                    excludeTabs={mobileOrder}
                     onTogglePin={togglePin}
                     onNavigate={navigate}
                   />
@@ -1192,7 +1194,7 @@ function ReachWorkspace() {
                   <HomeLive
                     work={work}
                     pinnedTools={
-                      <PinnedTools features={features} pinned={pinned} onNavigate={navigate} onTogglePin={togglePin} onMove={movePin} alive={{ sessions: { waiting: agentsWaiting, working: agentsWorking } }} />
+                      <PinnedTools features={features} pinned={pinned} exclude={mobileOrder} onNavigate={navigate} onTogglePin={togglePin} onMove={movePin} alive={{ settings: { waiting: connectionAction ? 1 : 0 } }} />
                     }
                     features={features}
                     device={device}
@@ -1386,7 +1388,7 @@ function ReachWorkspace() {
                     connectionSetup={features.owner && <OwnerSetupNotice setup={ownerConnection.setup} onRetry={ownerConnection.retry} />}
                     toast={toast}
                     onChanged={refreshDevice}
-                    invite={() => navigate("invite")}
+                    invite={() => navigate("invite", { detail: true })}
                     forget={() => {
                       const next = peers.filter((p) => p.id !== peer.id);
                       savePeers(next);
@@ -1904,6 +1906,7 @@ export function SettingsPage({
     }
   };
   const [details, setDetails] = useState(false);
+  const [theme, , toggleTheme] = useTheme();
   const status = useConnectionStatus(peer, connection);
   const owner = !device.access || (device.access.scopes.includes("admin") && device.access.kind !== "guest");
   return (
@@ -1959,6 +1962,15 @@ export function SettingsPage({
           <span className="gs-label">Shared folders</span>
           <span className="gs-value">{device.roots.length}</span>
           <ChevronRight className="gs-chevron" size={18} />
+        </button>
+      </div>
+
+      <h2 className="gs-title">Appearance</h2>
+      <div className="gs-group">
+        <button className="gs-row" onClick={toggleTheme}>
+          {theme === "dark" ? <Sun size={21} /> : <Moon size={21} />}
+          <span className="gs-label">Theme</span>
+          <span className="gs-value">{theme === "dark" ? "Dark" : "Light"}</span>
         </button>
       </div>
 

@@ -532,3 +532,34 @@ test("the new page answers only when the computer serves it: not an error, not t
   await close();
   assert.equal(await reload.pageAnswers(href, realFetch), false, "nothing listening");
 });
+
+test("explicit installUpdateNow reloads immediately even while recently touched, and releases once holdReload ends", async () => {
+  reload.forgetBuild();
+  let reloads = 0;
+  dom.window.dispatchEvent(new dom.window.Event("pointerdown"));
+  assert.equal(reload.inUse(dom.document), true);
+  reload.installUpdateNow({
+    ...withCopy,
+    reload: () => reloads++,
+    currentPage: async () => false,
+    away: () => false,
+  });
+  await Promise.resolve();
+  assert.equal(reloads, 1, "explicit update check proceeds immediately instead of waiting for idle");
+  assert.equal(reload.getUpdateState(), "reloading");
+
+  reload.forgetBuild();
+  reloads = 0;
+  const release = reload.holdReload();
+  reload.installUpdateNow({
+    ...withCopy,
+    reload: () => reloads++,
+    currentPage: async () => false,
+    away: () => false,
+    wait: () => {},
+  });
+  await Promise.resolve();
+  assert.equal(reloads, 0, "still waits while Reach server is restarting");
+  release();
+  assert.equal(reloads, 1, "reloads immediately once restart finishes");
+});

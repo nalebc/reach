@@ -28,25 +28,26 @@
   margin: 0;
   font: 600 21px/1.2 var(--font-display);
   letter-spacing: -0.3px;
-  color: #f1f6f2;
+  color: var(--text-strong);
 }
 .gs-head p {
   display: flex;
   gap: 10px;
   margin: 0;
   font-size: 13px;
-  color: var(--muted, #93a096);
+  color: var(--muted);
 }
 
 /* A section's name, small and quiet above its group. */
 .gs-title {
   margin: 26px 18px 8px;
   font: 600 14px var(--font-body);
-  color: var(--muted, #93a096);
+  color: var(--muted);
 }
 .gs-group {
   overflow: hidden;
   border-radius: var(--r-xl);
+  border: 1px solid var(--border);
   background: var(--surface-raised);
   box-shadow: var(--lift);
 }
@@ -63,13 +64,13 @@
   padding: 8px 16px;
   border: 0;
   background: none;
-  color: #eef4ef;
+  color: var(--ink);
   font: 400 16px var(--font-body);
   text-align: left;
   -webkit-tap-highlight-color: transparent;
 }
 button.gs-row:active:not(:disabled) {
-  background: rgb(255 255 255 / 0.05);
+  background: var(--accent-wash);
 }
 button.gs-row:disabled {
   opacity: 1;
@@ -82,13 +83,13 @@ button.gs-row:disabled {
   right: 16px;
   left: 51px;
   height: 1px;
-  background: rgb(255 255 255 / 0.07);
+  background: var(--border);
 }
 .gs-row > svg:first-child {
   flex: 0 0 auto;
   width: 21px;
   height: 21px;
-  color: #dfe7e1;
+  color: var(--muted);
   stroke-width: 1.75;
 }
 .gs-label {
@@ -117,7 +118,7 @@ button.gs-row:disabled {
 .gs-chevron {
   flex: 0 0 auto;
   margin-right: -4px;
-  color: #6f7c73;
+  color: var(--muted);
 }
 .gs-row .switch {
   flex: 0 0 auto;

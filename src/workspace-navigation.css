@@ -42,7 +42,7 @@
   .app-shell .topbar-status {
     display: none;
   }
-  .app-shell .topbar-right > :is(.workspace-settings, .workspace-refresh) {
+  .app-shell .topbar-right > :is(.workspace-search, .workspace-refresh, .workspace-settings, .notification-bell) {
     display: grid;
     min-width: 44px;
     min-height: 44px;
@@ -89,4 +89,9 @@
   .app-shell .page-sessions .chat-list-top {
     padding-top: calc(env(safe-area-inset-top) + 4px);
   }
+}
+.app-shell .workspace-all-tools { display: none; }
+@media (max-width: 1024px), (pointer: coarse) {
+  .app-shell .topbar .workspace-all-tools { display: inline-flex; flex-shrink: 0; }
+  .app-shell nav.mobile-nav[data-tab="-1"]::before { display: none; }
 }

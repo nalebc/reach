@@ -38,10 +38,7 @@ export default function MobileNav({
   };
   // A tab's own page lights it; a page opened from Tools lights Tools.
   const section = items.some((item) => item.id === current) ? current : "tools";
-  const tab = Math.max(
-    0,
-    items.findIndex((item) => item.id === section),
-  );
+  const tab = items.findIndex((item) => item.id === section);
   return (
     <nav
       className="mobile-nav"

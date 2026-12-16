@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CircleArrowUp, LoaderCircle, RefreshCw } from "lucide-react";
 import { post, request, type Peer } from "./api";
 import {
-  checkForUpdates,
   getUpdateState,
   holdReload,
   installUpdateNow,
@@ -75,16 +74,29 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
     return () => clearInterval(timer);
   }, [working, load]);
   // npm puts the new interface on disk before the new server runs: this page
-  // stays on the one it has until Reach is back.
+  // stays on the one it has until Reach is back, then reloads immediately when
+  // the user initiated the update instead of waiting for idle.
   const waitingForRestart = working || mac?.state === "installed";
+  const requestedUpdate = useRef(false);
+  const wasWaiting = useRef(false);
   useEffect(() => (waitingForRestart ? holdReload() : undefined), [waitingForRestart]);
+  useEffect(() => {
+    const finished = wasWaiting.current && !waitingForRestart;
+    wasWaiting.current = waitingForRestart;
+    if (finished && requestedUpdate.current && mac?.state !== "failed") {
+      requestedUpdate.current = false;
+      installUpdateNow();
+    }
+  }, [waitingForRestart, mac?.state]);
   const act = async (action: "install" | "retry", version?: string) => {
     if (!peer) return;
     setError("");
     try {
+      requestedUpdate.current = true;
       setMac(await post<MacUpdate>(peer, "/api/reach/update", { action, version }));
       setOpen(false);
     } catch (e) {
+      requestedUpdate.current = false;
       setError((e as Error).message);
     }
   };
@@ -119,8 +131,7 @@ export default function InterfaceUpdates({ peer, owner = false }: { peer?: Peer;
         aria-expanded={pending ? open : undefined}
         onClick={() => {
           if (pending) return setOpen((was) => !was);
-          if (state === "waiting") installUpdateNow();
-          else checkForUpdates();
+          installUpdateNow();
           void load(true);
         }}
       >

@@ -682,6 +682,9 @@ export default function ChatList({
   const [query, setQuery] = useViewState(scope, "query", "");
   const [searchOpen, setSearchOpen] = useViewState(scope, "search", false);
   const { field: searchField, requestFocus } = useSearchFocus<HTMLInputElement>(searchOpen);
+  const [byProject, setByProject] = useViewState(scope, "groupByProject", false);
+  const [limit, setLimit] = useViewState(scope, "recentLimit", 20);
+  const grouped = compact || byProject;
   const [expandedFolders, setExpandedFolders] = useViewState<string[]>(scope, "folders", []);
   const scroll = useViewScroll<HTMLDivElement>(scope, active && !compact, sessions !== null);
   const [gone, setGone] = useState<Set<string>>(() => new Set());
@@ -714,7 +717,7 @@ export default function ChatList({
           t?.toLowerCase().includes(q),
         )),
   );
-  found.sort((a, b) => chatRank(b) - chatRank(a));
+  found.sort((a, b) => (grouped ? chatRank(b) - chatRank(a) : 0) || b.updatedAt - a.updatedAt);
   // Codex chats in one of its app's projects group under it, by its name,
   // as in its sidebar (the deepest root holding the chat's folder); others
   // by their folder.
@@ -815,7 +818,7 @@ export default function ChatList({
   useEffect(() => () => clearTimeout(held.current.timer), []);
   const cards = (list: AgentSession[]) => (
     <div className="chat-entries">
-      <FlowRuns list={list} flowOf={flowOf} rank={chatRank} onOpenFlow={workflows?.onOpenFlow} row={(s) => (
+      <FlowRuns list={list} flowOf={grouped ? flowOf : () => undefined} rank={chatRank} onOpenFlow={workflows?.onOpenFlow} row={(s) => (
         <button
           key={`${s.agent}:${s.id}`}
           className={`chat-card ${needsYou(s) ? "waiting" : s.status}`}
@@ -823,12 +826,13 @@ export default function ChatList({
           aria-haspopup="menu"
           {...hold(s)}
         >
-          <span className="chat-entry-logo" title={agentLabel(s.agent)}>
+          <span className={`chat-entry-logo ${s.agent}`} title={agentLabel(s.agent)}>
             <AgentLogo agent={s.agent} logos={logos} size={18} />
           </span>
           <span className="chat-entry-copy">
             <strong>{(flowOf(s) ? inFlowTitle(plainLine(s.title || "")) : plainLine(s.title || "")) || "New chat"}</strong>
-            <span className="chat-card-preview">
+            {!grouped && <span className="hub-provider-name">{groupName(groupOf(s))}</span>}
+            {(s.movedFrom || s.prompts?.[0]?.title || s.preview) && <span className="chat-card-preview">
               {/* Continued from a chat with the other agent, as if forked. */}
               {s.movedFrom && (
                 <span className="chat-card-moved">
@@ -839,7 +843,7 @@ export default function ChatList({
               {s.prompts?.[0]?.title ||
                 plainLine(s.preview || "") ||
                 (s.movedFrom ? `Continues “${s.movedFrom.title || "a chat"}”` : "No messages yet")}
-            </span>
+            </span>}
           </span>
           <span className="chat-entry-tail">
             {needsYou(s) ? (
@@ -993,12 +997,26 @@ export default function ChatList({
               </span>
             </button>
           )}
-          {projects.size > 0 && (
+          {!compact && projects.size > 0 && (
+            <div className="conversation-heading">
+              <h2 className="chat-projects-title">{grouped ? "Projects" : "Conversations"}</h2>
+              <button type="button" className="conversation-switch" onClick={() => setByProject(!byProject)}>
+                {grouped ? "Conversations" : "Projects"}
+              </button>
+            </div>
+          )}
+          {!grouped && found.length > 0 && (
+            <section className="chat-hub conversation-list" aria-label="Conversations">
+              {cards(found.slice(0, limit))}
+              {found.length > limit && <button className="chat-list-more" onClick={() => setLimit(limit + 20)}>Show more chats</button>}
+            </section>
+          )}
+          {grouped && projects.size > 0 && (
             <section
               className="chat-projects"
               aria-label="Projects"
             >
-              <h2 className="chat-projects-title">Projects</h2>
+              {compact && <h2 className="chat-projects-title">Projects</h2>}
               {[...projects.entries()].map(([cwd, list]) => (
                 <section
                   className="chat-group chat-project-group"

@@ -81,7 +81,7 @@ test("the Chat tab returns from an open chat and reopens the selected app's list
     assert.equal(dom.window.history.state.reach.i, at, "Settings restores the same chat entry");
     assert.match($(".as-title").textContent, /Weekend plans/);
     // The Chat tab, tapped while that chat is open: its list.
-    $('.mobile-nav [aria-label="Chat"]').click();
+    $('.mobile-nav [aria-label="Chats"]').click();
     await dom.waitFor(() => !$(".as-page") && button("Weekend plans"));
     assert.equal(localStorage.getItem("reach.chatAgent"), "codex", "keeps the chosen app");
     assert.deepEqual(dom.errors, []);

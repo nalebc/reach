@@ -7,10 +7,10 @@
   background-size: 32px 32px;
 }
 .sidebar {
-  background: #10151cf2;
+  background: var(--surface-2);
 }
 .topbar {
-  background: #0c1015d9;
+  background: var(--surface-0);
 }
 .main-content {
   max-width: 1250px;
@@ -59,7 +59,7 @@
   .topbar {
     height: calc(58px + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) 14px 0;
-    border-bottom-color: #ffffff08;
+    border-bottom-color: var(--border);
   }
   .topbar-right > .avatar,
   .topbar-right > .icon-button {
@@ -76,9 +76,8 @@
   }
   .mobile-nav {
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-    border-top: 1px solid #b1cae21a;
-    background: #111922f2;
-    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
     gap: 4px;
   }
   .mobile-nav > button {
@@ -87,13 +86,13 @@
     min-height: 48px;
     border-radius: var(--r-lg);
     padding: 7px 4px;
-    font-size: 10px;
-    gap: 5px;
-    color: #97a8bb;
+    font-size: 11px;
+    gap: 4px;
+    color: var(--muted);
   }
   .mobile-nav > button.active {
-    color: #c7fff1;
-    background: #b9f7e80c;
+    color: var(--action);
+    background: var(--accent-wash);
   }
   .sidebar {
     overflow-y: auto;
@@ -117,42 +116,42 @@
 }
 /* Shared surfaces keep files, forms and drawers in the same visual family. */
 .button.primary {
-  background: var(--lime);
-  border-color: var(--lime);
-  color: var(--lime-ink);
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--action-ink);
 }
 .button.primary:hover {
-  background: #d5fff3;
+  background: var(--action-pressed);
 }
 .panel,
 .settings-panel,
 .screen-popup {
-  background: #1e1e20;
+  background: var(--surface-raised);
   border-color: var(--border);
 }
 .location {
-  background: #17202a;
+  background: var(--surface-2);
   border-color: var(--border);
-  color: #a8c4d9;
+  color: var(--muted);
   border-radius: var(--r-lg);
 }
 .location.selected {
-  background: #b9f7e80b;
-  border-color: #b9f7e836;
-  color: var(--lime);
+  background: var(--accent-wash);
+  border-color: color-mix(in srgb, var(--action) 40%, var(--border));
+  color: var(--action);
 }
 .location > span {
-  color: #dce7f0;
+  color: var(--ink);
 }
 .search {
-  background: #0e151d;
-  border-color: #ffffff14;
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 .screen-connection {
   background: radial-gradient(
     ellipse at 50% 42%,
-    #29292c,
-    #1e1e20 50%,
+    var(--surface-float),
+    var(--surface-raised) 50%,
     var(--surface-0) 85%
   );
 }
@@ -206,7 +205,7 @@
   border-radius: var(--r-xl);
 }
 .connection-approval > svg {
-  color: #83e3cb;
+  color: var(--action);
 }
 .connection-approval h3,
 .tailscale-help h3 {
@@ -225,7 +224,7 @@
     600 28px/1.8 ui-monospace,
     monospace;
   letter-spacing: 0.16em;
-  color: #a0eedc;
+  color: var(--action);
   margin: 8px 0;
 }
 .tailscale-help {
@@ -238,7 +237,7 @@
   margin: 12px 0;
 }
 .tailscale-help a {
-  color: #a0eedc;
+  color: var(--action);
   text-decoration: underline;
 }
 .connect-flow .text-button {
