@@ -343,7 +343,7 @@
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
 }
 /* Fresh unified card rows for Conversations. */
-.chat-hub .chat-entries {
+:is(.chat-hub, .conversation-list) .chat-entries {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -351,7 +351,7 @@
   box-shadow: var(--lift);
 }
 .chat-hub .hub-recent .chat-card,
-.chat-hub .chat-entries .chat-card {
+:is(.chat-hub, .conversation-list) .chat-entries .chat-card {
   width: 100%;
   min-height: 68px;
   padding: 13px 16px;
@@ -365,10 +365,10 @@
   border-radius: var(--r-lg);
   background: var(--surface-2);
 }
-.chat-hub .chat-card:hover {
+:is(.chat-hub, .conversation-list) .chat-card:hover {
   background: var(--surface-float);
 }
-.chat-hub .chat-entry-logo {
+:is(.chat-hub, .conversation-list) .chat-entry-logo {
   display: grid;
   place-items: center;
   flex: 0 0 38px;
@@ -377,22 +377,22 @@
   border-radius: var(--r-md);
   background: var(--surface-float);
 }
-.chat-hub .chat-entry-logo.claude {
+:is(.chat-hub, .conversation-list) .chat-entry-logo.claude {
   background: color-mix(in srgb, #d8663b 16%, var(--surface-float));
 }
-.chat-hub .chat-entry-logo.codex {
+:is(.chat-hub, .conversation-list) .chat-entry-logo.codex {
   background: color-mix(in srgb, #107e68 18%, var(--surface-float));
 }
-.chat-hub .chat-entry-logo.antigravity,
-.chat-hub .chat-entry-logo.gemini {
+:is(.chat-hub, .conversation-list) .chat-entry-logo.antigravity,
+:is(.chat-hub, .conversation-list) .chat-entry-logo.gemini {
   background: var(--accent-wash);
 }
-.chat-hub .chat-entry-copy > strong {
+:is(.chat-hub, .conversation-list) .chat-entry-copy > strong {
   font-weight: 500;
   color: var(--text-strong);
 }
-.chat-hub .chat-row-status.waiting,
-.chat-hub .chat-row-status.running {
+:is(.chat-hub, .conversation-list) .chat-row-status.waiting,
+:is(.chat-hub, .conversation-list) .chat-row-status.running {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -402,11 +402,11 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.chat-hub .chat-row-status.waiting {
+:is(.chat-hub, .conversation-list) .chat-row-status.waiting {
   color: var(--needs-you);
   background: color-mix(in srgb, var(--needs-you) 16%, transparent);
 }
-.chat-hub .chat-row-status.running {
+:is(.chat-hub, .conversation-list) .chat-row-status.running {
   color: var(--success);
   background: color-mix(in srgb, var(--success) 16%, transparent);
 }
@@ -478,7 +478,7 @@
   .chat-card + .hub-day {
     margin-top: 22px;
   }
-  .chat-hub .hub-provider-name {
+  :is(.chat-hub, .conversation-list) .hub-provider-name {
     font-size: 13px;
   }
   .hub-list-bar {
@@ -497,7 +497,7 @@
 .chat-hub .hub-view-switch .chat-review-link {
   color: var(--needs-you);
 }
-.chat-hub .chat-card-preview {
+:is(.chat-hub, .conversation-list) .chat-card-preview {
   display: block;
   font-size: 13px;
   color: var(--muted);

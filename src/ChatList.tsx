@@ -1006,7 +1006,7 @@ export default function ChatList({
             </div>
           )}
           {!grouped && found.length > 0 && (
-            <section className="chat-hub conversation-list" aria-label="Conversations">
+            <section className="conversation-list" aria-label="Conversations">
               {cards(found.slice(0, limit))}
               {found.length > limit && <button className="chat-list-more" onClick={() => setLimit(limit + 20)}>Show more chats</button>}
             </section>
