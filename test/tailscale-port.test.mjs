@@ -149,3 +149,18 @@ test("Windows CI includes the shared port recovery and Windows startup regressio
   assert.ok(suites.windows.includes("tailscale-port"));
   assert.ok(suites.windows.includes("windows-commands"));
 });
+
+test("private health destination accepts only a device hostname and numeric port", async () => {
+  const prepare = (port, DNSName = hostname) => prepareTailscale(port, undefined, {
+    json: async ([command]) => command === "status"
+      ? { BackendState: "Running", Self: { DNSName } }
+      : {},
+    print() {},
+  });
+  assert.equal(await prepare(443), `https://${hostname}`);
+  assert.equal(await prepare(12000), `https://${hostname}:12000`);
+  for (const port of ["8443@other.invalid", "8443/path", -1, 65536])
+    assert.equal(await prepare(port), `https://${hostname}:9443`);
+  for (const name of [[], "other.invalid", `other.invalid@${hostname}`])
+    await assert.rejects(prepare(8443, name), /valid device hostname/);
+});

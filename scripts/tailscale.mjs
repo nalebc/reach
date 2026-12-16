@@ -207,12 +207,19 @@ export async function prepareTailscale(port = 8443, acceptExisting, { json = tai
     throw Error(
       "Open Tailscale and sign in on this computer, then rerun Reach.",
     );
-  const hostname = status.Self?.DNSName?.replace(/\.$/, "");
+  const dnsName = status.Self?.DNSName;
+  const hostname = typeof dnsName === "string" ? dnsName.replace(/\.$/, "") : "";
   if (!hostname || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net$/i.test(hostname))
     throw Error(
       "Tailscale did not provide a valid device hostname. Enable MagicDNS and HTTPS in Tailscale.",
     );
-  const originAt = (chosen) => `https://${hostname}${chosen === 443 ? "" : ":" + chosen}`;
+  // Only the daemon supplies the hostname. Serialize the selected port as
+  // a number even when the preference came from a local settings file.
+  const originAt = (chosen) => {
+    const url = new URL(`https://${hostname}`);
+    url.port = String(Number(chosen));
+    return url.origin;
+  };
   const config = await json(["serve", "status", "--json"]);
   const chosen = selectPrivatePort(config, port, (candidate) => acceptExisting?.(config, originAt(candidate)));
   if (chosen !== port)

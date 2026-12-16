@@ -621,7 +621,7 @@ async function launchRun(options, root, ownPrivateFolders) {
         log.write(line);
       };
       const probePrivateLink = async () => {
-        const response = await fetch(`${origin}/api/health`, {
+        const response = await fetch(`${privateOrigin}/api/health`, {
           signal: AbortSignal.timeout(4000),
           redirect: "error",
         });
