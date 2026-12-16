@@ -112,6 +112,9 @@ export function createIdentityResolver({
   const cache = new Map();
   return async (req) => {
     if (!trusted.has(req) || fromInternet(req)) return null;
+    // The private liveness check consumes no identity. It must still answer
+    // when the CLI used for both Serve status and WhoIs is stalled.
+    if (req.method === "GET" && req.url === "/api/health" && !req.headers.upgrade) return null;
     const ip = req.headers["x-forwarded-for"];
     // Serve overwrites X-Forwarded-For with the actual source; never accept a
     // client supplied chain, host name, port or arbitrary CLI argument.

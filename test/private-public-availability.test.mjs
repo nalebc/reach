@@ -22,11 +22,12 @@ async function fixture(t, platform) {
   const keyed = platform === "win32" || process.platform === "win32";
   const socketDir = keyed ? "" : fs.mkdtempSync("/tmp/reach-route-availability-");
   const socketPath = keyed ? "" : path.join(socketDir, "s");
+  let lookups = 0;
   const reach = await createReach({
     platform, name: "Disposable route fixture", roots: [root], dataDir: path.join(root, "state"),
     agentPolicyFile: path.join(root, "no-policy.json"), publicOrigin: PRIVATE,
     allowedOrigins: [PUBLIC], tailscaleOwner: { userId: "42", login: "owner@example.test" },
-    tailscaleIdentity: { lookup: async () => null }, sweepScreenHelpers() {},
+    tailscaleIdentity: { lookup: async () => { lookups++; return null; } }, sweepScreenHelpers() {},
   });
   const publicApp = (req, res) => reach.publicAgent(req, res) || (res.writeHead(404), res.end("Not found."));
   await new Promise((resolve, reject) => { reach.server.once("error", reject); reach.server.listen(0, "127.0.0.1", resolve); });
@@ -68,23 +69,43 @@ async function fixture(t, platform) {
   const hostedAccess = reach.auth.pollFunnelAdmission(hostedClaim.requestId, hostedClaim.requestSecret, binding);
   const hosted = () => send(PUBLIC, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "reach_access", arguments: {} } }),
     { "Content-Type": "application/json", Authorization: `Bearer ${binding}.${hostedAccess.accessToken}` }, 0, {}, `/mcp/${connector}`);
-  return { reach, send, api, grant, hosted };
+  return { reach, send, api, grant, hosted, lookups: () => lookups };
 }
 
 for (const platform of ["darwin", "win32"]) {
   test(`${platform}: private Serve loss preserves the authorized public gateway, without exposing owner routes`, { timeout: 15000 }, async t => {
     const f = await fixture(t, platform);
+    assert.equal((await f.send(PRIVATE, undefined, {}, 0, {}, "/api/health")).status, 200);
+    assert.equal(f.lookups(), 0);
     const publicApi = f.api(PUBLIC), privateApi = f.api(PRIVATE);
     assert.equal((await privateApi("/api/device")).access.kind, "agent");
+    assert.ok(f.lookups() > 0);
     const target = "http://127.0.0.1:5555";
-    let present = true;
+    let present = true, stalled = false, probes = 0;
     const owned = { TCP: { 8443: { HTTPS: true } }, Web: { [new URL(PRIVATE).host]: { Handlers: { "/": { Proxy: target } } } } };
     const recovery = new PrivateLinkRecovery({ origin: PRIVATE, target,
-      inspect: async () => present ? owned : {}, restart: async () => {},
+      inspect: async () => {
+        if (stalled) throw Error("status timed out");
+        return present ? owned : {};
+      },
+      probe: async () => {
+        probes++;
+        const response = await f.send(PRIVATE, undefined, {}, 0, {}, "/api/health");
+        return response.status === 200 && JSON.parse(response.bytes).instance === f.reach.instance;
+      },
+      restart: async () => {},
       // This is the launcher's private recovery notification. The fallback
       // reproduces the original global setter on the unchanged public code.
       available: value => (f.reach.setPrivateTransportAvailable || f.reach.setTransportAvailable)(value),
     });
+    await recovery.check();
+    stalled = true;
+    await recovery.check();
+    await Promise.all([recovery.check(), recovery.check(), privateApi("/api/device")]);
+    await recovery.check();
+    assert.equal(probes, 2);
+    assert.equal((await privateApi("/api/device")).access.kind, "agent");
+    stalled = false;
     await recovery.check();
     present = false;
     await recovery.check();
@@ -113,3 +134,35 @@ for (const platform of ["darwin", "win32"]) {
     await assert.rejects(publicApi("/api/device"), { status: 401 }, "route recovery never revives a revoked grant");
   });
 }
+
+test("a health probe cannot open a private route or override failed checks", async () => {
+  let stalled = true, healthy = true, probes = 0;
+  const states = [];
+  const recovery = new PrivateLinkRecovery({
+    origin: PRIVATE,
+    inspect: async () => {
+      if (stalled) throw Error("status timed out");
+      return {};
+    },
+    owns: () => true,
+    available: value => states.push(value),
+    probe: async () => {
+      probes++;
+      if (!healthy) throw Error("offline");
+      return true;
+    },
+  });
+  await recovery.check();
+  await recovery.check();
+  assert.equal(probes, 0);
+  stalled = false;
+  await recovery.check();
+  stalled = true;
+  await recovery.check();
+  healthy = false;
+  await recovery.check();
+  healthy = true;
+  await recovery.check();
+  assert.equal(probes, 1);
+  assert.deepEqual(states, [false, true, false, false]);
+});

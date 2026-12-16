@@ -6,6 +6,7 @@ export class PrivateLinkRecovery {
     origin,
     target,
     inspect,
+    probe,
     restart,
     available,
     report = () => {},
@@ -16,6 +17,7 @@ export class PrivateLinkRecovery {
       origin,
       target,
       inspect,
+      probe,
       restart,
       available,
       report,
@@ -23,6 +25,7 @@ export class PrivateLinkRecovery {
       owns,
     });
     this.port = Number(new URL(origin).port || 443);
+    this.verified = false;
     this.busy = false;
     this.stopped = false;
     this.nextRestart = 0;
@@ -32,6 +35,7 @@ export class PrivateLinkRecovery {
   }
   unavailable(message) {
     if (this.stopped) return;
+    this.verified = false;
     this.available(false);
     if (message !== this.message) this.report(message);
     this.message = message;
@@ -46,16 +50,36 @@ export class PrivateLinkRecovery {
     if (this.stopped || this.busy) return;
     this.busy = true;
     try {
-      const config = await this.inspect();
+      let config;
+      try {
+        config = await this.inspect();
+      } catch (error) {
+        // A stalled CLI can coexist with working Serve traffic. Only preserve
+        // an already verified route. A probe must never grant or resume access.
+        if (!this.stopped && this.verified && this.misses && this.probe) {
+          let healthy = false;
+          try { healthy = await this.probe(); } catch {}
+          if (this.stopped) return;
+          if (healthy) {
+            const warning = "Tailscale status unavailable. The private link still reaches this Reach instance.";
+            if (this.message !== warning) this.report(warning);
+            this.message = warning;
+            return;
+          }
+        }
+        throw error;
+      }
       if (this.stopped) return;
       if (this.owns(config, this.origin, this.target)) {
         this.misses = 0;
+        this.verified = true;
         this.available(true);
         if (this.message) this.report("Private Tailscale connection restored.");
         this.message = "";
         this.attempt = 0;
         return;
       }
+      this.verified = false;
       this.miss("Private link interrupted. Reconnecting; your local sessions are still running.");
       if (this.misses < 2) return;
       assertUnusedPort(config, this.port);
