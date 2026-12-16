@@ -100,6 +100,7 @@ if (peer) createRoot(document.getElementById("root")).render(React.createElement
 async function tailscaleServe({ tls, socket, page, hold = 1500 }) {
   const from = { ip: PHONE };
   const seen = []; // "POST /api/…", in the order they reached Reach
+  const done = []; // "POST /api/…", once the response has finished writing to Chrome
   const sent = (req) => {
     if (req.url.startsWith("/api/")) seen.push(`${req.method} ${req.url}`);
   };
@@ -123,6 +124,10 @@ async function tailscaleServe({ tls, socket, page, hold = 1500 }) {
     }
     const forward = () => {
       sent(req);
+      if (req.url.startsWith("/api/")) {
+        const entry = `${req.method} ${req.url}`;
+        res.once("finish", () => done.push(entry));
+      }
       const out = http.request(
         { socketPath: socket, path: req.url, method: req.method, headers: headers(req) },
         (answer) => {
@@ -154,7 +159,7 @@ async function tailscaleServe({ tls, socket, page, hold = 1500 }) {
     client.on("error", () => upstream.destroy());
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, from, seen, port: server.address().port };
+  return { server, from, seen, done, port: server.address().port };
 }
 
 test(
@@ -312,9 +317,14 @@ test(
       await text(),
       /Signs in your new browsers without a code at your Mac\./,
     );
+    // Wait for the challenge response to finish reaching Chrome and for React
+    // to commit the fetched options before tapping.
+    const waitForChallenge = async (what, route, count) => {
+      await until(what, () => serve.done.filter((r) => r === route).length >= count);
+      await tab.evaluate("new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)))");
+    };
     // Its challenge comes before the tap (Safari shows Face ID from a tap only).
-    const challenges = () => serve.seen.filter((r) => r === "POST /api/auth/passkeys/options").length;
-    await until("the challenge", () => challenges() === 1);
+    await waitForChallenge("the challenge", "POST /api/auth/passkeys/options", 1);
     await tap("Use Face ID");
     await waitFor(
       "the add finishing",
@@ -345,7 +355,7 @@ test(
     assert.ok(!logged.some((l) => /Face ID not added/.test(l)), logged.join("\n"));
     // Again from the same phone: its passkey is already there, and it says so.
     await waitFor("the next challenge", `!!${find("Add Face ID on this iPhone")}`);
-    await until("the next challenge, once the answer was in", () => challenges() === 2);
+    await waitForChallenge("the next challenge, once the answer was in", "POST /api/auth/passkeys/options", 2);
     await tap("Add Face ID on this iPhone");
     await waitFor("its answer", `/already added/.test(document.body.innerText)`);
     assert.match(await text(), /This iPhone's Face ID is already added\./);
@@ -377,7 +387,7 @@ test(
     await waitFor("on", agents(true));
     // Its Face ID challenge comes before the tap.
     const asked = () => serve.seen.filter((r) => r === "POST /api/settings/passkey/options").length;
-    await until("the switch's challenge", () => asked() === 1);
+    await waitForChallenge("the switch's challenge", "POST /api/settings/passkey/options", 1);
     await tap(switchName);
     await waitFor("off with Face ID", `${agents(false)} || !!document.querySelector(".gs-foot")`);
     assert.equal(

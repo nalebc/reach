@@ -382,7 +382,10 @@ async function browserMode(
   const targets = guest
     ? guest.invites.map((x) => x.origin)
     : [ownOrigin(config)];
+  let peerTimer: ReturnType<typeof setTimeout> | undefined;
+  startupStops.add(() => clearTimeout(peerTimer));
   const running = () => {
+    clearTimeout(peerTimer);
     if (workspaceStarted) return;
     const states = targets.map((t) => homeReachable(node.status(), t));
     const reach = states.includes("ok")
@@ -396,7 +399,7 @@ async function browserMode(
     }
     // The peer list can trail the "Running" state by a moment.
     if (reach === "missing" && checks++ < 6) {
-      setTimeout(running, 500);
+      peerTimer = setTimeout(running, 500);
       return;
     }
     const login = node.status().self.login;

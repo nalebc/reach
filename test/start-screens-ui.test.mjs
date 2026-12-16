@@ -52,7 +52,7 @@ const CONFIG = {
   tailnet: { wasm: "client.wasm", exec: "exec.js" },
 };
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1";
-async function startPage({ config = CONFIG, path = "/", wasmFails = false } = {}) {
+async function startPage({ config = CONFIG, path = "/", wasmFails = false, fastPeerRetry = false } = {}) {
   const dom = await startDom({
     mobile: true,
     routes: {
@@ -62,6 +62,10 @@ async function startPage({ config = CONFIG, path = "/", wasmFails = false } = {}
       "/api/health": () => new Response("Not found.", { status: 404 }),
     },
   });
+  const realSetTimeout = globalThis.setTimeout;
+  if (fastPeerRetry) {
+    globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms === 500 ? 5 : ms, ...args);
+  }
   Object.defineProperty(dom.window.navigator, "userAgent", { configurable: true, value: IPHONE });
   // The browser's Tailscale: its loader script "loads", the runtime runs
   // until told to stop, and the node reports what the test says.
@@ -112,6 +116,8 @@ async function startPage({ config = CONFIG, path = "/", wasmFails = false } = {}
     action: () => view.querySelector(".start-action"),
     until: (pattern, ms = 5000) => dom.waitFor(() => pattern.test(view.textContent), ms),
     close: async () => {
+      dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+      globalThis.setTimeout = realSetTimeout;
       WebAssembly.instantiateStreaming = instantiate;
       delete globalThis.Go;
       delete globalThis.reachTailnet;
@@ -191,12 +197,12 @@ test("start page, signed in but the computer is off: it's offline, Try again", a
 });
 
 test("start page, signed in with another Tailscale account: says which, offers another account", async () => {
-  const page = await startPage();
+  const page = await startPage({ fastPeerRetry: true });
   try {
     await page.dom.waitFor(() => page.node.cb);
     page.node.status = { self: { state: "Running", login: "someone@else.test" }, peers: [] };
     page.node.cb.state("Running");
-    await page.until(/This account can’t reach Mac A/, 8000);
+    await page.until(/This account can’t reach Mac A/);
     assert.match(page.text(), /Signed in as someone@else\.test/);
     page.action().click();
     assert.deepEqual(page.node.calls, ["logout"]);

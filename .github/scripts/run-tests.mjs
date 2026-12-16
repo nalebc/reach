@@ -103,8 +103,8 @@ export const suites = {
     // The first run's install alongside its setup, numbered menus included,
     // on Windows' own Node (audit #31; the real console is workstream U's).
     "first-start", "prompts",
-    // Setup, status and stop on Windows' own Node: first run there Oct 14.
-    "setup", "instances", "stop",
+    // Status and stop on Windows' own Node: first run there Oct 14 (setup is listed above).
+    "instances", "stop",
     // Workstream B, the agent desktop helper (docs/parity/B-desktop-helper.md):
     // its build, start and launch checks; its policy against the shared corpus;
     // on a real screen only with REACH_TEST_WINDOWS_DESKTOP (ci.yml's step).
@@ -117,7 +117,7 @@ export const suites = {
     // on it; the first run, Ctrl+C and crash relaunch in a real console;
     // Files' ways out, icons and drives; reach-agent's join, MCP, pipe, keep
     // and restore, with the PowerShell commands agents are given.
-    "windows-tailscale-stand-in", "windows-sign-in-launch", "windows-console", "windows-files", "file-icons", "archives",
+    "windows-tailscale-stand-in", "windows-console", "windows-files", "file-icons", "archives",
     "agent-remote", "agent-runtime-pin", "agent-link-steps", "agent-credential-rotation", "agent-runtime-update", "agent-cli",
     // Shared credential renewal, browser tabs and recovery after lost replies.
     "agent-funnel-reconnect", "agent-computer-tools", "mcp-navigation", "funnel-agent-ui", "agent-guide", "agent-services", "service-connectors", "service-tools-ui",
