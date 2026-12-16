@@ -1,3 +1,4 @@
+import { abortable, abortReason } from "./abortable";
 import { browserHostname, tailnetSuffix, type StartConfig } from "./start-flow";
 import { tailnetNode, installTailnet, privateWay, type TailnetNode } from "./tailnet-transport";
 import { storageBlocked } from "./storage-fallback";
@@ -62,17 +63,6 @@ export const browserState = (prefix = "reach.tailnet:") => ({
 });
 
 const scripts = new Map<string, Promise<void>>();
-const abortReason = (signal?: AbortSignal) => signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
-function abortable<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return pending;
-  return new Promise((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener("abort", abort);
-    const abort = () => { cleanup(); reject(abortReason(signal)); };
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-    pending.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
-  });
-}
 function loadScript(src: string, signal?: AbortSignal) {
   let pending = scripts.get(src);
   if (pending) return abortable(pending, signal);

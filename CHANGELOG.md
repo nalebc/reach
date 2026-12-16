@@ -8,7 +8,13 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
-## [0.6.2] — 2026-12-14
+## [0.6.3] — 2026-12-15
+
+- Returning from the lock screen or app switcher clears a stale recovery overlay when the workspace is visible again.
+- Reach rechecks the approved connection after a pause even if the browser misses a visibility change. A stalled health response can no longer block later recovery checks.
+- Updated the development dependency semver to 7.8.6.
+
+### Included from the unpublished 0.6.2 candidate
 
 - A saved Home Screen shortcut now offers **Connect again** when access expires. Reapprove on the computer and keep the same shortcut. Browser setup starts during pairing. Finish the one-time sign-in on Home if prompted.
 - Repeated changes between private Tailscale and the signed Funnel gateway keep the same workspace, including when the shortcut uses the private port. A failed browser node startup no longer blocks the gateway.

@@ -2,6 +2,7 @@ import { createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import DesktopSurface from "../../src/DesktopSurface";
+import { watchPageRecovery } from "../../src/page-recovery";
 import { createPrivateRecovery } from "../../src/app-watch";
 import { browserApprovalIdentity } from "../../src/browser-node";
 import { ensureDeviceKey } from "../../src/device-transport";
@@ -22,13 +23,21 @@ async function exercise() {
   }
   // Exercise an interrupted storage open in WebKit, then use real
   // IndexedDB and WebCrypto to verify that the same page can recover.
-  const open = indexedDB.open;
-  indexedDB.open = () => { throw new DOMException("Suspended", "InvalidStateError"); };
+  // Target the factory prototype across async operations, and prove that
+  // both opens actually reached the simulated failure before testing recovery.
+  const open = IDBFactory.prototype.open;
+  const blocked = new Set<string>();
+  IDBFactory.prototype.open = name => {
+    blocked.add(name);
+    throw new DOMException("Suspended", "InvalidStateError");
+  };
   try {
     if ((await ensureDeviceKey()).persistent) throw Error("volatile key registered");
     const failed = await browserOwnerKeys.pair("fixture").then(() => false, () => true);
     if (!failed) throw Error("blocked storage unexpectedly available");
-  } finally { indexedDB.open = open; }
+    if (!blocked.has("reach-device-keys") || !blocked.has("reach-owner-connection"))
+      throw Error("missed storage interruption");
+  } finally { IDBFactory.prototype.open = open; }
   if (!(await ensureDeviceKey(true)).persistent) throw Error("device storage did not recover");
   const pair = await browserOwnerKeys.pair("fixture");
   const again = await browserOwnerKeys.pair("fixture");
@@ -86,6 +95,33 @@ async function exercise() {
   finger("pointerup");
   await wait(100);
   root.unmount();
+  // WebKit hit testing is real. Model an interrupted navigation without
+  // replacing the fixture or relying on a physical phone lock.
+  let tick!: () => void;
+  let requested!: () => void;
+  const opening = new Promise<void>(resolve => { requested = resolve; });
+  const dispose = watchPageRecovery({
+    every(check) { tick = check; return 0; }, clear() {},
+    answers: async () => true, reopen: requested,
+  });
+  try {
+    tick();
+    if (!document.querySelector("[data-reach-page-recovery]"))
+      throw Error("No cover: " + document.visibilityState + " " + Array.from(document.body.children, e => e.tagName).join(","));
+    await Promise.race([opening, wait(2000).then(() => { throw Error("No reopen request"); })]);
+    const button = document.createElement("button");
+    button.textContent = "Home";
+    button.style.cssText = "position:fixed;top:100px;left:100px";
+    document.getElementById("root")!.append(button);
+    const hit = () => {
+      const box = button.getBoundingClientRect();
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    };
+    if (hit() === button) throw Error("missing recovery overlay");
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    if (hit() !== button) throw Error("restored navigation blocked");
+  } finally { dispose(); }
   return { paths, clicks: actions.filter(a => a === "click").length, held: actions.filter(a => a === "down").length, sameOrigin: start === location.href };
 }
 exercise().catch(error => ({ error: error.name, detail: error.message.slice(0, 100) }))

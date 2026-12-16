@@ -113,20 +113,23 @@ export function watchPageRecovery(options: Partial<{
   };
   const uncover = () => { cover?.remove(); cover = undefined; };
   const check = () => {
-    if (stopped || opening || !doc.body) return;
+    if (stopped || !doc.body) return;
     if (doc.hidden) {
+      opening = false;
       missing = false;
       clearRecheck();
       pending?.abort();
       return;
     }
     if (pageHasContent(doc)) {
+      opening = false;
       missing = false;
       clearRecheck();
       pending?.abort();
       uncover();
       return;
     }
+    if (opening) return;
     // An ordinary React commit or startup transition may briefly be empty.
     if (!missing) {
       missing = true;
@@ -176,6 +179,15 @@ export function watchPageRecovery(options: Partial<{
   const wake = () => {
     check();
   };
+  // A suspended or cached page can survive location.replace. Its old
+  // navigation must not leave an overlay trapping the restored workspace.
+  const suspend = () => {
+    opening = missing = false;
+    clearRecheck();
+    pending?.abort();
+  };
+  win.addEventListener("pagehide", suspend);
+  doc.addEventListener("freeze", suspend);
   const timer = every(check);
   for (const event of ["pageshow", "focus", "online"]) win.addEventListener(event, wake);
   doc.addEventListener("visibilitychange", wake);
@@ -186,6 +198,8 @@ export function watchPageRecovery(options: Partial<{
     clearRecheck();
     pending?.abort();
     clear(timer);
+    win.removeEventListener("pagehide", suspend);
+    doc.removeEventListener("freeze", suspend);
     uncover();
     for (const event of ["pageshow", "focus", "online"]) win.removeEventListener(event, wake);
     doc.removeEventListener("visibilitychange", wake);

@@ -1369,3 +1369,41 @@ for (const status of [401, 403]) test(`wake with healthy network and native devi
     assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
   } finally { await f.close(); }
 });
+
+for (const wake of ["resume", "timer gap"]) test(`standalone ${wake} revalidates the device even without visibility events`, async t => {
+  const f = await fixture("native");
+  let stop, step = 0;
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + step);
+  try {
+    f.current().device.ownerGrant = f.saved.browser[0].ownerGrant = f.network.candidate.ownerGrant = "paired";
+    const { watchForApp } = await f.dom.load("/src/app-watch.ts");
+    stop = watchForApp(config, 20, f.options);
+    await f.dom.waitFor(() => f.traffic.length >= 2);
+    assert.equal(f.traffic.some(call => call.url.endsWith("/api/device")), false);
+    f.network.nativeStatus = 403;
+    if (wake === "resume") f.dom.document.dispatchEvent(new f.dom.window.Event("resume"));
+    else step = 30000;
+    await f.dom.waitFor(() => f.changes.length, 1500);
+    assert.equal(f.changes[0].mode, "browser");
+    assert.ok(f.traffic.every(call => call.method === "GET" && call.route !== "public"));
+  } finally { stop?.(); await f.close(); }
+});
+
+test("a suspended health body that ignores abort cannot hold all later recovery", async () => {
+  const f = await fixture("native");
+  let release, recovery;
+  try {
+    const { createPrivateRecovery } = await f.dom.load("/src/app-watch.ts");
+    recovery = createPrivateRecovery(config, { ...f.options, nativeFetch: async () => ({
+      ok: true, json: () => new Promise(resolve => { release = resolve; }),
+    }) });
+    const held = recovery.check();
+    await f.dom.waitFor(() => release);
+    await f.dom.waitFor(() => f.changes.length, 2500);
+    await held;
+    release({ product: "Reach" });
+    assert.deepEqual(f.changes.map(change => change.mode), ["browser"]);
+    assert.ok(f.traffic.every(call => call.method === "GET"));
+  } finally { recovery?.stop(); release?.({}); await f.close(); }
+});
