@@ -176,18 +176,6 @@ export default function App() {
   );
 }
 function ReachWorkspace() {
-  // Once the app has settled, fetch the screens that load on demand, so
-  // opening them later is instant (and cached for good after that).
-  useEffect(() => {
-    const warm = () =>
-      void Promise.all([loadScreen(), loadSessions()]).catch(() => {});
-    const timer = setTimeout(
-      () =>
-        "requestIdleCallback" in window ? requestIdleCallback(warm) : warm(),
-      3000,
-    );
-    return () => clearTimeout(timer);
-  }, []);
   const [peers, setPeers] = useState(() => compactPeers(readPeers())),
     [active, setActive] = useState(
       () => localStorage.getItem(activeKey()) || readPeers()[0]?.id || "",
@@ -233,6 +221,30 @@ function ReachWorkspace() {
   >({});
   const connections = useFleetConnections(peers);
   const peer = peers.find((p) => p.id === active) || peers[0];
+  const hasPeer = Boolean(peer);
+  const warmed = useRef(false);
+  // Once a computer is paired and the workspace has settled, fetch the screens
+  // that load on demand, so opening them later is instant without competing
+  // with pairing requests on the welcome screen.
+  useEffect(() => {
+    if (!hasPeer || warmed.current) return;
+    const warm = () => {
+      warmed.current = true;
+      void Promise.all([loadScreen(), loadSessions()]).catch(() => {
+        warmed.current = false;
+      });
+    };
+    let idle: number | undefined;
+    const timer = setTimeout(() => {
+      if ("requestIdleCallback" in window) idle = requestIdleCallback(warm);
+      else warm();
+    }, 3000);
+    return () => {
+      clearTimeout(timer);
+      if (idle !== undefined && "cancelIdleCallback" in window)
+        cancelIdleCallback(idle);
+    };
+  }, [hasPeer]);
   const peerKey = peer ? `${peer.id}:${peer.url}:${peer.token}` : "";
   type RecentFile = { root: number; dir: string; path: string; name: string };
   const recentFile = useRef<RecentFile | null>(null);
@@ -1539,7 +1551,7 @@ async function pairWith(
         ...(key ? { deviceKey: key.jwk } : {}),
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
   } catch {
     throw Error(
