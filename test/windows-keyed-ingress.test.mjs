@@ -313,7 +313,7 @@ test("a connection that ends, or a route that closes, while it's being checked i
   assert.deepEqual(closing.seen.upgrades, []);
 });
 
-test("the keyed listener keeps connections 100 s, as Serve keeps its own 90 s; the private socket keeps Node's defaults", { skip: process.platform === "win32" && "no Unix socket listener on Windows" }, async (t) => {
+test("both ingress listeners outlive Serve’s 90 s connection pool", { skip: process.platform === "win32" && "no Unix socket listener on Windows" }, async (t) => {
   const { server } = await keyed(t);
   assert.equal(server.keepAliveTimeout, 100000);
   assert.equal(server.headersTimeout, 105000);
@@ -321,9 +321,8 @@ test("the keyed listener keeps connections 100 s, as Serve keeps its own 90 s; t
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const socket = await listenPrivateIngress({ socketPath: path.join(dir, "s", "s"), app() {}, upgrade() {}, resolveIdentity: async () => null });
   t.after(() => new Promise((resolve) => socket.close(resolve)));
-  const defaults = http.createServer();
-  assert.equal(socket.keepAliveTimeout, defaults.keepAliveTimeout);
-  assert.equal(socket.headersTimeout, defaults.headersTimeout);
+  assert.equal(socket.keepAliveTimeout, 100000);
+  assert.equal(socket.headersTimeout, 105000);
 });
 
 test("keyRedactor takes the key out whole, cut, or as any 12 of its characters; other text stays", () => {

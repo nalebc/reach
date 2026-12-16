@@ -655,7 +655,7 @@ test("AUDIT-9: browser-node existingBrowserNode recovers after standby startup t
   assert.equal(second, fakeNode, "existingBrowserNode must return the recovered node once Running");
 });
 
-test("AUDIT-10: listenPrivateIngress sets keepAliveTimeout >= 100s behind Tailscale Serve", async (t) => {
+test("AUDIT-10: listenPrivateIngress sets keepAliveTimeout >= 100s behind Tailscale Serve", { skip: process.platform === "win32" && "Unix socket ingress is POSIX-only" }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-audit-ingress-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const socketPath = path.join(dir, "ingress.sock");

@@ -98,14 +98,20 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
   const read = async (fetcher: typeof fetch, url: string, token?: string, timeoutMs = 1800) => {
     // Suspended transports can ignore cancellation even after headers arrive.
     // Release the shared check on timeout, including while reading the body.
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)]);
-    const response = await abortable(fetcher(url, {
-      cache: "no-store", redirect: "error", credentials: "omit",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      signal,
-    }), signal);
-    if (!response.ok) throw Object.assign(Error("Private connection is unavailable."), { status: response.status });
-    return abortable(response.json(), signal);
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(new DOMException("Probe timed out", "TimeoutError")), timeoutMs);
+    const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
+    try {
+      const response = await abortable(fetcher(url, {
+        cache: "no-store", redirect: "error", credentials: "omit",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal,
+      }), signal);
+      if (!response.ok) throw Object.assign(Error("Private connection is unavailable."), { status: response.status });
+      return await abortable(response.json(), signal);
+    } finally {
+      clearTimeout(timer);
+    }
   };
   const candidatesFor = (next: PrivateWay, hostname: string) => {
     const opposite = peers(next === "browser" ? "native" : "browser");

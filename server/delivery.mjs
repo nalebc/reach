@@ -77,7 +77,7 @@ export function serveBuild(app, express, dist, {
       return next(Object.assign(Error("Not found."), { status: 404 }));
     };
     if (!/^\/(?!\.)[\w.-]+$/.test(req.path)) return failNotFound();
-    const name = path.join("assets", req.path.slice(1));
+    const name = path.join("assets", path.basename(req.path));
     const file = path.join(dist, name);
     if (!has(file)) return failNotFound();
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");

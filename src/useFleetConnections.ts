@@ -183,11 +183,8 @@ export function useFleetConnections(peers: Peer[]) {
           attempts = 0;
           connect();
         } else if (ws.readyState === WebSocket.OPEN && (wasHidden || event?.type === "online" || event?.type === "pageshow")) {
+          // Legacy servers do not accept ping. Keep their socket on brief interruptions.
           if (heartbeatSupported) probe();
-          else {
-            attempts = 0;
-            connect();
-          }
         }
       };
       // Some restored web views omit visibility events. A large timer gap

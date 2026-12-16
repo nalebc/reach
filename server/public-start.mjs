@@ -197,20 +197,20 @@ export function publicStartHandler({
       return send(
         req,
         res,
-        path.join(dist, "assets", url.slice(8)),
+        path.join(dist, "assets", path.basename(url)),
         "public, max-age=31536000, immutable",
       );
     if (tailnetDir && url.startsWith("/tailnet/") && NAME.test(url.slice(8)))
       return send(
         req,
         res,
-        path.join(tailnetDir, url.slice(9)),
+        path.join(tailnetDir, path.basename(url)),
         "public, max-age=31536000, immutable",
       );
     // A runtime this computer served, by its SHA-256: a line from `agent.mjs
     // keep` restores with exactly the one it was kept with.
     if (/^\/agent-runtimes\/[0-9a-f]{64}\.mjs$/.test(url))
-      return send(req, res, path.join(dist, url.slice(1)), "public, max-age=31536000, immutable");
+      return send(req, res, path.join(dist, "agent-runtimes", path.basename(url)), "public, max-age=31536000, immutable");
     // Reach for agents: an invited agent downloads it to join (no secrets).
     if (
       [
@@ -222,7 +222,7 @@ export function publicStartHandler({
         "/agent.mjs",
       ].includes(url)
     )
-      return send(req, res, path.join(dist, url.slice(1)), "no-cache");
+      return send(req, res, path.join(dist, path.basename(url)), "no-cache");
     notFound(res);
   };
 }

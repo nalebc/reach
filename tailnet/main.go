@@ -80,10 +80,10 @@ func logf(format string, args ...any) {
 }
 
 type node struct {
-	lb        *ipnlocal.LocalBackend
-	dialer    *tsdial.Dialer
-	sock      *magicsock.Conn
-	hostname  string
+	lb       *ipnlocal.LocalBackend
+	dialer   *tsdial.Dialer
+	sock     *magicsock.Conn
+	hostname string
 	// An invitation's one-time key: joins the tailnet without signing in.
 	authKey   string
 	transport *http.Transport
