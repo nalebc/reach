@@ -105,15 +105,9 @@ export function publicStartHandler({
       since,
       tailnet: tailnetDir ? readTailnetManifest(tailnetDir) : null,
     });
-  // Remember only files that exist: names requested from the internet are
-  // arbitrary, so misses must not grow memory.
-  const found = new Set();
-  const has = (file) => {
-    if (found.has(file)) return true;
-    const ok = fs.existsSync(file);
-    if (ok) found.add(file);
-    return ok;
-  };
+  // Check disk directly so rebuilding or pruning .br/.gz variants cleanly
+  // falls back to the uncompressed asset instead of serving 404 from cache.
+  const has = (file) => fs.existsSync(file);
   const send = (req, res, file, cache) => {
     const headers = {
       "Content-Type": TYPES[path.extname(file)] || "application/octet-stream",

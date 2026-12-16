@@ -251,6 +251,11 @@ async function bindPrivateSocket({ socketPath, signal, resolveIdentity, app, upg
       .then(() => upgrade(req, socket, head))
       .catch(() => socket.destroy());
   });
+  // Serve keeps idle connections to its backend for 90 s: kept longer here
+  // (matching listenKeyedIngress) so Node never closes an idle pooled socket
+  // right as Tailscale Serve reuses it after a mobile sleep/wake.
+  server.keepAliveTimeout = 100000;
+  server.headersTimeout = 105000;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(socketPath, resolve);

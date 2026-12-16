@@ -254,7 +254,15 @@ export async function browserPeerEligible(peer: { browserIdentity?: unknown }): 
   } catch { return false; }
 }
 
-type Standby = { profile: string; identity(): boolean; node?: TailnetNode; nodeReady: Promise<TailnetNode>; ready: Promise<TailnetNode | null> };
+type Standby = {
+  profile: string;
+  identity(): boolean;
+  node?: TailnetNode;
+  nodeReady: Promise<TailnetNode>;
+  ready: Promise<TailnetNode | null>;
+  settled: boolean;
+  onRunning: Set<() => void>;
+};
 let standby: Standby | undefined;
 type RestorationPhase = "idle" | "identity-unavailable" | "client-unavailable" | "loading-assets" | "starting" | "running" | "needs-login" | "unavailable" | "failed";
 type RecoveryNodeState = "none" | "NoState" | "NeedsLogin" | "NeedsMachineAuth" | "Stopped" | "Starting" | "Running" | "InUseOtherUser" | "Unknown" | "Unavailable";
@@ -295,8 +303,32 @@ export function existingBrowserNode(config: StartConfig, { wake = false } = {}):
     // A changed/cleared identity belongs to the user's newer storage choice.
     // Never construct a competing node or overwrite it from this retained one.
     if (!standby.identity()) return Promise.resolve(null);
+    if (standby.settled && standby.node && recoveryNodeState(standby.node) === "Unavailable") {
+      standby = undefined;
+      return retainOwnerNode(config, saved).ready;
+    }
     if (wake && standby.node) standby.node.wake();
     if (running(standby.node)) return Promise.resolve(standby.node!);
+    if (standby.settled && standby.node && wake) {
+      const retained = standby;
+      const state = recoveryNodeState(retained.node);
+      if (state !== "NeedsLogin" && state !== "NeedsMachineAuth") {
+        return new Promise<TailnetNode | null>(resolve => {
+          const finish = (value: TailnetNode | null) => {
+            clearTimeout(timer);
+            retained.onRunning.delete(check);
+            resolve(value);
+          };
+          const check = () => {
+            const live = running(retained.node);
+            if (live) finish(live);
+          };
+          const timer = setTimeout(() => finish(running(retained.node)), 4000);
+          retained.onRunning.add(check);
+          check();
+        });
+      }
+    }
     return standby.ready.then(running);
   }
   return retainOwnerNode(config, saved).ready;
@@ -307,25 +339,45 @@ function retainOwnerNode(config: StartConfig,
   const restoring: Standby = {
     profile: saved.profile || "", identity: saved.unchanged,
     nodeReady: Promise.resolve(null as unknown as TailnetNode), ready: Promise.resolve(null),
+    settled: false, onRunning: new Set(),
   };
   restorationPhase = "loading-assets";
   const preload = new AbortController();
   const deadline = setTimeout(() => preload.abort(new DOMException("The browser connection assets did not answer in time.", "TimeoutError")), 8000);
-  restoring.nodeReady = createBrowserNode(config, { stateStorage: saved.state, beforeStart: saved.unchanged,
-    signal: signal ? AbortSignal.any([preload.signal, signal]) : preload.signal }).finally(() => clearTimeout(deadline));
+  restoring.nodeReady = createBrowserNode(config, {
+    stateStorage: saved.state,
+    beforeStart: saved.unchanged,
+    stopped: () => {
+      restoring.settled = true;
+      if (standby === restoring) {
+        restorationPhase = "failed";
+        standby = undefined;
+      }
+    },
+    signal: signal ? AbortSignal.any([preload.signal, signal]) : preload.signal,
+  }).finally(() => clearTimeout(deadline));
   restoring.ready = restoring.nodeReady.then(node => {
     restoring.node = node;
     if (standby === restoring) restorationPhase = "starting";
     return new Promise<TailnetNode | null>(resolve => {
-      const timer = setTimeout(() => { if (standby === restoring) restorationPhase = "unavailable"; resolve(null); }, 8000);
+      const done = (value: TailnetNode | null) => {
+        restoring.settled = true;
+        resolve(value);
+      };
+      const timer = setTimeout(() => { if (standby === restoring) restorationPhase = "unavailable"; done(null); }, 8000);
       const unavailable = (phase: RestorationPhase = "unavailable") => {
         clearTimeout(timer);
         if (standby === restoring) restorationPhase = phase;
-        resolve(null);
+        done(null);
       };
       node.start({
         state: state => {
-          if (state === "Running") { clearTimeout(timer); if (standby === restoring) restorationPhase = "running"; resolve(node); }
+          if (state === "Running") {
+            clearTimeout(timer);
+            if (standby === restoring) restorationPhase = "running";
+            done(node);
+            for (const notify of [...restoring.onRunning]) notify();
+          }
           else if (state === "NeedsLogin") unavailable("needs-login");
         },
         authURL: () => unavailable("needs-login"),
@@ -333,6 +385,7 @@ function retainOwnerNode(config: StartConfig,
       });
     });
   }).catch(() => {
+    restoring.settled = true;
     if (standby === restoring) restorationPhase = preload.signal.aborted ? "unavailable" : "failed";
     // Loading assets can fail before a node exists. A later recovery check
     // may retry those reads, but must retain any identity already constructed.

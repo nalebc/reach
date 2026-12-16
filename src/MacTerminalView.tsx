@@ -132,19 +132,23 @@ export default function MacTerminalView({
       }
       waits.clear();
     };
-    const stopResume = onAppResume((suspended) => {
+    const onVisibility = () => {
+      if (document.hidden) abortWaits();
+    };
+    const stopResume = onAppResume(() => {
       try {
         fitKeepingLatest(fit, term);
         if (term.rows > 0) term.refresh(0, term.rows - 1);
       } catch {}
       resume?.();
-      if (suspended) abortWaits();
+      abortWaits();
       if (timer) void read();
     });
     const onOnline = () => {
       abortWaits();
       if (timer) void read();
     };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onOnline);
     // Ask for the next text; the Mac answers when the tab prints, or after
     // ~20 s with nothing new.
@@ -264,6 +268,7 @@ export default function MacTerminalView({
     return () => {
       stopped = true;
       stopResume();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
       resume?.();
       abortWaits();

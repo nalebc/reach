@@ -25,14 +25,17 @@ export function useFleetConnections(peers: Peer[]) {
     const cleanups = peers.map((peer) => {
       let ws: WebSocket | undefined,
         timer: ReturnType<typeof setTimeout>,
-        timeout: ReturnType<typeof setTimeout>;
+        timeout: ReturnType<typeof setTimeout>,
+        probeTimer: ReturnType<typeof setTimeout>;
       let attempts = 0,
-        denied = false;
+        denied = false,
+        heartbeatSupported = false;
       let hiddenAt = document.hidden ? Date.now() : undefined;
       let lastTick = Date.now();
       // A dead radio can leave WebSocket.OPEN (or CLOSING) indefinitely.
       // Retire the old callbacks before opening the read-only presence feed.
       const retire = () => {
+        clearTimeout(probeTimer);
         const old = ws;
         ws = undefined;
         if (!old) return;
@@ -50,11 +53,18 @@ export function useFleetConnections(peers: Peer[]) {
             [peer.id]: { state, devices, changes },
           }));
       };
+      const scheduleReconnect = () => {
+        clearTimeout(timer);
+        if (stopped || denied || document.hidden) return;
+        timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** attempts++));
+      };
       const connect = () => {
         clearTimeout(timer);
         clearTimeout(timeout);
-        if (stopped || denied) return;
+        clearTimeout(probeTimer);
+        if (stopped || denied || document.hidden) return;
         retire();
+        heartbeatSupported = false;
         update("connecting");
         try {
           const url = new URL("/ws/presence", peer.url);
@@ -62,7 +72,7 @@ export function useFleetConnections(peers: Peer[]) {
           ws = new WebSocket(url);
         } catch {
           update("disconnected");
-          timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** attempts++));
+          scheduleReconnect();
           return;
         }
         const socket = ws;
@@ -72,7 +82,7 @@ export function useFleetConnections(peers: Peer[]) {
           clearTimeout(timeout);
           retire();
           update("disconnected");
-          timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** attempts++));
+          scheduleReconnect();
         };
         // Closing a suspended socket may never deliver its close event.
         timeout = setTimeout(disconnected, 8000);
@@ -95,12 +105,15 @@ export function useFleetConnections(peers: Peer[]) {
         };
         socket.onmessage = (event) => {
           if (!current()) return;
+          clearTimeout(probeTimer);
           try {
             const value = JSON.parse(event.data);
+            if (value.type === "pong") return;
             if (value.type !== "presence" || !Array.isArray(value.devices))
               return;
             clearTimeout(timeout);
             attempts = 0;
+            heartbeatSupported = value.heartbeat === true;
             // The Mac that served this page says which interface it serves now.
             const peerUrl = new URL(peer.url);
             if (
@@ -128,28 +141,53 @@ export function useFleetConnections(peers: Peer[]) {
         socket.onclose = (event) => {
           if (!current()) return;
           clearTimeout(timeout);
+          clearTimeout(probeTimer);
           ws = undefined;
           denied = [4001, 4003].includes(event.code);
           update(denied ? "denied" : "disconnected");
-          if (!stopped && !denied)
-            timer = setTimeout(
-              connect,
-              Math.min(10000, 1000 * 2 ** attempts++),
-            );
+          if (!stopped && !denied) scheduleReconnect();
         };
         socket.onerror = disconnected;
       };
-      const hidden = () => { hiddenAt ??= Date.now(); };
-      const wake = () => {
+      const probe = () => {
+        const socket = ws;
+        if (!socket || socket.readyState !== WebSocket.OPEN || !heartbeatSupported) return;
+        clearTimeout(probeTimer);
+        try {
+          socket.send(JSON.stringify({ type: "ping" }));
+        } catch {
+          attempts = 0;
+          connect();
+          return;
+        }
+        probeTimer = setTimeout(() => {
+          if (stopped || denied || document.hidden || ws !== socket) return;
+          attempts = 0;
+          connect();
+        }, 3500);
+      };
+      const hidden = () => {
+        hiddenAt ??= Date.now();
+        clearTimeout(timer);
+        clearTimeout(probeTimer);
+      };
+      const wake = (event?: Event) => {
         if (document.hidden) { hidden(); return; }
         const now = Date.now();
-        const suspended = (hiddenAt !== undefined && now - hiddenAt >= 1500) || now - lastTick >= 8000;
+        const wasHidden = hiddenAt !== undefined;
+        const suspended = (wasHidden && now - hiddenAt! >= 1500) || now - lastTick >= 8000;
         hiddenAt = undefined;
         lastTick = now;
         if (stopped || denied) return;
         if (suspended || !ws || ws.readyState >= WebSocket.CLOSING) {
           attempts = 0;
           connect();
+        } else if (ws.readyState === WebSocket.OPEN && (wasHidden || event?.type === "online" || event?.type === "pageshow")) {
+          if (heartbeatSupported) probe();
+          else {
+            attempts = 0;
+            connect();
+          }
         }
       };
       // Some restored web views omit visibility events. A large timer gap
@@ -174,6 +212,7 @@ export function useFleetConnections(peers: Peer[]) {
       return () => {
         clearTimeout(timer);
         clearTimeout(timeout);
+        clearTimeout(probeTimer);
         window.clearInterval(liveness);
         window.removeEventListener("online", wake);
         window.removeEventListener("pagehide", hidden);

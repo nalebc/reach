@@ -701,14 +701,15 @@ export function useRemoteScreen(
     const watchedCanvas = canvas.current;
     watchedCanvas?.addEventListener("contextlost", onContextLost);
     watchedCanvas?.addEventListener("contextrestored", onContextRestored);
-    const stopResume = onAppResume((suspended) => {
+    const reconnectStale = (force: boolean) => {
       if (stopped || document.hidden) return;
       resetSurface();
       if (failed) {
         retry.current.wake();
         return;
       }
-      if (suspended || (last > 0 && Date.now() - last >= 4000)) {
+      const stalled = last > 0 ? Date.now() - last >= 4000 : Date.now() - opened >= 4000;
+      if (force || stalled) {
         retry.current.reset();
         failed = true;
         clearTimeout(watchdog);
@@ -719,8 +720,10 @@ export function useRemoteScreen(
         } catch {}
         setAttempt((n) => n + 1);
       }
-    });
-    window.addEventListener("online", wake);
+    };
+    const stopResume = onAppResume((suspended) => reconnectStale(suspended));
+    const onOnline = () => reconnectStale(true);
+    window.addEventListener("online", onOnline);
     window.addEventListener("pageshow", wake);
     window.addEventListener("focus", wake);
     document.addEventListener("resume", wake);
@@ -732,7 +735,7 @@ export function useRemoteScreen(
       watchedCanvas?.removeEventListener("contextlost", onContextLost);
       watchedCanvas?.removeEventListener("contextrestored", onContextRestored);
       retry.current.cancel();
-      window.removeEventListener("online", wake);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("pageshow", wake);
       window.removeEventListener("focus", wake);
       document.removeEventListener("resume", wake);
