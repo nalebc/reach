@@ -220,3 +220,16 @@ test("closing the document stops its default recovery checks without an explicit
     page.window.close();
   }
 });
+
+test("returning after an interrupted reopen removes the full-page cover over a restored workspace", async () => {
+  const f = fixture();
+  f.blank(); f.tick(); f.tick(); await settle();
+  assert.equal(f.reopened.length, 1);
+  assert.ok(dom.document.querySelector("[data-reach-page-recovery]"));
+  f.event("pagehide");
+  dom.document.getElementById("root").innerHTML = "<button>Home</button>";
+  f.event("pageshow");
+  assert.equal(dom.document.querySelector("[data-reach-page-recovery]"), null);
+  f.tick();
+  assert.equal(f.reopened.length, 1);
+});

@@ -18,9 +18,9 @@ test("foreground recovery handles clipped pages, invalid documents and suspended
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   await build({
     stdin: { resolveDir: repo, sourcefile: "foreground-fixture.ts", contents: `
-import { pageHasContent } from "./src/page-recovery";
+import { watchPageRecovery, pageHasContent } from "./src/page-recovery";
 import { pageAnswers, currentPageMatches, checkForUpdates, forgetBuild, getUpdateState } from "./src/build-reload";
-window.__foreground = { pageHasContent, pageAnswers, currentPageMatches, checkForUpdates, forgetBuild, getUpdateState };
+window.__foreground = { watchPageRecovery, pageHasContent, pageAnswers, currentPageMatches, checkForUpdates, forgetBuild, getUpdateState };
 `, loader: "ts" },
     plugins: [{ name: "inert-offline-copy", setup(b) {
       b.onResolve({ filter: /\/offline-shell$/ }, () => ({ path: "offline-copy", namespace: "inert" }));
@@ -64,6 +64,33 @@ window.__foreground = { pageHasContent, pageAnswers, currentPageMatches, checkFo
     await tab.navigate(origin);
     await until("!!window.__foreground");
   };
+
+  await t.test("a restored navigation button receives taps after an interrupted page recovery", async () => {
+    await reset();
+    await tab.evaluate(`(() => {
+      let tick;
+      const root = document.getElementById("root");
+      window.disposeRecovery = __foreground.watchPageRecovery({
+        every(check) { tick = check; return 0; }, clear() {},
+        answers: async () => true, reopen() { window.reopenRequested = true; }
+      });
+      root.replaceChildren();
+      tick(); tick();
+    })()`);
+    await until("window.reopenRequested === true");
+    assert.equal(await tab.evaluate(`(() => {
+      const root = document.getElementById("root");
+      root.innerHTML = '<button>Home</button>';
+      const button = root.firstChild, rect = button.getBoundingClientRect();
+      const hit = () => document.elementFromPoint(rect.left + 1, rect.top + 1);
+      if (hit() === button) return false;
+      dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      const recovered = hit() === button;
+      disposeRecovery();
+      return recovered;
+    })()`), true);
+  });
 
   await t.test("content clipped by its retained app container is visibly blank", async () => {
     await reset();

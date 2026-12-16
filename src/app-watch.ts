@@ -1,4 +1,5 @@
 import { guestPeers, readPrivatePeers, peerFromDevice, type Device, type Peer } from "./api";
+import { abortable } from "./abortable";
 import { browserPeerEligible, existingBrowserNode } from "./browser-node";
 import {
   activateFunnelTransport,
@@ -95,13 +96,16 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     return browser;
   };
   const read = async (fetcher: typeof fetch, url: string, token?: string, timeoutMs = 1800) => {
-    const response = await fetcher(url, {
+    // Suspended transports can ignore cancellation even after headers arrive.
+    // Release the shared check on timeout, including while reading the body.
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)]);
+    const response = await abortable(fetcher(url, {
       cache: "no-store", redirect: "error", credentials: "omit",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)]),
-    });
+      signal,
+    }), signal);
     if (!response.ok) throw Object.assign(Error("Private connection is unavailable."), { status: response.status });
-    return response.json();
+    return abortable(response.json(), signal);
   };
   const candidatesFor = (next: PrivateWay, hostname: string) => {
     const opposite = peers(next === "browser" ? "native" : "browser");
@@ -425,38 +429,40 @@ export function watchForApp(config: StartConfig, every = 5000, options?: Recover
   if (!options) return () => {};
   installPrivateRouting();
   const recovery = createPrivateRecovery(config, options);
-  const check = () => { if (!document.hidden) void recovery.check().catch(() => {}); };
   let resumePending = document.hidden;
-  const resume = () => {
+  let lastCheck = Date.now();
+  const check = () => {
     if (document.hidden) { resumePending = true; return; }
-    if (resumePending) {
-      resumePending = false;
-      void recovery.resume().catch(() => {});
-    } else check();
-  };
-  const online = () => {
-    if (document.hidden) { resumePending = true; return; }
+    const now = Date.now();
+    // Standalone web views sometimes resume only their timers after unlock.
+    const suspended = resumePending || now - lastCheck >= Math.max(8000, every + 3000);
+    lastCheck = now;
     resumePending = false;
-    void recovery.resume().catch(() => {});
+    void (suspended ? recovery.resume() : recovery.check()).catch(() => {});
   };
+  const online = () => { resumePending = true; check(); };
   const hidden = () => { resumePending = true; };
   const timer = setInterval(check, every);
+  document.addEventListener("freeze", hidden);
+  document.addEventListener("resume", online);
   window.addEventListener("online", online);
   window.addEventListener("reach-owner-connections", check);
   window.addEventListener("pagehide", hidden);
-  window.addEventListener("pageshow", resume);
-  window.addEventListener("focus", resume);
-  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("pageshow", check);
+  window.addEventListener("focus", check);
+  document.addEventListener("visibilitychange", check);
   check();
   return () => {
     clearInterval(timer);
     recovery.stop();
+    document.removeEventListener("freeze", hidden);
+    document.removeEventListener("resume", online);
     window.removeEventListener("online", online);
     window.removeEventListener("reach-owner-connections", check);
     window.removeEventListener("pagehide", hidden);
-    window.removeEventListener("pageshow", resume);
-    window.removeEventListener("focus", resume);
-    document.removeEventListener("visibilitychange", resume);
+    window.removeEventListener("pageshow", check);
+    window.removeEventListener("focus", check);
+    document.removeEventListener("visibilitychange", check);
   };
 }
 
