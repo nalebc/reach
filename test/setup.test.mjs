@@ -90,7 +90,7 @@ test("a fresh run: three steps shown once, Tailscale and the link, then the phon
   assert.equal(text.match(/2\. Your private link +an https/g)?.length, 1, "the plan is shown once, not after every step");
   assert.match(text, /✔ 1\. Tailscale on this computer {2}— {2}me@x\.test/);
   assert.match(text, /✔ 2\. Your private link {2}— {2}mac\.tail1\.ts\.net/);
-  assert.match(text, /▸ 3\. Your phone\n {5}Reach starts now: scan its QR code with your phone's camera, then tap Connect\./);
+  assert.match(text, /▸ 3\. Your phone\n {5}Checking your private link before showing the QR code\./);
   assert.match(text, new RegExp(`Later, when you want them:\\n {4}${CMD} setup invites {2,}invite people and agents with a link\\n {4}${CMD} setup background {2,}keep Reach running after this window closes`));
   assert.doesNotMatch(text, /Install the Tailscale app on your phone/, "phones sign in from the browser here");
   // A finished setup is not offered again.
@@ -452,7 +452,7 @@ test("Windows: a fresh run is a Mac's: Tailscale with your account, then the HTT
   const board = printed.join("\n");
   assert.match(board, /1\. Tailscale on this computer {2}—  me@x\.test/);
   assert.match(board, /2\. Your private link/);
-  assert.match(board, /▸ 3\. Your phone\n {5}Reach starts now: scan its QR code with your phone's camera, then tap Connect\./);
+  assert.match(board, /▸ 3\. Your phone\n {5}Checking your private link before showing the QR code\./);
   assert.doesNotMatch(board, /can't sign in from the browser|Install the Tailscale app/);
   assert.match(board, /Later, when you want them:\n {4}\S+ setup invites +invite people and agents with a link/);
   const progress = readProgress(root);

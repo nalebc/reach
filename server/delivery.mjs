@@ -67,21 +67,19 @@ export function serveBuild(app, express, dist, {
       res.type("text/html; charset=utf-8").send(agentStepsPage(html, text));
     });
   });
-  const exists = new Map();
-  // Only found files are remembered: a miss (any name a client tries) is
-  // looked up again, so the map can't grow without bound.
-  const has = (file) => {
-    if (exists.has(file)) return true;
-    const found = fs.existsSync(file);
-    if (found) exists.set(file, true);
-    return found;
-  };
+  // Check disk directly so rebuilding/pruning compressed variants never leaves
+  // stale entries, and never fall through to index.html for missing /assets/*.
+  const has = (file) => fs.existsSync(file);
   app.use("/assets", (req, res, next) => {
-    if (!["GET", "HEAD"].includes(req.method) || !/^\/[\w.-]+$/.test(req.path))
-      return next();
-    const name = path.join("assets", req.path.slice(1));
+    if (!["GET", "HEAD"].includes(req.method)) return next();
+    const failNotFound = () => {
+      res.setHeader("Cache-Control", "no-store");
+      return next(Object.assign(Error("Not found."), { status: 404 }));
+    };
+    if (!/^\/(?!\.)[\w.-]+$/.test(req.path)) return failNotFound();
+    const name = path.join("assets", path.basename(req.path));
     const file = path.join(dist, name);
-    if (!has(file)) return next();
+    if (!has(file)) return failNotFound();
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Vary", "Accept-Encoding");
     for (const [encoding, ext] of [

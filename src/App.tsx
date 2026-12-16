@@ -1157,7 +1157,7 @@ function ReachWorkspace() {
             key={`${peer?.id}:${page}`}
             onHome={() => navigate("overview")}
           >
-            {!device && (loading || error) ? (
+            {!device ? (
                 <ConnectionStatus
                   error={loading ? "" : error}
                   needsApproval={!loading && connectionDenied}

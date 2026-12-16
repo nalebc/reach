@@ -294,6 +294,31 @@ export function normalizeUrl(input: string) {
     throw Error("Use your computer's Tailscale address, ending in .ts.net.");
   return u.origin;
 }
+export function requestTimeoutMs(route: string, method = "GET") {
+  const clean = route.split("?")[0];
+  if (clean === "/api/sessions/voice") return 330_000;
+  if (clean === "/api/sessions/files") return 300_000;
+  if (clean === "/api/sessions/images") return 120_000;
+  if (/^\/api\/sessions\/[^/]+\/[^/]+\/live$/.test(clean)) return 40_000;
+  if (/^\/api\/terminals\/desktop\/[^/]+$/.test(clean) && route.includes("after=")) return 40_000;
+  return agentRequestTimeout(route, method);
+}
+export function composedSignal(signal: AbortSignal | null | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+  const both = new AbortController();
+  const forward = (src: AbortSignal) => {
+    if (!both.signal.aborted) both.abort(src.reason);
+  };
+  if (signal.aborted) forward(signal);
+  else if (timeout.aborted) forward(timeout);
+  else {
+    signal.addEventListener("abort", () => forward(signal), { once: true });
+    timeout.addEventListener("abort", () => forward(timeout), { once: true });
+  }
+  return both.signal;
+}
 // Funnel sessions sign only their own requests. Owner and tailnet peers retain
 // their existing transport and never inherit a browser agent's credentials.
 export async function peerFetch(
@@ -309,11 +334,12 @@ export async function peerFetch(
   headers.set("Authorization", `Bearer ${peer.token}`);
   if (options.body && !(options.body instanceof FormData))
     headers.set("Content-Type", "application/json");
+  const method = (options.method || "GET").toUpperCase();
   return fetch(peer.url + route, {
     ...options,
     headers,
     redirect: "error",
-    signal: options.signal || AbortSignal.timeout(agentRequestTimeout(route, (options.method || "GET").toUpperCase())),
+    signal: composedSignal(options.signal, requestTimeoutMs(route, method)),
   });
 }
 export async function request<T = any>(

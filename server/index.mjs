@@ -6409,7 +6409,15 @@ export async function createReach(overrides = {}) {
     ws.once("close", () => clearTimeout(accessDeadline));
     if (req.url === "/ws/screen") {
       let credential,
-        modern = false;
+        modern = false,
+        answered = true;
+      ws.on("pong", () => { answered = true; });
+      const screenLiveness = setInterval(() => {
+        if (!answered) return ws.terminate();
+        answered = false;
+        try { ws.ping(); } catch { /* closing */ }
+      }, terminalPingMs);
+      screenLiveness.unref();
       const reject = (message, status = 403) => {
         screenStreams.remove(ws);
         remoteScreens.remove(ws);
@@ -6583,6 +6591,7 @@ export async function createReach(overrides = {}) {
       ws.on("close", () => {
         clearTimeout(deadline);
         clearInterval(expiryCheck);
+        clearInterval(screenLiveness);
         screenStreams.remove(ws);
         remoteScreens.remove(ws);
         appScreens.remove(ws);
@@ -6601,7 +6610,15 @@ export async function createReach(overrides = {}) {
       // full access (never anyone else, agents included), while its screen may
       // be watched and Reach isn't paused, and never in a browser on the
       // computer itself, which would play it into what it captures.
-      let credential;
+      let credential,
+        answered = true;
+      ws.on("pong", () => { answered = true; });
+      const soundLiveness = setInterval(() => {
+        if (!answered) return ws.terminate();
+        answered = false;
+        try { ws.ping(); } catch { /* closing */ }
+      }, terminalPingMs);
+      soundLiveness.unref();
       const reject = (message, status = 403) => {
         screenSound.remove(ws);
         if (ws.readyState === WebSocket.OPEN) {
@@ -6692,6 +6709,7 @@ export async function createReach(overrides = {}) {
       ws.on("close", () => {
         clearTimeout(deadline);
         clearInterval(expiryCheck);
+        clearInterval(soundLiveness);
         screenSound.remove(ws);
       });
       ws.on("error", () => {});

@@ -1,5 +1,4 @@
-import { agentRequestTimeout } from "../server/agent-transport.mjs";
-import type { Peer } from "./api";
+import { composedSignal, requestTimeoutMs, type Peer } from "./api";
 import { privateGatewayRoute, type PrivateGatewayRoute } from "./private-gateway";
 import { nativeBrowserFetch } from "./native-browser";
 
@@ -554,7 +553,7 @@ export function createFunnelAgent(dependencies: {
       signed(
         current,
         { operation: "request", token: current.session!.peer.token, method, path, body },
-        init.signal || AbortSignal.timeout(agentRequestTimeout(path, method)),
+        composedSignal(init.signal, requestTimeoutMs(path, method)),
       );
     let current = state;
     let response = await send(current);

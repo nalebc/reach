@@ -304,6 +304,10 @@ else if (command === "serve" && rest[0] === "status") {
   const port = Number((rest.find((a) => a.startsWith("--https=")) || "--https=443").split("=")[1]);
   const target = rest.filter((a) => !a.startsWith("--")).at(-1);
   const key = state.host + ":" + port;
+  if (state.sandboxedMac && target?.startsWith("unix:")) {
+    process.stderr.write("sending serve config: 501 Not Implemented: serving a path or Unix socket is not supported on sandboxed macOS builds");
+    process.exit(1);
+  }
   const serve = state.serve;
   if (target !== "off" && sessions(dir).some((s) => s.config.TCP?.[port])) {
     process.stderr.write("foreground listener already exists for port " + port + "\\n");

@@ -85,8 +85,9 @@ type node struct {
 	sock     *magicsock.Conn
 	hostname string
 	// An invitation's one-time key: joins the tailnet without signing in.
-	authKey string
-	client  *http.Client
+	authKey   string
+	transport *http.Transport
+	client    *http.Client
 }
 
 func newNode(cfg js.Value) map[string]any {
@@ -149,15 +150,14 @@ func newNode(cfg js.Value) map[string]any {
 	if k := cfg.Get("authKey"); k.Type() == js.TypeString && strings.HasPrefix(k.String(), "tskey-auth-") {
 		n.authKey = k.String()
 	}
-	n.client = &http.Client{
-		Transport: &http.Transport{
-			DialContext:         dialer.UserDial,
-			TLSClientConfig:     tlsdial.Config(nil, nil),
-			MaxIdleConnsPerHost: 6,
-			IdleConnTimeout:     60 * time.Second,
-			TLSHandshakeTimeout: 15 * time.Second,
-		},
+	n.transport = &http.Transport{
+		DialContext:         dialer.UserDial,
+		TLSClientConfig:     tlsdial.Config(nil, nil),
+		MaxIdleConnsPerHost: 6,
+		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 15 * time.Second,
 	}
+	n.client = &http.Client{Transport: n.transport}
 	return map[string]any{
 		"start": fn(func(a []js.Value) any { n.start(a[0]); return nil }),
 		"login": fn(func([]js.Value) any { goSafe(func() { lb.StartLoginInteractive(context.Background()) }); return nil }),
@@ -273,6 +273,9 @@ func (n *node) status() any {
 // is usually dead: reconnect now instead of waiting for keepalives to notice.
 func (n *node) wake() {
 	goSafe(func() {
+		if n.transport != nil {
+			n.transport.CloseIdleConnections()
+		}
 		n.sock.SetNetworkUp(false)
 		n.sock.SetNetworkUp(true)
 	})
@@ -416,10 +419,12 @@ func (n *node) websocket(urlValue, cb js.Value) any {
 		default:
 		}
 	}
+	dialCtx, cancelDial := context.WithCancel(context.Background())
 	finished := false
 	var finishOnce sync.Once
 	finish := func(code int, reason string, clean bool) {
 		finishOnce.Do(func() {
+			cancelDial()
 			mu.Lock()
 			finished = true
 			mu.Unlock()
@@ -428,6 +433,7 @@ func (n *node) websocket(urlValue, cb js.Value) any {
 		})
 	}
 	goSafe(func() {
+		defer cancelDial()
 		d := websocket.Dialer{
 			NetDialContext:   n.dialer.UserDial,
 			TLSClientConfig:  tlsdial.Config(nil, nil),
@@ -436,7 +442,7 @@ func (n *node) websocket(urlValue, cb js.Value) any {
 			ReadBufferSize:   256 << 10,
 			WriteBufferSize:  64 << 10,
 		}
-		c, _, err := d.Dial(url, nil)
+		c, _, err := d.DialContext(dialCtx, url, nil)
 		if err != nil {
 			finish(1006, "", false)
 			return
@@ -477,7 +483,9 @@ func (n *node) websocket(urlValue, cb js.Value) any {
 				f := queue[0]
 				queue = queue[1:]
 				mu.Unlock()
+				_ = c.SetWriteDeadline(time.Now().Add(15 * time.Second))
 				err := c.WriteMessage(f.kind, f.data)
+				_ = c.SetWriteDeadline(time.Time{})
 				mu.Lock()
 				buffered -= len(f.data)
 				mu.Unlock()
@@ -540,6 +548,7 @@ func (n *node) websocket(urlValue, cb js.Value) any {
 				closing = &frame{websocket.CloseMessage, websocket.FormatCloseMessage(code, reason)}
 			}
 			mu.Unlock()
+			cancelDial()
 			signal()
 			return nil
 		}),

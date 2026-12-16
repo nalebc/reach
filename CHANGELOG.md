@@ -8,6 +8,15 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.5] — 2026-12-16
+
+- When a sandboxed Mac Tailscale build refuses Unix sockets, Reach offers private QR pairing in the same terminal. This requires Tailscale on the phone. Use `reach --phone-app` to choose it directly. Browser-only access and invites require a compatible host.
+- Returning to Reach after leaving the app in the background no longer stalls behind half-open connections or dropped timeouts: requests that pass a cancellation signal keep their bounded timeout on both direct and Funnel links, and stale pre-sleep chat reads, live polls, and desktop terminal waits abort immediately on resume.
+- Presence and terminal WebSockets pause reconnect churn while hidden and proactively verify open sockets with a ping/pong probe on foreground return instead of waiting for stale connections to time out; live screen and screen-sound server sockets also reap unresponsive connections with a heartbeat.
+- Missing hashed `/assets/*` chunks after an update now return `404` (`Cache-Control: no-store`) instead of falling through to `index.html`, deleted `.br`/`.gz` variants cleanly fall back to uncompressed assets, and the main workspace never renders blank while waiting on device state.
+- Returning from a suppressed reload or bfcache restore resets the navigation reload latch so Back swipes keep working.
+- Browser Tailnet recovery now wakes and awaits a retained standby node after an initial startup timeout, drops dead idle HTTP pool connections on wake, and cancels stuck WebSocket dials cleanly; private Tailscale Serve ingress matches the 100s keep-alive timeout to avoid idle close races.
+
 ## [0.6.4] — 2026-12-16
 
 - Graphite brings neutral surfaces, a silver laptop and a pearl courier to Reach.
