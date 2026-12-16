@@ -23,9 +23,9 @@ const features = (platform, scopes) =>
 test("Tools works for Mac and Windows, without Chat (a tab), and access enforced", async () => {
   for (const platform of ["darwin", "win32"]) {
     for (const [scopes, expected] of [
-      [undefined, ["Files", "Terminal", "Agents & people"]],
+      [undefined, ["Files", "Workflows", "Settings", "Agents & people"]],
       [["files:read"], ["Files"]],
-      [["terminal"], ["Terminal"]],
+      [["terminal"], []],
       [["screen"], []],
     ]) {
       const calls = [];
@@ -57,7 +57,7 @@ test("Tools works for Mac and Windows, without Chat (a tab), and access enforced
   }
 });
 test("pinning gives inline feedback, persists on Home, and never bypasses another computer's access", async () => {
-  localStorage.removeItem("reach.pinnedTools");
+  localStorage.setItem("reach.pinnedTools", "[]");
   const calls = [];
   function Workspace({ scopes }) {
     const { pinned, toggle } = usePinnedTools();
@@ -74,20 +74,20 @@ test("pinning gives inline feedback, persists on Home, and never bypasses anothe
     );
   }
   let view = await dom.render(dom.React.createElement(Workspace));
-  view.container.querySelector('[aria-label="Pin Terminal to Home"]').click();
+  view.container.querySelector('[aria-label="Pin Workflows to Home"]').click();
   await settle();
   assert.match(
     view.container.querySelector('[role="status"]').textContent,
-    /Terminal pinned to Home/,
+    /Workflows pinned to Home/,
   );
   assert.equal(
     view.container
-      .querySelector('[aria-label="Unpin Terminal from Home"]')
+      .querySelector('[aria-label="Unpin Workflows from Home"]')
       .getAttribute("aria-pressed"),
     "true",
   );
   view.container.querySelector(".home-pinned button").click();
-  assert.deepEqual(calls, ["terminal"]);
+  assert.deepEqual(calls, ["workflows"]);
   await view.unmount();
   view = await dom.render(
     dom.React.createElement(Workspace, { scopes: ["files:read"] }),
@@ -97,10 +97,10 @@ test("pinning gives inline feedback, persists on Home, and never bypasses anothe
   view = await dom.render(dom.React.createElement(Workspace));
   assert.match(
     view.container.querySelector(".home-pinned").textContent,
-    /Terminal/,
+    /Workflows/,
   );
   view.container
-    .querySelector('[aria-label="Unpin Terminal from Home"]')
+    .querySelector('[aria-label="Unpin Workflows from Home"]')
     .click();
   await settle();
   assert.equal(view.container.querySelector(".home-pinned"), null);
@@ -110,7 +110,7 @@ test("pinning gives inline feedback, persists on Home, and never bypasses anothe
 });
 
 test("Home shortcuts can be added, removed and reordered; hidden permissions keep their saved place", async () => {
-  localStorage.setItem("reach.pinnedTools", JSON.stringify(["sessions", "terminal", "files", "sessions", "invalid"]));
+  localStorage.setItem("reach.pinnedTools", JSON.stringify(["sessions", "terminal", "settings", "files", "files", "invalid"]));
   function Home({ scopes }) {
     const { pinned, toggle, move } = usePinnedTools();
     return dom.React.createElement(PinnedTools, { features: features("win32", scopes), pinned,
@@ -118,56 +118,41 @@ test("Home shortcuts can be added, removed and reordered; hidden permissions kee
   }
   const names = () => [...dom.document.querySelectorAll(".shortcut-open span")].map(el => el.textContent);
   let view = await dom.render(dom.React.createElement(Home, { scopes: ["files:read", "terminal"] }));
-  assert.deepEqual(names(), ["Terminal", "Files"]);
-  view.container.querySelector('[aria-label="Edit shortcuts"]').click();
-  await settle();
-  assert.equal(view.container.querySelector('[aria-label="Move Terminal earlier"]').disabled, true);
-  assert.equal(view.container.querySelector('[aria-label="Move Files later"]').disabled, true);
-  view.container.querySelector('[aria-label="Move Files earlier"]').click();
-  await settle();
-  assert.deepEqual(JSON.parse(localStorage.getItem("reach.pinnedTools")), ["sessions", "files", "terminal"]);
-  assert.match(view.container.querySelector('[role="status"]').textContent, /Files moved earlier/);
-  assert.doesNotMatch(view.container.textContent, /Chat/);
+  assert.deepEqual(names(), ["Files"]);
   await view.unmount();
   view = await dom.render(dom.React.createElement(Home));
-  assert.deepEqual(names(), ["Chat", "Files", "Terminal"], "saved order survives remount and a different grant");
-  view.container.querySelector('[aria-label="Edit shortcuts"]').click();
-  await settle();
-  view.container.querySelector('[aria-label="Remove Terminal from Shortcuts"]').click();
-  await settle();
-  view.container.querySelector('[aria-label="Add Terminal to Shortcuts"]').click();
-  await settle();
-  view.container.querySelector('[aria-label="Done editing shortcuts"]').click();
-  await settle();
-  assert.deepEqual(names(), ["Chat", "Files", "Terminal"]);
+  assert.deepEqual(names(), ["Settings", "Files"]);
+  for (const action of ["Edit shortcuts", "Move Files earlier", "Remove Settings from Shortcuts", "Add Workflows to Shortcuts", "Done editing shortcuts"]) {
+    view.container.querySelector(`[aria-label="${action}"]`).click();
+    await settle();
+  }
+  assert.deepEqual(names(), ["Files", "Workflows"]);
+  assert.deepEqual(JSON.parse(localStorage.getItem("reach.pinnedTools")), ["files", "workflows"]);
   await view.unmount();
   localStorage.removeItem("reach.pinnedTools");
   view = await dom.render(dom.React.createElement(Home));
-  assert.deepEqual(names(), [], "no tools are automatically pinned");
-  view.container.querySelector(".shortcuts-add").click();
-  await settle();
-  assert.ok(view.container.querySelector('[aria-label="Add Chat to Shortcuts"]'));
+  assert.deepEqual(names(), ["Files", "Workflows", "Settings"]);
   await view.unmount();
   assert.deepEqual(dom.errors, []);
 });
 
-// Home's Chat shortcut is alive: an amber count of the chats waiting for
+// Home's Workflows shortcut is alive: an amber count of the chats waiting for
 // you, else a mint dot while an agent works; nothing when it's quiet.
 test("a shortcut shows what waits for you, or that something is working", async () => {
   const render = (alive) =>
-    dom.render(dom.React.createElement(PinnedTools, { features: features("darwin"), pinned: ["sessions", "files"], onNavigate() {}, alive }));
+    dom.render(dom.React.createElement(PinnedTools, { features: features("darwin"), pinned: ["workflows", "files"], onNavigate() {}, alive }));
   const chat = (c) => c.querySelector(".shortcut-open");
-  let view = await render({ sessions: { waiting: 3, working: true } });
-  assert.equal(chat(view.container).getAttribute("aria-label"), "Chat, 3 waiting for you");
+  let view = await render({ workflows: { waiting: 3, working: true } });
+  assert.equal(chat(view.container).getAttribute("aria-label"), "Workflows, 3 waiting for you");
   assert.equal(chat(view.container).querySelector(".shortcut-badge").textContent, "3");
   assert.equal(view.container.querySelector(".shortcut-working"), null, "waiting comes first");
-  assert.equal(view.container.querySelectorAll(".shortcut-badge").length, 1, "only Chat");
+  assert.equal(view.container.querySelectorAll(".shortcut-badge").length, 1, "only Workflows");
   await view.unmount();
-  view = await render({ sessions: { waiting: 12 } });
+  view = await render({ workflows: { waiting: 12 } });
   assert.equal(chat(view.container).querySelector(".shortcut-badge").textContent, "9+");
   await view.unmount();
-  view = await render({ sessions: { working: true } });
-  assert.equal(chat(view.container).getAttribute("aria-label"), "Chat, working");
+  view = await render({ workflows: { working: true } });
+  assert.equal(chat(view.container).getAttribute("aria-label"), "Workflows, working");
   assert.ok(chat(view.container).classList.contains("working"));
   assert.ok(chat(view.container).querySelector(".shortcut-working"));
   await view.unmount();
@@ -178,18 +163,17 @@ test("a shortcut shows what waits for you, or that something is working", async 
   assert.deepEqual(dom.errors, []);
 });
 
-// Home tells its shortcuts what it knows: a terminal printing right now
-// (from the circles) makes the Terminal shortcut breathe, beside Chat's own.
-test("Home's terminal activity reaches the Terminal shortcut", async () => {
+// Home supplies workflow activity while the shell flags connection settings.
+test("Home's workflow activity reaches the Workflows shortcut", async () => {
   const h = dom.React.createElement;
   const render = (working) =>
-    dom.render(h(ShortcutLifeContext.Provider, { value: { terminal: { working } } },
-      h(PinnedTools, { features: features("darwin"), pinned: ["terminal", "sessions"], onNavigate() {}, alive: { sessions: { waiting: 1 } } })));
+    dom.render(h(ShortcutLifeContext.Provider, { value: { workflows: { working } } },
+      h(PinnedTools, { features: features("darwin"), pinned: ["workflows", "settings"], onNavigate() {}, alive: { settings: { waiting: 1 } } })));
   let view = await render(true);
-  const [terminal, chat] = view.container.querySelectorAll(".shortcut-open");
-  assert.equal(terminal.getAttribute("aria-label"), "Terminal, working");
-  assert.ok(terminal.querySelector(".shortcut-working"));
-  assert.equal(chat.getAttribute("aria-label"), "Chat, 1 waiting for you");
+  const [workflows, chat] = view.container.querySelectorAll(".shortcut-open");
+  assert.equal(workflows.getAttribute("aria-label"), "Workflows, working");
+  assert.ok(workflows.querySelector(".shortcut-working"));
+  assert.equal(chat.getAttribute("aria-label"), "Settings, 1 waiting for you");
   await view.unmount();
   view = await render(false);
   assert.equal(view.container.querySelector(".shortcut-open").getAttribute("aria-label"), null);

@@ -5,35 +5,35 @@
 :root {
   color-scheme: dark;
 
-  /* Graphite. Reserve accent color for actions, selection and focus. */
-  --action: #a9c6ef;
-  --action-ink: #111923;
-  --action-pressed: #c8dcf7;
-  --reach-blue: #b0c9ef;
-  --reach-key: #323235;
-  --accent-wash: color-mix(in srgb, var(--action) 11%, transparent);
-  --success: #74dda9;
+  /* Fresh indigo on neutral dark slate (and optional Light mode below). */
+  --action: #abaaff;
+  --action-ink: #121324;
+  --action-pressed: #c4c3ff;
+  --reach-blue: #abaaff;
+  --reach-key: #2c2e38;
+  --accent-wash: color-mix(in srgb, var(--action) 14%, transparent);
+  --success: #31ce91;
   --text: var(--ink);
-  --text-strong: #f6f6f6;
+  --text-strong: #f8f9fc;
   --raised: var(--surface-float);
   --surface-shadow: var(--lift);
 
   /* Surfaces, darkest first, and the text on them. */
-  --surface-0: #131314; /* the page */
-  --surface-2: #1b1b1d; /* panels */
+  --surface-0: #101118; /* the page */
+  --surface-2: #17181f; /* panels */
   /* Cards and grouped lists sit a step above the page, lit from the top and
      casting a soft shadow, not outlined. Sheets, popups and the bottom bar
      float a step above that. */
-  --surface-raised: #1e1e20;
-  --surface-float: #29292c;
+  --surface-raised: #1d1e25;
+  --surface-float: #26272e;
   --lift:
-    inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35),
-    0 10px 24px -16px rgb(0 0 0 / 0.8);
+    inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.32),
+    0 10px 24px -16px rgb(0 0 0 / 0.78);
   --lift-float:
-    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 30px 80px -20px rgb(0 0 0 / 0.85);
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 24px 64px -18px rgb(0 0 0 / 0.82);
   --line: #ffffff1a;
-  --ink: #ececee;
-  --ink-2: #adadb3;
+  --ink: #f3f4fa;
+  --ink-2: #a6adbf;
   --mint: var(--action); /* what's on or active */
   --mint-ink: var(--action-ink);
 
@@ -81,4 +81,31 @@
 
   color: var(--ink);
   background: var(--surface-0);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --action: #504edb;
+  --action-ink: #ffffff;
+  --action-pressed: #4241c9;
+  --reach-blue: #504edb;
+  --reach-key: #e6e8ef;
+  --accent-wash: #eeefff;
+  --success: #147756;
+  --text-strong: #11131d;
+  --surface-0: #fafbfc;
+  --surface-2: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-float: #f3f5f9;
+  --lift:
+    0 1px 2px rgb(22 25 53 / 0.05), 0 6px 18px -8px rgb(22 25 53 / 0.08);
+  --lift-float:
+    0 16px 40px -12px rgb(22 25 53 / 0.16), 0 0 0 1px #e6e8ef;
+  --line: #e6e8ef;
+  --ink: #171924;
+  --ink-2: #5d6372;
+  --needs-you: #a35a04;
+  --needs-you-ink: #ffffff;
+  --usage-warn: #8f5c00;
+  --usage-out: #c33142;
 }

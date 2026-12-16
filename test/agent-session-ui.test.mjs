@@ -2357,6 +2357,8 @@ test("the phone chat list groups working and idle chats under their project", as
     codexSession({ id: NEW, cwd: "/work/app", title: "Write tests", status: "idle", updatedAt: Date.now() - 1000 }),
     codexSession({ id: "other", cwd: "/work/other", title: "Other project", status: "idle", updatedAt: Date.now() - 2000 }),
   ]);
+  assert.equal($(".chat-projects-title").textContent, "Conversations");
+  await click($(".conversation-switch"));
   assert.equal($(".chat-projects-title").textContent, "Projects");
   const app = $('[aria-label="app conversations"]');
   assert.deepEqual([...app.querySelectorAll(".chat-card strong")].map((el) => el.textContent), ["Fix login", "Write tests"]);

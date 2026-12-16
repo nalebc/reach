@@ -24,7 +24,7 @@ async function claudeOffered(t) {
   const page = await phone(t, computer);
   await page.skipIntro();
   // Chat has its own tab in the bottom bar (no longer under Tools).
-  await page.tap(`nav.mobile-nav button[aria-label="Chat"]`, "Chat");
+  await page.tap(`nav.mobile-nav button[aria-label="Chats"]`, "Chat");
   // Health, as the computer has it: nothing yet (Add an agent), or the
   // apps it has, one chosen; then Claude Code, chosen in the app menu.
   const first = await page.see(

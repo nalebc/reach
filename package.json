@@ -1,6 +1,6 @@
 {
   "name": "@nalebc/reach",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "type": "module",
   "description": "Your devices, within reach. A private mobile workspace for your computers.",
   "license": "MIT",
@@ -96,7 +96,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
+    "vite": "^8.3.7",
     "yaml": "2.9.1"
   },
   "overrides": {

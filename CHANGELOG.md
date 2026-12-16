@@ -8,6 +8,13 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.5] — 2026-12-16
+
+- Home now combines recent chats and terminals, with one Inbox for requests. Mobile shortcuts leave out destinations already in the bottom bar.
+- Open Chats, Screen, Terminals and People directly on phones. Collapse the sidebar on desktop and choose Light or Dark in Settings.
+- Chats opens on Conversations. Choose Projects for folder actions and grouped workflows.
+- Explicit updates load the new interface after restart without the five-minute idle delay.
+
 ## [0.6.4] — 2026-12-16
 
 - Graphite brings neutral surfaces, a silver laptop and a pearl courier to Reach.

@@ -388,6 +388,9 @@ test("a workflow's chats sit together under its line, in All and each agent's li
     session({ id: "x-old", title: "Old chat", updatedAt: now - 4000 }),
   ];
   await home({ sessions: chats, workflows: [flow] });
+  const options = await dom.waitFor(() => $(".conversation-options"));
+  options.open = true;
+  await click(button("Projects", options));
   const titles = () => $$(".chat-projects .chat-card strong").map((b) => b.textContent);
   await dom.waitFor(() => $(".chat-flow"));
   // One group, with the working chats; its idle ones folded under one line.
@@ -408,6 +411,7 @@ test("a workflow's chats sit together under its line, in All and each agent's li
   dom.window.localStorage.setItem("reach.chatAgent", "codex");
   for (const view of views.splice(0)) await view.unmount();
   await home({ sessions: chats, workflows: [flow] });
+  await click(await dom.waitFor(() => $(".conversation-switch")));
   await dom.waitFor(() => $(".chat-flow"));
   assert.deepEqual(titles(), ["Fix login", "Snapshot", "Old chat"]);
   assert.equal($(".chat-flow").querySelectorAll(".chat-card").length, 1);

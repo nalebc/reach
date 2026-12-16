@@ -30,7 +30,7 @@
   }
   /* Tablets get the phone's header too: the desktop's status words,
      avatar and its icon buttons sat under the floating computers there. */
-  .app-shell .main-shell > .topbar .topbar-right > .icon-button:not(.workspace-settings, .workspace-refresh),
+  .app-shell .main-shell > .topbar .topbar-right > .icon-button:not(.workspace-settings, .workspace-refresh, .workspace-search),
   .app-shell .main-shell > .topbar .topbar-right > .topbar-status,
   .app-shell .main-shell > .topbar .topbar-right > .avatar {
     display: none;

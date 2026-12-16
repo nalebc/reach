@@ -26,9 +26,7 @@ for (const kind of ["agent", "all"]) {
       relays: [], onOpen: () => {}, onNew: () => {}, onAgentChange: () => {},
     }));
     await settle();
-    // The All list opens on Recent, where chats sit under the day they
-    // last moved; folders are one tap away under Projects.
-    if (kind === "all") {
+    if (!dom.document.querySelector(".chat-projects")) {
       [...dom.document.querySelectorAll("button")].find((b) => b.textContent === "Projects").click();
       await settle();
     }
@@ -69,9 +67,7 @@ for (const kind of ["agent", "all"]) {
       relays: [], onOpen: () => {}, onNew: () => {}, onAgentChange: () => {},
     }));
     await settle();
-    // The All list opens on Recent, where chats sit under the day they
-    // last moved; folders are one tap away under Projects.
-    if (kind === "all") {
+    if (!dom.document.querySelector(".chat-projects")) {
       [...dom.document.querySelectorAll("button")].find((b) => b.textContent === "Projects").click();
       await settle();
     }
@@ -92,6 +88,7 @@ test("Codex chats group as the Codex app's projects: by its name, its subfolders
     projects: [{ id: "p1", name: "durable-session", roots: ["/work/durable"] }],
   }));
   await settle();
+  if (!dom.document.querySelector(".chat-projects")) { dom.document.querySelector(".conversation-switch").click(); await settle(); }
   const groups = [...dom.document.querySelectorAll(".chat-project-group")].map((g) => [
     g.querySelector(".chat-project-name").textContent,
     g.querySelectorAll(".chat-card").length,
@@ -110,6 +107,7 @@ test("on a Windows PC, Codex chats in a project's subfolder group under it too",
     projects: [{ id: "p1", name: "durable-session", roots: ["C:\\work\\durable\\"] }],
   }));
   await settle();
+  if (!dom.document.querySelector(".chat-projects")) { dom.document.querySelector(".conversation-switch").click(); await settle(); }
   const groups = [...dom.document.querySelectorAll(".chat-project-group")].map((g) => [
     g.querySelector(".chat-project-name").textContent,
     g.querySelectorAll(".chat-card").length,

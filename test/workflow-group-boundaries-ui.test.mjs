@@ -28,6 +28,16 @@ async function mount(t, kind, sessions, workflows) {
     onOpen() {}, onNew() {}, onAgentChange() {},
     workflows: { active: workflows.length, paused: 0, list: workflows, onOpen() {}, onOpenFlow() {} },
   }));
+  if (kind === "agent") {
+    const toggle = view.container.querySelector(".conversation-switch");
+    if (toggle?.textContent === "Projects") toggle.click();
+    await dom.waitFor(() => view.container.querySelector(".chat-projects"));
+  } else {
+    const options = view.container.querySelector(".conversation-options");
+    options.open = true;
+    [...options.querySelectorAll("button")].find(b => b.textContent === "Projects").click();
+    await dom.waitFor(() => view.container.querySelector(".chat-projects"));
+  }
   t.after(async () => { await view.unmount(); assert.deepEqual(dom.errors, []); });
   return view;
 }

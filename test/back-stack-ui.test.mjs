@@ -86,10 +86,6 @@ async function workspace({ url, place, state, deferDevice = false, platform = "d
   // The page shell can precede its navigation controls on a busy runner.
   // Wait for the actual target using the existing DOM readiness budget.
   const click = async (label) => {
-    if (label === "Chat" && !button(label)) {
-      (await dom.waitFor(() => $('.mobile-nav [aria-label="Tools"]'))).click();
-      await on("tools");
-    }
     (await dom.waitFor(() => button(label))).click();
   };
   // Nothing went wrong, and Back never left this page.
@@ -108,7 +104,7 @@ async function workspace({ url, place, state, deferDevice = false, platform = "d
       // The Home shell renders while its device request is still pending. Chat
       // becomes available only once the connected computer's access is known.
       assert.ok($(".main-content.page-overview"));
-      assert.equal(button("Chat"), undefined, "the loading shell has no Chat tab yet");
+      assert.equal(button("Chats"), undefined, "the loading shell has no Chat tab yet");
       releaseDevice();
     }
     // Access-dependent tabs arrive after /api/device, later than the initial
@@ -128,10 +124,10 @@ test("a chat opened from the Chat tab returns through its list to Home", async (
   try {
     await on("overview");
     assert.deepEqual(reach(), { page: "overview", i: 0 }, "Home is the first entry");
-    await click("Chat");
+    await click("Chats");
     await on("sessions");
     assert.deepEqual(reach(), { page: "sessions", i: 1 });
-    assert.equal($('.mobile-nav [aria-current="page"]')?.textContent.trim(), "Chat", "the Chat tab is lit");
+    assert.equal($('.mobile-nav [aria-current="page"]')?.textContent.trim(), "Chats", "the Chat tab is lit");
     (await card(dom)).click();
     await dom.waitFor(() => $(".as-page"));
     await settle();
@@ -179,7 +175,7 @@ test("Tools and Screen switch directly, and a tool returns to Tools before Home"
   const { dom, $, on, reach, click, clean, close } = await workspace();
   try {
     const start = dom.window.history.length;
-    await click("Tools");
+    await click("All tools");
     await on("tools");
     assert.equal(dom.window.history.length, start + 1);
     await click("Files");
@@ -188,10 +184,10 @@ test("Tools and Screen switch directly, and a tool returns to Tools before Home"
     $('.mobile-nav [aria-label="Screen"]').click();
     await on("screen");
     assert.deepEqual(reach(), { page: "screen", i: 1 });
-    $('.mobile-nav [aria-label="Tools"]').click();
+    $('.workspace-all-tools').click();
     await on("tools");
     assert.deepEqual(reach(), { page: "tools", i: 1 });
-    $('.mobile-nav [aria-label="Tools"]').click();
+    $('.workspace-all-tools').click();
     await settle();
     assert.deepEqual(reach(), { page: "tools", i: 1 });
     dom.window.history.back();
@@ -204,7 +200,7 @@ test("with a chat open, the Home tab stays on Home: the chat's entry goes first"
   const { dom, $, on, reach, click, clean, close } = await workspace({ deferDevice: true });
   try {
     await on("overview");
-    await click("Chat");
+    await click("Chats");
     (await card(dom)).click();
     await dom.waitFor(() => $(".as-page"));
     await settle();
@@ -226,7 +222,7 @@ test("a double tap on Home with a chat open steps back once, never past Home", a
   const { dom, $, on, reach, button, click, clean, close } = await workspace();
   try {
     await on("overview");
-    await click("Chat");
+    await click("Chats");
     (await card(dom)).click();
     await dom.waitFor(() => $(".as-page"));
     await settle();
@@ -310,8 +306,8 @@ for (const platform of ["darwin", "win32"]) {
     try {
       for (const from of ["overview", "tools", "files", "screen"]) {
         if (from === "files") {
-          await click("Tools"); await on("tools"); await click("Files");
-        } else await click(from === "overview" ? "Home" : from === "tools" ? "Tools" : "Screen");
+          await click("All tools"); await on("tools"); await click("Files");
+        } else await click(from === "overview" ? "Home" : from === "tools" ? "All tools" : "Screen");
         await on(from);
         const before = { ...reach() };
         for (const gesture of [false, true]) {
@@ -353,7 +349,7 @@ for (const platform of ["darwin", "win32"]) {
       await on("overview");
       assert.equal(reach().i, 0);
       // Re-enter by the list instead: both Back controls keep that origin.
-      await click("Chat"); (await card(dom)).click();
+      await click("Chats"); (await card(dom)).click();
       await dom.waitFor(() => $(".as-page")); await settle();
       $('.workspace-settings').click(); await on("settings");
       dom.window.history.back(); await dom.waitFor(() => $(".as-page")); await settle();
@@ -370,7 +366,7 @@ for (const platform of ["darwin", "win32"]) {
 test("Back double taps take one step; browser Forward restores the chat", async () => {
   const { dom, $, on, reach, click, clean, close } = await workspace();
   try {
-    await click("Chat"); (await card(dom)).click();
+    await click("Chats"); (await card(dom)).click();
     await dom.waitFor(() => $(".as-page")); await settle();
     $('.workspace-settings').click(); await on("settings");
     const back = $('.workspace-back'); back.click(); back.click();
@@ -448,7 +444,7 @@ for (const platform of ["darwin", "win32"]) {
         scrollHeight: { configurable: true, value: 2400 },
         clientHeight: { configurable: true, value: 700 },
       });
-      await click("Chat");
+      await click("Chats");
       await on("sessions");
       await card(dom);
       dom.update(() => $('.chat-list-top button[aria-label="Search chats"]').click());

@@ -63,7 +63,7 @@ test(
 import React, { useState, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Home, MonitorUp, LayoutGrid, Bell, Settings, ChevronDown } from "lucide-react";
+import { Home, MonitorUp, UsersRound, MessageCircle, SquareTerminal, LayoutGrid, Bell, Settings, ChevronDown } from "lucide-react";
 import HomeLive from ${abs("src/HomeLive.tsx")};
 import { WorkspaceAtmosphere } from ${abs("src/WorkspaceAtmosphere.tsx")};
 import { MotionContext } from ${abs("src/motion.ts")};
@@ -78,7 +78,7 @@ const device = { ...peer, roots: [], network: { connected: true, peers: [] }, ca
 const features = workspaceCapabilities(device);
 const routes = { "/api/handoffs": [], "/api/agents/admissions": [], "/api/agents/browser-requests": [], "/api/clients": { clients: [] }, "/api/agents/permissions": { permissions: [] }, "/api/agents/services": { access: [] }, "/api/screen/displays": { displays: [] }, "/api/screen/control": { enabled: true }, "/api/notifications": { items: [] } };
 window.fetch = async input => new Response(JSON.stringify(routes[new URL(typeof input === "string" ? input : input.url, location.href).pathname] || {}), { headers: { "Content-Type": "application/json" } });
-if (!localStorage.getItem("reach.pinnedTools")) localStorage.setItem("reach.pinnedTools", '["sessions"]');
+if (!localStorage.getItem("reach.pinnedTools")) localStorage.setItem("reach.pinnedTools", '["settings"]');
 sessionStorage.setItem("reach.arrival.v1", "seen");
 function Fixture() {
  const motion = useContext(MotionContext);
@@ -87,9 +87,9 @@ function Fixture() {
  const { pinned, toggle, move } = usePinnedTools();
  window.__fixture = { page, toggleMotion: () => flushSync(() => motion.toggle()), show: p => flushSync(() => setPage(p)), needs: () => flushSync(() => setPending(true)), frame: () => computer.frame() };
  return <div className="app-shell"><div className="main-shell">
- <header className="topbar"><button className="workspace-computer"><i className="status-dot"/><span>{device.name}</span><ChevronDown size={16}/></button><div className="topbar-right"><button className="icon-button notification-bell"><Bell size={20}/></button><button className="icon-button workspace-settings"><Settings size={20}/></button></div></header>
+ <header className="topbar"><button className="icon-button workspace-all-tools" aria-label="All tools"><LayoutGrid size={20}/></button><button className="workspace-computer"><i className="status-dot"/><span>{device.name}</span><ChevronDown size={16}/></button><div className="topbar-right"><button className="icon-button notification-bell"><Bell size={20}/></button><button className="icon-button workspace-settings"><Settings size={20}/></button></div></header>
  <main className={"main-content page-" + page}>{page === "screen" ? <Screen peer={peer} device={device} toast={() => {}} onChanged={() => {}}/> : <HomeLive features={features} device={device} peer={peer} active="mac" connections={{ mac: { state: "connected", devices: [] } }} connection="Tailscale" chats={[]} pending={pending ? [{ id: "ask", name: "Sam", scopes: ["screen"] }] : []} decide={() => {}} navigate={setPage} openChat={() => {}} refreshSessions={() => {}} toast={() => {}} pinnedTools={<PinnedTools features={features} pinned={pinned} onTogglePin={toggle} onMove={move} onNavigate={() => {}}/>}/>}</main>
- <MobileNav current={page} items={[{ id:"overview", label:"Home", icon:<Home/> },{ id:"screen", label:"Screen", icon:<MonitorUp/> },{ id:"tools", label:"Tools", icon:<LayoutGrid/> }]} onNavigate={setPage}/>
+ <MobileNav current={page} items={[{ id:"overview", label:"Home", icon:<Home/> },{ id:"sessions", label:"Chats", icon:<MessageCircle/> },{ id:"screen", label:"Screen", icon:<MonitorUp/> },{ id:"terminal", label:"Terminals", icon:<SquareTerminal/> },{ id:"invite", label:"People", icon:<UsersRound/> }]} onNavigate={setPage}/>
  </div></div>;
 }
 flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtmosphere><Fixture/></WorkspaceAtmosphere>));
@@ -136,6 +136,7 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
       logLevel: "silent",
     });
     const files = new Map([
+      ["/dusk.jpg", { type: "image/jpeg", body: fs.readFileSync(path.join(repo, "public/dusk.jpg")) }],
       [
         "/",
         {
@@ -231,7 +232,8 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
       const hero = document.querySelector('.home-hero').getBoundingClientRect();
       const nav = document.querySelector('.mobile-nav').getBoundingClientRect();
       const shortcuts = document.querySelector('.home-pinned').getBoundingClientRect();
-      return { width: innerWidth, scroll: document.documentElement.scrollWidth, hero: hero.toJSON(), shortcuts: shortcuts.toJSON(), nav: nav.toJSON(), scene: document.querySelector(".home-scene > svg").getAttribute("viewBox"), name: document.querySelector(".home-hero-text h1")?.textContent ?? null, pill: !!document.querySelector(".home-screen-open"), shortcutWidth: document.querySelector(".shortcut-open").getBoundingClientRect().width, shortcutHeight: document.querySelector(".shortcut-open").getBoundingClientRect().height, mascot: !!document.querySelector('.home-scene .courier-actor'), target: document.querySelector('.home-screen-launch').getBoundingClientRect().height };
+      const recent = document.querySelector('.home-recent')?.getBoundingClientRect();
+      return { width: innerWidth, scroll: document.documentElement.scrollWidth, hero: hero.toJSON(), shortcuts: shortcuts.toJSON(), nav: nav.toJSON(), recent: recent?.toJSON() ?? null, name: document.querySelector(".home-hero-name")?.textContent ?? null, shortcutWidth: document.querySelector(".shortcut-open").getBoundingClientRect().width, shortcutHeight: document.querySelector(".shortcut-open").getBoundingClientRect().height, target: document.querySelector('.home-screen-launch').getBoundingClientRect().height };
     })()`);
       results.push(result);
       await tab.evaluate("document.querySelectorAll('canvas, video').forEach(el => el.style.visibility = 'hidden')");
@@ -244,32 +246,16 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
         Buffer.from(shot.data, "base64"),
       );
       assert.ok(result.scroll <= width, `no overflow at ${width}`);
-      assert.equal(result.scene, "0 -40 400 275", "original laptop and mascot framing");
-      // The name is in the top bar only; the card says how it is, and the
-      // preview itself opens Screen (also in the bottom bar), no pill.
-      assert.equal(result.name, null);
-      assert.equal(result.pill, false);
-      // Shortcuts are small icon tiles with their name underneath (the
-      // owner, Nov 1: "should be very small"), each still a touch target.
+      assert.equal(result.name, "My MacBook Pro", "hero displays the connected computer name");
       assert.ok(result.shortcutWidth >= 44 && result.shortcutWidth <= 80, `a shortcut is a small tile (${result.shortcutWidth}px)`);
       assert.ok(result.shortcutHeight >= 44, "a shortcut is a touch target");
-      assert.ok(result.mascot, "Reach mascot stays in the scene");
-      assert.ok(result.target >= 44, "the preview is a touch target for Screen");
+      assert.ok(result.target >= 44, "Open screen is a touch target");
+      assert.ok(result.recent, "Recent work section renders on Home");
       assert.ok(
         result.shortcuts.bottom < height - 65,
         "shortcuts fit in the first screen",
       );
-      assert.equal(await tab.evaluate("document.querySelectorAll('button button').length"), 0, "mascot and Screen have independent native buttons");
-      const reducedPose = await pose();
-      await click(`document.querySelector('[aria-label="Say hello to Reach"]')`);
-      assert.equal(await tab.evaluate("window.__fixture.page"), "overview", "greeting never opens Screen");
-      assert.equal(await tab.evaluate("document.querySelector('.reach-mascot-feedback').textContent"), "Reach says hello!");
-      assert.equal(await tab.evaluate("document.querySelector('.reach-mascot-button').closest('[aria-hidden=true]') === null"), true, "the greeting is accessible");
-      await pause(120);
-      assert.deepEqual(await pose(), reducedPose, "Reduce Motion keeps the mascot still after a tap");
-      assert.equal(await tab.evaluate("getComputedStyle(document.querySelector('.home-hero-scene'), '::before').animationName"), "none");
-      const heartShot = await tab.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
-      fs.writeFileSync(path.join(report, `greeting-${width}.png`), Buffer.from(heartShot.data, "base64"));
+      assert.equal(await tab.evaluate("document.querySelectorAll('button button').length"), 0, "no nested interactive buttons");
       await click(`document.querySelector('[aria-label="Edit shortcuts"]')`);
       await click(`document.querySelector('[aria-label="Add Files to Shortcuts"]')`);
       await click(`document.querySelector('[aria-label="Move Files earlier"]')`);
@@ -280,10 +266,10 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
         await tab.evaluate(
           'JSON.parse(localStorage.getItem("reach.pinnedTools"))',
         ),
-        ["files", "sessions"],
+        ["files", "settings"],
       );
       await tab.evaluate(
-        'localStorage.setItem("reach.pinnedTools", \'["sessions"]\')',
+        'localStorage.setItem("reach.pinnedTools", \'["settings"]\')',
       );
       await tab.evaluate('window.__fixture.show("screen")');
       await frame();
@@ -320,48 +306,8 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
     await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
     await tab.navigate(`http://127.0.0.1:${server.address().port}/`);
     await frame();
-    assert.equal(await tab.evaluate("document.querySelector('.courier-actor').getAttribute('data-action')"), "wave", "Home opens with a welcome wave");
-    assert.equal(await tab.evaluate("getComputedStyle(document.querySelector('.home-hero-scene'), '::before').animationName"), "home-glow");
-    const waveBefore = await pose();
-    await pause(180);
-    assert.notDeepEqual(await pose(), waveBefore, "the greeting is actually animated");
-    await tab.evaluate(`new Promise((resolve, reject) => {
-      const until = performance.now() + 8000;
-      const check = () => {
-        if (document.querySelector('.courier-actor').getAttribute('data-action') === 'walk') return resolve();
-        if (performance.now() > until) return reject(Error('the welcome did not finish'));
-        requestAnimationFrame(check);
-      };
-      check();
-    })`);
-    const roaming = await pose();
-    await pause(180);
-    assert.notDeepEqual((await pose())[0], roaming[0], "the existing route resumes after the welcome");
-    const at = await tab.evaluate(`(() => { const b = document.querySelector('.reach-mascot-button'); const r = b.getBoundingClientRect(); return { x:r.x+r.width/2, y:r.y+r.height/2 }; })()`);
-    await tab.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
-    await frame();
-    const heldPose = await pose();
-    await pause(200);
-    assert.deepEqual(await pose(), heldPose, "the moving target stays put while pressed");
-    await tab.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await frame();
-    assert.equal(await tab.evaluate("window.__fixture.page"), "overview");
-    assert.equal(await tab.evaluate("document.querySelector('.reach-mascot-feedback').textContent"), "Reach says hello!");
-    assert.equal(await tab.evaluate("document.querySelector('.courier-actor').getAttribute('data-action')"), "wave", "a tap waves from the current position");
-    await tab.evaluate("window.__previousHeart = document.querySelector('.reach-mascot-heart'); document.querySelector('.reach-mascot-button').focus()");
-    await tab.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13 });
-    await tab.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await frame();
-    assert.equal(await tab.evaluate("window.__fixture.page"), "overview", "keyboard greeting never opens Screen");
-    assert.equal(await tab.evaluate("window.__previousHeart !== document.querySelector('.reach-mascot-heart')"), true, "Enter triggers a fresh greeting");
-    await tab.evaluate("document.activeElement.blur(); window.__fixture.toggleMotion()");
-    await frame();
-    const pausedPose = await pose();
-    await pause(180);
-    assert.deepEqual(await pose(), pausedPose, "Reach's motion setting also stops the mascot");
-    assert.equal(await tab.evaluate("getComputedStyle(document.querySelector('.home-hero-scene'), '::before').animationName"), "none");
     await click(`document.querySelector('.home-screen-launch')`);
-    assert.equal(await tab.evaluate("window.__fixture.page"), "screen", "tapping the preview still opens Screen");
+    assert.equal(await tab.evaluate("window.__fixture.page"), "screen", "tapping Open screen opens Screen");
     fs.writeFileSync(
       path.join(report, "layout.json"),
       JSON.stringify(

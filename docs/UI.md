@@ -2,7 +2,7 @@
 
 Someone opening a laptop from a phone should be able to see which computer
 they are connected to and open its screen immediately. Someone who spends
-the day in a shell should be able to pin Terminal and get there in one tap.
+the day in a shell should reach Terminals in one tap.
 
 Before adding a control, name the task it makes easier. If an existing control
 already does the job, improve its placement or label first. Keep the main
@@ -10,16 +10,14 @@ action close to the content it acts on.
 
 ## Where things belong
 
-- **Home** keeps the laptop centered even when recent work appears. Tapping
-  the preview opens Screen. Keep Pause and the mascot independently tappable.
-  Show setup guidance when screen access is unavailable. Put requests
-  that need an answer first. Keep shortcuts user-selected. Show sharing actions
-  only to owners who can invite. Use a second column when space permits.
-  Continue working shows one item per tool. Keep recent file paths in memory
-  and look up the file again in its shared folder before opening it.
-- **Chats** supports Recent, Projects and Working views. Open pending
-  decisions from Needs you, with the count beside the label. Keep outcome
-  creation and history in Workflows.
+- **Home** shows the connected computer, Open screen, Pause and owner-only
+  invitations. Recent work combines chats and terminals. The Inbox moves
+  above the hero on phones when something needs attention.
+- **Navigation** gives Home, Chats, Screen, Terminals and People their own
+  mobile tabs when permitted. All tools offers Files, Workflows and Settings.
+  Keep the desktop sidebar and mobile shortcuts mutually exclusive.
+- **Chats** opens on Conversations. Projects groups chats by folder and
+  workflow. Keep Working and Needs you available from the All view.
 - **Screen** gives the remote picture as much room as possible. Make viewing
   and controlling distinct. Keep keyboard and pointer controls reachable from
   the session. Label clipboard actions with their direction when text crosses
@@ -40,12 +38,11 @@ action close to the content it acts on.
 - **Settings** groups computer access, security, appearance and controls.
   Put detailed maintenance actions under Advanced.
 
-## Graphite
+## Appearance
 
-Graphite is the default appearance. Use charcoal for the canvas, slightly
-lighter surfaces for groups and a further step up for controls. Keep blue
-for actions, focus and selection. The remote screen, file previews and
-terminal output bring their own colors.
+Follow the device appearance until the user chooses Light or Dark in
+Settings. Use indigo for actions and selection. Keep the remote screen,
+file previews and terminal output in their own colors.
 
 Keep the courier’s pearl shell, warm eyes and blue jacket. Change the icon
 in [the portrait source](../scripts/brand-mascot.mjs) and run

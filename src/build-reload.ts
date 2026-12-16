@@ -17,6 +17,7 @@ let generation = 0;
 let pageChecked = false;
 let checkingPage = false;
 let forceUpdateNow: (() => void) | null = null;
+let proceedNow = false;
 export type UpdateState =
   "checking" | "current" | "offline" | "waiting" | "reloading";
 let updateState: UpdateState = "checking";
@@ -47,6 +48,7 @@ type UpdateOptions = {
   away?: () => boolean;
   offlineCopy?: () => boolean;
   answers?: () => Promise<boolean>;
+  immediate?: boolean;
 };
 // Whether Reach's offline copy serves this page (its service worker controls
 // it): a reload with no network then opens the copy. The iPhone and Android
@@ -108,23 +110,31 @@ function queueUpdate({
   // From this document's first entry (src/nav-history.ts): the new interface
   // replaces it and no entry of the old one is left for Back to reload.
   reload = () => reloadFromBase(() => location.replace(freshInterfaceUrl(location.href))),
-  busy = () => busyHere() || inUse(),
+  busy,
   wait = (f) => setTimeout(f, 5000),
   prepare = offlineShellEnabled() ? prepareInterfaceReload : undefined,
   away = () => document.hidden,
   offlineCopy = servedOffline,
   answers = () => pageAnswers(),
+  immediate = false,
 }: UpdateOptions) {
-  if (waiting) return;
+  if (immediate) proceedNow = true;
+  if (waiting) {
+    if (proceedNow && forceUpdateNow && !(busy ? busy() : busyHere())) forceUpdateNow();
+    return;
+  }
   waiting = true;
   const seen = generation;
   let done = false;
   let preparing = false, prepared = false, asking = false;
+  const isBusy = () => (busy ? busy() : proceedNow ? busyHere() : busyHere() || inUse());
   // A worker and a saved-copy flag cannot keep a hidden document alive while
-  // the phone suspends it. Keep the current page until it is visible and idle.
-  const held = () => busy() || away();
+  // the phone suspends it. Keep the current page until it is visible and idle,
+  // unless the user explicitly asked to update.
+  const held = () => isBusy() || away();
   const apply = () => {
     done = true;
+    proceedNow = false;
     forceUpdateNow = null;
     setUpdateState("reloading");
     reload();
@@ -183,8 +193,13 @@ export function holdReload() {
   let held = true;
   streams++;
   return () => {
-    if (held) streams--;
-    held = false;
+    if (held) {
+      streams--;
+      held = false;
+      if (streams === 0 && proceedNow && forceUpdateNow && !busyHere()) {
+        forceUpdateNow();
+      }
+    }
   };
 }
 
@@ -242,6 +257,13 @@ export async function currentPageMatches(
 }
 
 export function checkForUpdates(options: UpdateOptions = {}, force = true) {
+  if (options.immediate) {
+    proceedNow = true;
+    if (waiting && forceUpdateNow && !(options.busy ? options.busy() : busyHere())) {
+      forceUpdateNow();
+      return;
+    }
+  }
   if (checkingPage || waiting || (!force && pageChecked)) return;
   checkingPage = true;
   setUpdateState("checking");
@@ -251,17 +273,25 @@ export function checkForUpdates(options: UpdateOptions = {}, force = true) {
       if (seen !== generation) return;
       checkingPage = false;
       if (matches === null) {
+        proceedNow = false;
         setUpdateState("offline");
         return;
       }
       pageChecked = true;
-      if (waiting) return;
-      if (matches) setUpdateState("current");
-      else queueUpdate(options);
+      if (waiting) {
+        if (proceedNow && forceUpdateNow && !(options.busy ? options.busy() : busyHere()))
+          forceUpdateNow();
+        return;
+      }
+      if (matches) {
+        proceedNow = false;
+        setUpdateState("current");
+      } else queueUpdate(options);
     })
     .catch(() => {
       if (seen !== generation) return;
       checkingPage = false;
+      proceedNow = false;
       setUpdateState("offline");
     });
 }
@@ -303,9 +333,10 @@ export function noteBuild(build: unknown, options: UpdateOptions = {}) {
   checkForUpdates(options, false);
 }
 
-export function installUpdateNow() {
+export function installUpdateNow(options: UpdateOptions = {}) {
+  proceedNow = true;
   if (forceUpdateNow) forceUpdateNow();
-  else checkForUpdates();
+  else checkForUpdates({ ...options, immediate: true }, true);
 }
 
 // Tests start each case afresh.
@@ -313,6 +344,7 @@ export function forgetBuild() {
   first = null;
   waiting = false;
   forceUpdateNow = null;
+  proceedNow = false;
   generation++;
   pageChecked = false;
   checkingPage = false;

@@ -6,9 +6,9 @@ import {
   Plus,
   ChevronRight,
   Folder,
-  MessageCircle,
+  Workflow,
   Pin,
-  SquareTerminal,
+  Settings,
   UsersRound,
 } from "lucide-react";
 import { pageAccessible, type WorkspaceCapabilities } from "./capabilities";
@@ -22,20 +22,20 @@ const tools = [
     icon: Folder,
   },
   {
-    id: "terminal",
-    label: "Terminal",
-    description: "Continue a session or start a new one.",
-    icon: SquareTerminal,
+    id: "workflows",
+    label: "Workflows",
+    description: "Run and manage automations.",
+    icon: Workflow,
   },
   {
-    id: "sessions",
-    label: "Chat",
-    description: "Talk to your agents and follow their work.",
-    icon: MessageCircle,
+    id: "settings",
+    label: "Settings",
+    description: "Appearance, connection and updates.",
+    icon: Settings,
   },
 ];
-// Chat is a tab of its own: a Home shortcut, but not listed again in Tools.
-const onTabs = new Set(["sessions"]);
+const canOpen = (id: string, features: WorkspaceCapabilities) =>
+  id === "workflows" ? features.owner : pageAccessible(id, features);
 const PIN_KEY = "reach.pinnedTools";
 
 // Preferences stay on this client. Access is checked again on every render,
@@ -43,7 +43,11 @@ const PIN_KEY = "reach.pinnedTools";
 export function usePinnedTools() {
   const [pinned, setPinned] = useState<string[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(PIN_KEY) || "[]");
+      const raw = localStorage.getItem(PIN_KEY);
+      if (raw === null) return tools.map(t => t.id);
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved) && saved.length && saved.every(id => id === "terminal" || id === "sessions"))
+        return tools.map(t => t.id);
       return Array.isArray(saved)
         ? [
             ...new Set(
@@ -112,16 +116,19 @@ export function PinnedTools({
   onTogglePin,
   onMove,
   alive,
+  exclude = [],
 }: Props & {
   onTogglePin?: (id: string) => void;
   onMove?: (id: string, other: string) => void;
   alive?: ShortcutLife;
+  exclude?: string[];
 }) {
   const homeLife = useContext(ShortcutLifeContext);
   const life = (id: string) => ({ ...homeLife[id], ...alive?.[id] });
   const [editing, setEditing] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const available = tools.filter((t) => pageAccessible(t.id, features));
+  const hidden = new Set(exclude);
+  const available = tools.filter((t) => !hidden.has(t.id) && canOpen(t.id, features));
   const shown = pinned.flatMap((id) => available.filter((t) => t.id === id));
   if (!available.length || (!shown.length && !onTogglePin)) return null;
   const choices = [
@@ -247,11 +254,14 @@ export default function ToolsPage({
   pinned,
   onNavigate,
   onTogglePin,
+  excludeTabs,
 }: Props & {
   onTogglePin: (id: string) => void;
+  excludeTabs?: string[];
 }) {
   const [feedback, setFeedback] = useState("");
-  const shown = tools.filter((t) => !onTabs.has(t.id) && pageAccessible(t.id, features));
+  const tabbed = new Set(excludeTabs);
+  const shown = tools.filter((t) => !tabbed.has(t.id) && canOpen(t.id, features));
   return (
     <section className="tools-page" aria-labelledby="tools-title">
       <header>
@@ -303,7 +313,7 @@ export default function ToolsPage({
           No additional tools are available with your access to this computer.
         </p>
       )}
-      {features.invite && (
+      {features.invite && !tabbed.has("invite") && (
         <div className="tools-manage">
           <header className="tools-manage-heading">
             <h2>Access</h2>
