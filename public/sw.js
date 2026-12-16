@@ -126,7 +126,7 @@ self.addEventListener("push", (event) => {
         renotify: true,
         icon: ICONS.includes(data.icon)
           ? `/notification-icons/${data.icon}.png`
-          : "/assets/reach-mascot-9274aea5a9-192.png",
+          : "/assets/reach-mascot-acf94c7006-192.png",
         badge: "/notification-icons/agent.svg",
         actions,
         data: {

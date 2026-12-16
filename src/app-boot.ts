@@ -17,21 +17,21 @@ export async function openReach(
     const recovery = document.createElement("section");
     recovery.setAttribute("role", "alert");
     recovery.style.cssText =
-      "min-height:100dvh;display:grid;align-content:center;justify-items:start;gap:16px;padding:32px;box-sizing:border-box;background:#111816;color:#edf2ee;font:16px/1.5 system-ui,sans-serif";
+      "min-height:100dvh;display:grid;align-content:center;justify-items:start;gap:16px;padding:32px;box-sizing:border-box;background:#131314;color:#ececee;font:16px/1.5 system-ui,sans-serif";
     const title = document.createElement("h1");
     title.textContent = "Reach couldn't open";
     title.style.cssText = "margin:0;font-size:28px";
     const detail = document.createElement("p");
     detail.textContent =
       "Check your connection, then reload Reach. Your saved computers and connections are still here.";
-    detail.style.cssText = "margin:0;max-width:38em;color:#a0afa4";
+    detail.style.cssText = "margin:0;max-width:38em;color:#adadb3";
     const reload = document.createElement("a");
     reload.textContent = "Reload Reach";
     const url = new URL(location.href);
     url.searchParams.set("reach-update", String(Date.now()));
     reload.href = url.href;
     reload.style.cssText =
-      "display:inline-block;padding:12px 20px;border-radius:10px;background:#b9efd4;color:#111816;text-decoration:none;font-weight:600";
+      "display:inline-block;padding:12px 20px;border-radius:10px;background:#a9c6ef;color:#131314;text-decoration:none;font-weight:600";
     recovery.append(title, detail, reload);
     host.replaceChildren(recovery);
     return false;

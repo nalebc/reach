@@ -18,13 +18,15 @@
   border: 1px solid #b5e9dc20;
   border-radius: var(--r-2xl);
   background:
-    radial-gradient(ellipse at 50% 70%, #22473e30, transparent 65%), #0d171d;
+    radial-gradient(ellipse at 50% 70%, #87878930, transparent 65%), #1e1e20;
 }
 .home-hero-scene {
   position: relative;
   display: block;
   width: 100%;
-  max-width: 420px;
+  max-width: clamp(244px, 40dvh, 384px);
+  /* The laptop center is at x=213.6 in the 400-unit scene. */
+  transform: translateX(-3.4%);
   aspect-ratio: 400 / 275;
   isolation: isolate;
   margin: 0 auto;
@@ -47,8 +49,8 @@
   top: 31.2%;
   width: 39.4%;
   height: 34.8%;
-  object-fit: cover;
-  background: #101b18;
+  object-fit: contain;
+  background: #101011;
   opacity: 0;
   transition: opacity 0.3s ease;
 }
@@ -68,7 +70,7 @@
   padding: 8px 14px;
   border: 1px solid #b5e9dc26;
   border-radius: var(--r-pill);
-  background: #0d171dcc;
+  background: #1e1e20cc;
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -96,14 +98,14 @@
   padding: 4px 12px;
   border: 0;
   border-radius: var(--r-pill);
-  background: #b9efd414;
+  background: #a9c6ef14;
   color: var(--lime);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
 }
 .home-screen-launch:active .home-screen-open {
-  background: #b9efd42b;
+  background: #a9c6ef2b;
 }
 .home-screen-launch:disabled {
   cursor: default;
@@ -200,8 +202,8 @@
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
-    #b9efd419,
-    #88c7a108 48%,
+    #a9c6ef19,
+    #88a9d808 48%,
     transparent 72%
   );
   pointer-events: none;
@@ -251,7 +253,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .home-scene .reach-mascot-button:active {
-  background: #b9efd414;
+  background: #a9c6ef14;
 }
 .reach-mascot-heart {
   position: absolute;

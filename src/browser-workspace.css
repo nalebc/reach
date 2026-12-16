@@ -41,9 +41,9 @@
 }
 .browser-tabs > button:hover:not(:disabled) { background: #ffffff08; }
 .browser-tabs > button[aria-selected="true"] {
-  color: var(--lime, #b9efd4);
-  background: #b9efd412;
-  box-shadow: inset 0 0 0 1px #b9efd416;
+  color: var(--lime, #a9c6ef);
+  background: #a9c6ef12;
+  box-shadow: inset 0 0 0 1px #a9c6ef16;
 }
 .browser-tabs > button:disabled { opacity: 0.35; }
 .browser-tab-panel { outline-offset: 8px; }
@@ -94,7 +94,7 @@
 }
 .browser-workspace input:focus,
 .browser-workspace select:focus {
-  outline: 2px solid var(--lime, #b9efd4);
+  outline: 2px solid var(--lime, #a9c6ef);
   outline-offset: 2px;
 }
 .browser-workspace .button { font-size: 13px; }
@@ -148,9 +148,9 @@
 }
 .browser-file-list button > svg { flex: 0 0 auto; color: #afc3b5; }
 .browser-file-list button:hover { background: #ffffff06; }
-.browser-file-list button[aria-current="true"] { background: #b9efd410; }
+.browser-file-list button[aria-current="true"] { background: #a9c6ef10; }
 .browser-file-list button:focus-visible {
-  outline: 2px solid var(--lime, #b9efd4);
+  outline: 2px solid var(--lime, #a9c6ef);
   outline-offset: -2px;
 }
 .browser-file-list span { display: grid; gap: 3px; overflow-wrap: anywhere; }
@@ -331,7 +331,7 @@
 .browser-app-placeholder { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 220px; padding: 32px; color: var(--muted, #93a096); text-align: center; font-size: 13px; line-height: 1.6; }
 .browser-app-placeholder strong { color: var(--text-strong, #eef4ef); font-weight: 500; }
 .browser-app-surface { display: grid; place-items: center; overflow: hidden; border: 1px solid var(--hairline, #ffffff12); border-radius: var(--r-lg); background: #060907; min-height: 220px; }
-.browser-app-surface:focus-visible { outline: 2px solid var(--lime, #b9efd4); outline-offset: 4px; }
+.browser-app-surface:focus-visible { outline: 2px solid var(--lime, #a9c6ef); outline-offset: 4px; }
 .browser-app-surface img { display: block; width: 100%; height: auto; max-height: calc(100dvh - 340px); min-height: 180px; object-fit: contain; user-select: none; }
 .browser-app-surface.can-control img { cursor: default; }
 .browser-app-request { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 14px 0; font-size: 13px; }

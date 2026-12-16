@@ -37,7 +37,7 @@
 }
 .settings-segments button[aria-pressed="true"] {
   color: #d5f2de;
-  border-bottom-color: #b9efd4;
+  border-bottom-color: #a9c6ef;
 }
 .settings-segments button > span {
   display: inline-grid;
@@ -46,7 +46,7 @@
   height: 20px;
   margin-left: 6px;
   border-radius: var(--r-sm);
-  background: #b9efd410;
+  background: #a9c6ef10;
   color: #b8cebe;
   font-size: 10px;
 }
@@ -118,8 +118,8 @@
   flex-shrink: 0;
 }
 .settings-workspace .settings-access .invite-banner {
-  background: #b9efd40a;
-  border: 1px solid #b9efd431;
+  background: #a9c6ef0a;
+  border: 1px solid #a9c6ef31;
   padding: 20px;
   border-radius: var(--r-md);
   margin: 0 0 25px;

@@ -222,7 +222,7 @@
   transition: transform 0.15s;
 }
 .ivt-toggle input:checked {
-  background: #b9efd4;
+  background: #a9c6ef;
 }
 .ivt-toggle input:checked::after {
   background: #0d0d0d;
@@ -464,7 +464,7 @@
   height: 28px;
   padding: 0 4px 0 10px;
   border-radius: var(--r-pill);
-  background: #b9efd4;
+  background: #a9c6ef;
   color: #0d0d0d;
   font-size: 13px;
   font-weight: 500;
@@ -530,7 +530,7 @@
 }
 .fb-share.on {
   border-color: transparent;
-  background: #b9efd4;
+  background: #a9c6ef;
   color: #0d0d0d !important;
   font-weight: 600;
 }
@@ -560,7 +560,7 @@
 }
 .fb-pick.on {
   border-color: #f4f4f4;
-  background: #b9efd4;
+  background: #a9c6ef;
   color: #0d0d0d !important;
 }
 .fb-open {
@@ -672,7 +672,7 @@
   background: #ffffff26;
 }
 .ivt-steps i.on {
-  background: #b9efd4;
+  background: #a9c6ef;
 }
 .ivt-setup > strong {
   font-size: 15px;

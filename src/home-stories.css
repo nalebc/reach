@@ -86,11 +86,11 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(#b9efd4, #3fae7c, #1d3a2d, #b9efd4);
+  background: conic-gradient(#a9c6ef, #3fae7c, #1d3a2d, #a9c6ef);
   animation: story-spin 1.1s linear infinite;
 }
 .story-ring.active > span {
-  color: var(--lime, #b9efd4);
+  color: var(--lime, #a9c6ef);
 }
 .story-ring.attention {
   background: #fac775;
@@ -117,7 +117,7 @@
   right: -4px;
   bottom: -2px;
   padding: 1px 5px;
-  border: 2px solid #0d171d;
+  border: 2px solid #1e1e20;
   border-radius: var(--r-pill);
   background: #2a3a4d;
   color: #cfe0f5;
@@ -144,7 +144,7 @@
 /* Just finished: a solid ring with a check (red with "!" when it failed),
    kept a few minutes. */
 .story-ring.done {
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
 }
 .story-ring.failed {
   background: #e8806e;
@@ -158,9 +158,9 @@
   height: 20px;
   display: grid;
   place-items: center;
-  border: 2px solid #0d171d;
+  border: 2px solid #1e1e20;
   border-radius: 50%;
-  background: var(--lime, #b9efd4);
+  background: var(--lime, #a9c6ef);
   color: #0d1a14;
   font: 700 11px/1 var(--font-body);
   font-style: normal;

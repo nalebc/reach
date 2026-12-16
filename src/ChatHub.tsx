@@ -1,5 +1,5 @@
 import { Fragment, useMemo, type RefObject } from "react";
-import { ArrowUpRight, FolderOpen, KeyRound, LoaderCircle, Search, ShieldCheck, X } from "lucide-react";
+import { FolderOpen, KeyRound, LoaderCircle, Search, X } from "lucide-react";
 import { viewScope, useViewState, useViewScroll, useSearchFocus } from "./view-memory";
 import type { Peer } from "./api";
 import { AgentLogo, type AgentLogos } from "./agent-logos";
@@ -305,6 +305,7 @@ export default function ChatHub({
   // Projects first: a workflow's chats sit together under its line in All
   // (test/workflow-chat-groups-ui.test.mjs), and folders beyond the first
   // few stay reachable. Recent, below, is one tap away.
+  const [working, setWorking] = useViewState(scope, "working", false);
   const [grouped, setGrouped] = useViewState(scope, "groupByProject", true);
   const [recentLimit, setRecentLimit] = useViewState(scope, "recentLimit", 20);
 
@@ -322,6 +323,7 @@ export default function ChatHub({
   const recent = useMemo(() => chatLists
     .flatMap(({ computer, sessions }) => sessions.map((session) => ({ computer, session })))
     .sort((a, b) => b.session.updatedAt - a.session.updatedAt), [chatLists]);
+  const running = recent.filter(({ session }) => session.status === "running" && !needsYou(session));
   const projects = useMemo(() => {
     const map = new Map<string, { computer: Peer; root: string; list: AgentSession[] }>();
     for (const { computer, sessions } of chatLists) {
@@ -422,8 +424,14 @@ export default function ChatHub({
       </div>
       <div className="hub-list-bar">
         <div className="hub-view-switch" role="group" aria-label="Organize chats">
-          <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}>Recent</button>
-          <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}>Projects</button>
+          <button type="button" aria-pressed={!working && !grouped} onClick={() => { setWorking(false); setGrouped(false); }}>Recent</button>
+          <button type="button" aria-pressed={!working && grouped} onClick={() => { setWorking(false); setGrouped(true); }}>Projects</button>
+          <button type="button" aria-pressed={working} onClick={() => setWorking(true)}>Working</button>
+          {!!pending && onReview && (
+            <button type="button" className="chat-review-link" onClick={onReview}>
+              Needs you <strong>{pending}</strong>
+            </button>
+          )}
         </div>
         {onProviders && (
           <button type="button" className="hub-provider-button" onClick={onProviders}>
@@ -432,18 +440,7 @@ export default function ChatHub({
           </button>
         )}
       </div>
-      {!!pending && onReview && (
-        <button className="chat-needs-row" onClick={onReview}>
-          <ShieldCheck size={16} />
-          <span>
-            {pending} {pending === 1 ? "request needs" : "requests need"} you
-          </span>
-          <span className="chat-needs-row-go">
-            Review <ArrowUpRight size={14} />
-          </span>
-        </button>
-      )}
-      {crews.length > 0 && (
+      {!working && crews.length > 0 && (
         <section className="hub-card hub-teams" aria-label="Teams">
           <header>
             <h2>Teams</h2>
@@ -475,6 +472,11 @@ export default function ChatHub({
         <p className="chat-list-note" role="status">
           <LoaderCircle size={15} className="spin" /> Finding your conversations…
         </p>
+      ) : working ? (
+        <section className="hub-recent" aria-label="Working chats">
+          {running.map(({ computer, session }) => renderRow(computer, session))}
+          {!running.length && <p className="chat-list-note" role="status">No chats are running.</p>}
+        </section>
       ) : grouped ? (
         <section className="chat-projects" aria-label="Conversations">
           {projects.map(({ key, computer, root, list }) => {

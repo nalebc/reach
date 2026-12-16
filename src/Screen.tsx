@@ -1,3 +1,5 @@
+import { useScreenPins } from "./ControlPreferences";
+import { openWorkspaceSearch } from "./WorkspaceSearch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onAppResume } from "./page-visible";
@@ -616,6 +618,7 @@ export default function Screen({
   );
   // The bar's desktop switcher: the catalog's own keys for this computer
   // (Ctrl ←/→ and Ctrl ↑ on a Mac; Win Ctrl ←/→ and Win Tab on Windows).
+  const { pinned, editor } = useScreenPins(device.platform);
   const desktopItems = screenActionGroups(device.platform).flatMap((group) => group.items);
   const desktopActions = (
     [
@@ -1330,6 +1333,18 @@ export default function Screen({
                 </button>
               </span>
             )}
+            {control && !typing && !paused && pinned.length > 0 && (
+              <div className="screen-pins" role="group" aria-label="Pinned shortcuts" data-immersive-keep>
+                {pinned.map(item => {
+                  const keys = shortcutText(device.platform, item.modifiers, item.key);
+                  return <button key={item.id} title={keys} disabled={!usable || helperBusy}
+                    onClick={() => void runHelper({
+                      label: item.label, keys,
+                      action: { type: "key", key: item.key, modifiers: item.modifiers },
+                    })}>{item.short || item.label}</button>;
+                })}
+              </div>
+            )}
             <div
               className="screen-bar"
               role="toolbar"
@@ -1489,6 +1504,10 @@ export default function Screen({
               {/* Secondary controls and commands share one clearly organized options panel. */}
               {panel === "more" && (
                 <>
+                  {control && editor}
+                  <button className="gs-row" onClick={() => { setPanel(null); openWorkspaceSearch(); }}>
+                    <LayoutGrid size={18}/><span className="gs-label">Search Reach</span>
+                  </button>
                   {control && appContext.app && (
                     <AppCommandList
                       app={appContext.app}

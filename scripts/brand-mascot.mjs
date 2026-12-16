@@ -1,21 +1,21 @@
 // The courier's portrait as pixel geometry on a 64-unit grid: the one source
 // for the app icons (build-brand.mjs) and the terminal banner below.
 const rect = (x, y, width, height, fill) => ({ x, y, width, height, fill });
-export const background = "#18241f";
+export const background = "#222225";
 export const shapes = [
-  rect(19, 48, 26, 5, "#101b16"),
-  rect(23, 46, 18, 11, "#80ad95"),
-  rect(29, 51, 6, 3, "#d7f3e2"),
-  rect(10, 27, 6, 15, "#5c7d6b"),
-  rect(18, 12, 28, 38, "#bce7ce"),
-  rect(12, 18, 40, 26, "#bce7ce"),
-  rect(18, 15, 28, 3, "#e5f7e8"),
-  rect(18, 44, 28, 3, "#a3cdb5"),
-  rect(46, 21, 3, 20, "#a3cdb5"),
-  rect(20, 25, 24, 15, "#213e31"),
-  rect(18, 28, 28, 9, "#213e31"),
-  rect(24, 28, 4, 7, "#f5f4d9"),
-  rect(36, 28, 4, 7, "#f5f4d9"),
+  rect(19, 48, 26, 5, "#131314"),
+  rect(23, 46, 18, 11, "#88a9d8"),
+  rect(29, 51, 6, 3, "#edf1fa"),
+  rect(10, 27, 6, 15, "#586b86"),
+  rect(18, 12, 28, 38, "#e3e2dc"),
+  rect(12, 18, 40, 26, "#e3e2dc"),
+  rect(18, 15, 28, 3, "#fffdf7"),
+  rect(18, 44, 28, 3, "#b8b9b8"),
+  rect(46, 21, 3, 20, "#b8b9b8"),
+  rect(20, 25, 24, 15, "#292a2d"),
+  rect(18, 28, 28, 9, "#292a2d"),
+  rect(24, 28, 4, 7, "#fff6dc"),
+  rect(36, 28, 4, 7, "#fff6dc"),
 ];
 
 // The portrait's color at a point, or null outside it (the terminal shows

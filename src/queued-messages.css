@@ -246,6 +246,6 @@
 }
 .qm-edit-actions button.primary {
   border-color: transparent;
-  background: var(--lime, #b9efd4);
-  color: var(--lime-ink, #16362a);
+  background: var(--lime, #a9c6ef);
+  color: var(--lime-ink, #111923);
 }

@@ -56,7 +56,7 @@ body,
   padding: 12px;
 }
 .sidebar nav button.active {
-  background: #b9efd412;
+  background: #a9c6ef12;
   color: var(--lime);
   box-shadow: inset 2px 0 var(--lime);
 }
@@ -67,7 +67,7 @@ body,
   margin-left: 208px;
 }
 .topbar {
-  background: #101311ed;
+  background: #131314ed;
   border-color: var(--border);
 }
 .topbar-root {
@@ -94,8 +94,8 @@ body,
   color: #a5b4a5;
 }
 .fleet-switcher button[aria-pressed="true"] {
-  background: #b9efd40a;
-  border-color: #b9efd42d;
+  background: #a9c6ef0a;
+  border-color: #a9c6ef2d;
   color: #dff4df;
 }
 .button {
@@ -154,7 +154,7 @@ select:focus {
 .panel,
 .pair-card {
   background: var(--surface-2);
-  border-color: #dbe9d41c;
+  border-color: #ffffff1c;
   box-shadow: none;
   border-radius: var(--r-lg);
 }
@@ -162,7 +162,7 @@ input,
 textarea,
 select {
   background: #111a15;
-  border-color: #dbe9d426;
+  border-color: #ffffff26;
   color: #eef1e5;
   border-radius: var(--r-sm);
 }
@@ -217,7 +217,7 @@ select {
   text-transform: uppercase;
   font-size: 9px;
   letter-spacing: 1px;
-  color: #b9efd4;
+  color: #a9c6ef;
 }
 .fleet-computers {
   padding-top: 0;
@@ -226,7 +226,7 @@ select {
   border-radius: var(--r-sm);
 }
 .is-selected .fleet-computer {
-  background: #b9efd407;
+  background: #a9c6ef07;
   border-color: #9dbb9440;
 }
 .single-computer-mesh .fleet-computer {
@@ -598,7 +598,7 @@ select {
   margin: 18px 0;
 }
 .welcome-hero h1 span {
-  color: #b9efd4;
+  color: #a9c6ef;
   background: none;
   -webkit-text-fill-color: currentColor;
 }
@@ -664,9 +664,9 @@ select {
     background: none;
   }
   .mobile-nav button.active {
-    background: #b9efd410;
+    background: #a9c6ef10;
     color: #cdf1d6;
-    box-shadow: inset 0 2px #b9efd4;
+    box-shadow: inset 0 2px #a9c6ef;
   }
   .mobile-nav button span {
     font-size: 10px;
@@ -848,9 +848,9 @@ select {
     background: none;
   }
   .app-shell .mobile-nav button.active {
-    background: #b9efd410;
+    background: #a9c6ef10;
     color: #cdf1d6;
-    box-shadow: inset 0 2px #b9efd4;
+    box-shadow: inset 0 2px #a9c6ef;
   }
 }
 @media (max-width: 650px) {
@@ -903,12 +903,12 @@ select {
 .invite-banner {
   border-radius: var(--r-md);
   background: #213a2a;
-  border-color: #b9efd433;
+  border-color: #a9c6ef33;
   color: #d4efda;
 }
 .search {
   background: #111c15;
-  border-color: #dbe9d428;
+  border-color: #ffffff28;
   border-radius: var(--r-sm);
 }
 .page-files .location {
@@ -916,7 +916,7 @@ select {
   background: #18261d;
 }
 .page-files .location.selected {
-  border-color: #b9efd445;
+  border-color: #a9c6ef45;
   color: #d6eed8;
   background: #213428;
 }

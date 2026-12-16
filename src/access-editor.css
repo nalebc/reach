@@ -8,7 +8,7 @@
   gap: 13px;
 }
 .ae-person > svg {
-  color: var(--accent, #b9efd4);
+  color: var(--accent, #a9c6ef);
 }
 .ae-person strong,
 .ae-person small {
@@ -51,7 +51,7 @@
 .ae-toggle input {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent, #b9efd4);
+  accent-color: var(--accent, #a9c6ef);
 }
 .ae-select select {
   max-width: 62%;

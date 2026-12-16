@@ -16,34 +16,34 @@ export default function MascotTyping() {
       aria-hidden="true"
       shapeRendering="crispEdges"
     >
-      <ellipse cy="0" rx="17" ry="1.6" fill="#050d08" opacity=".22" />
+      <ellipse cy="0" rx="17" ry="1.6" fill="#131314" opacity=".22" />
       {/* The head, over the laptop's lid. */}
-      <path d="M-9 -43H9V-39H13V-25H9V-21H-9V-25H-13V-39H-9Z" fill="#b9efd4" />
-      <path d="M-9 -41H9V-38H-9Z" fill="#e2ffe6" />
-      <path d="M-8 -35H8V-27H-8Z" fill="#173a2b" />
+      <path d="M-9 -43H9V-39H13V-25H9V-21H-9V-25H-13V-39H-9Z" fill="#e3e2dc" />
+      <path d="M-9 -41H9V-38H-9Z" fill="#fffdf7" />
+      <path d="M-8 -35H8V-27H-8Z" fill="#292a2d" />
       {/* The screen's light on its face. */}
-      <path className="mt-glow" d="M-8 -35H8V-27H-8Z" fill="#88c7a1" opacity="0" />
+      <path className="mt-glow" d="M-8 -35H8V-27H-8Z" fill="#88a9d8" opacity="0" />
       {/* Looking down at the screen. */}
-      <path className="mt-eyes" d="M-5 -31H-2V-28H-5ZM3 -31H6V-28H3Z" fill="#f1f3dd" />
+      <path className="mt-eyes" d="M-5 -31H-2V-28H-5ZM3 -31H6V-28H3Z" fill="#fff6dc" />
       {/* Its arms go round the lid to the keys. */}
       <g fill="none" strokeWidth="4" strokeLinejoin="bevel">
-        <path d="M-8 -22L-15 -17L-13 -12" stroke="#8bcca8" />
-        <path d="M8 -22L15 -17L13 -12" stroke="#b9efd4" />
+        <path d="M-8 -22L-15 -17L-13 -12" stroke="#b8b9b8" />
+        <path d="M8 -22L15 -17L13 -12" stroke="#e3e2dc" />
       </g>
       {/* The laptop on its lap: the lid's back, a soft Reach light on it. */}
-      <path d="M-10 -25H10V-10H-10Z" fill="#3b4c43" />
+      <path d="M-10 -25H10V-10H-10Z" fill="#2a384c" />
       <path d="M-10 -25H10V-24H-10Z" fill="#5d7266" />
-      <path className="mt-logo" d="M-2 -19H2V-16H-2Z" fill="#b9efd4" />
+      <path className="mt-logo" d="M-2 -19H2V-16H-2Z" fill="#e3e2dc" />
       <path d="M-16 -10H16V-7H-16Z" fill="#6b8274" />
-      <path d="M-16 -7H16V-6H-16Z" fill="#2c3a33" />
+      <path d="M-16 -7H16V-6H-16Z" fill="#2a384c" />
       {/* Its hands on the keys, tapping in turn. */}
-      <path className="mt-hand mt-left mt-a" d="M-15 -12H-11V-9H-15Z" fill="#8bcca8" />
-      <path className="mt-hand mt-left mt-b" d="M-15 -14H-11V-11H-15Z" fill="#8bcca8" />
-      <path className="mt-hand mt-right mt-a" d="M11 -14H15V-11H11Z" fill="#b9efd4" />
-      <path className="mt-hand mt-right mt-b" d="M11 -12H15V-9H11Z" fill="#b9efd4" />
+      <path className="mt-hand mt-left mt-a" d="M-15 -12H-11V-9H-15Z" fill="#b8b9b8" />
+      <path className="mt-hand mt-left mt-b" d="M-15 -14H-11V-11H-15Z" fill="#b8b9b8" />
+      <path className="mt-hand mt-right mt-a" d="M11 -14H15V-11H11Z" fill="#e3e2dc" />
+      <path className="mt-hand mt-right mt-b" d="M11 -12H15V-9H11Z" fill="#e3e2dc" />
       {/* Sitting cross-legged under it: knees out, feet tucked in. */}
-      <path d="M-18 -6H-6V-3H-2V0H-14V-3H-18Z" fill="#a6bea7" />
-      <path d="M18 -6H6V-3H2V0H14V-3H18Z" fill="#e0edd6" />
+      <path d="M-18 -6H-6V-3H-2V0H-14V-3H-18Z" fill="#a0b5d4" />
+      <path d="M18 -6H6V-3H2V0H14V-3H18Z" fill="#deeaff" />
     </svg>
   );
 }

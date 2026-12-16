@@ -1,7 +1,7 @@
 /* The preset agent's page: one column, nothing hidden. Big labels, one accent,
    the Mac's screen first. Read by agents driving a browser by sight, so every
    state is written out and every action has a visible result. */
-.agent-page { --ag-ink: var(--ag-text, #e9eee9); --ag-ink-2: var(--ag-muted, #93a198); --ag-surface-2: var(--ag-raised, #1a221e); --ag-accent: var(--lime, #b9efd4); max-width: 1120px; margin: 0 auto; padding: 16px 16px 40px; display: grid; gap: 14px; color: var(--ag-ink); }
+.agent-page { --ag-ink: var(--ag-text, #e9eee9); --ag-ink-2: var(--ag-muted, #93a198); --ag-surface-2: var(--ag-raised, #1a221e); --ag-accent: var(--lime, #a9c6ef); max-width: 1120px; margin: 0 auto; padding: 16px 16px 40px; display: grid; gap: 14px; color: var(--ag-ink); }
 .ap-abilities { margin: 0; font-size: 15px; line-height: 1.45; }
 .ap-status { margin: 0; padding: 10px 12px; border-radius: var(--r-md); font-size: 15px; background: var(--ag-surface-2, #f3f4f6); border: 1px solid var(--ag-line, rgba(0, 0, 0, 0.08)); }
 .ap-status.is-done { background: rgba(47, 158, 111, 0.1); border-color: rgba(47, 158, 111, 0.3); }
@@ -30,7 +30,7 @@
 .ap-guide { justify-self: start; max-width: 720px; border-radius: var(--r-lg); background: var(--ag-surface-2, #1a221e); border: 1px solid var(--ag-line, rgba(255, 255, 255, 0.08)); font-size: 14px; }
 .ap-guide summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 14px; cursor: pointer; list-style: none; font-weight: 600; color: var(--ag-ink, #e9eee9); }
 .ap-guide summary::-webkit-details-marker { display: none; }
-.ap-guide summary svg:first-child { color: var(--ag-accent, #b9efd4); }
+.ap-guide summary svg:first-child { color: var(--ag-accent, #a9c6ef); }
 .ap-guide summary svg:last-child { margin-left: auto; transition: transform 0.15s; }
 .ap-guide[open] summary svg:last-child { transform: rotate(180deg); }
 .ap-guide ul { margin: 0; padding: 0 14px 6px; list-style: none; display: grid; }
@@ -41,8 +41,8 @@
 .ap-guide-list li { padding: 9px 0; border-top: 1px solid var(--ag-line, rgba(255, 255, 255, 0.06)); line-height: 1.4; }
 .ap-guide-list li:first-child { border-top: 0; }
 .ap-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: var(--r-pill); border: 1px solid var(--ag-line, rgba(255, 255, 255, 0.08)); background: var(--ag-surface-2, #202a23); color: inherit; font-size: 13px; line-height: 1.2; }
-.ap-pill[aria-pressed="true"] { border-color: var(--ag-accent, #b9efd4); color: var(--ag-accent, #b9efd4); }
-.ap-pill.is-primary { background: var(--ag-accent, #b9efd4); border-color: transparent; color: #10221a; font-weight: 600; }
+.ap-pill[aria-pressed="true"] { border-color: var(--ag-accent, #a9c6ef); color: var(--ag-accent, #a9c6ef); }
+.ap-pill.is-primary { background: var(--ag-accent, #a9c6ef); border-color: transparent; color: #10221a; font-weight: 600; }
 .ap-stage { position: relative; display: grid; place-items: center; min-height: 200px; border-radius: var(--r-md); overflow: hidden; background: #0b0d10; }
 /* As wide as the stage, unless the window's height is the limit; the stage
    shrinks to the picture so the status line stays right under it. */
@@ -121,6 +121,6 @@
 
 /* Numbered labels: one per clickable thing, at its top-left corner. */
 .ap-label { position: absolute; z-index: 2; transform: translate(-2px, -2px); min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid rgb(0 0 0 / 0.55); border-radius: var(--r-sm); background: #ffd21e; color: #111; font: 700 11px/16px -apple-system, BlinkMacSystemFont, sans-serif; text-align: center; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / 0.45); }
-.ap-label.is-secure { background: #b9efd4; }
+.ap-label.is-secure { background: #a9c6ef; }
 .ap-label:hover, .ap-label:focus-visible { background: #fff; outline: 2px solid #ffd21e; z-index: 3; }
 .ap-label:disabled { opacity: 0.6; }

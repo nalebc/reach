@@ -127,7 +127,7 @@
 .panel,
 .settings-panel,
 .screen-popup {
-  background: #141b23;
+  background: #1e1e20;
   border-color: var(--border);
 }
 .location {
@@ -151,8 +151,8 @@
 .screen-connection {
   background: radial-gradient(
     ellipse at 50% 42%,
-    #1b303c,
-    #101923 50%,
+    #29292c,
+    #1e1e20 50%,
     var(--surface-0) 85%
   );
 }
@@ -403,7 +403,7 @@
   text-align: left;
   gap: 16px;
   border: 1px solid #b9f7e831;
-  background: linear-gradient(115deg, #16312d, #141c26);
+  background: linear-gradient(115deg, #29292c, #1e1e20);
   color: #c8fff0;
   padding: 22px;
   border-radius: var(--r-2xl);
@@ -505,7 +505,7 @@
 }
 /* Conversations use the same midnight/mint surfaces as the rest of Reach. */
 .chat-list {
-  background: #0f171f;
+  background: #131314;
   border-color: #d1f3fa14;
 }
 .chat-list > button {
@@ -516,7 +516,7 @@
   color: #c8fff0;
 }
 .message.user {
-  background: #1d3535;
+  background: #29292c;
   border-color: #b9f7e820;
 }
 @media (max-width: 650px) {
@@ -548,7 +548,7 @@
   border: 1px solid #ffffff10;
   border-radius: var(--r-md);
   color: #a7b5c3;
-  background: #101920;
+  background: #1e1e20;
   font-size: 12px;
 }
 .fleet-switcher button span {
@@ -574,7 +574,7 @@
   border: 1px solid #b5e9dc20;
   border-radius: var(--r-2xl);
   background:
-    radial-gradient(ellipse at 50% 75%, #22473e30, transparent 65%), #0d171d;
+    radial-gradient(ellipse at 50% 75%, #87878930, transparent 65%), #1e1e20;
 }
 .fleet-mesh > header {
   display: flex;
@@ -818,7 +818,7 @@
   border-radius: var(--r-md);
   padding: 10px;
   color: #deede7;
-  background: #101c22;
+  background: #131314;
 }
 .fleet-directory button {
   display: flex;

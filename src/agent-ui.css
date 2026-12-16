@@ -832,8 +832,8 @@ dialog.screen-popup.agent-admission-review {
   opacity: 0.45;
 }
 .ag-quick button[aria-pressed="true"] {
-  background: #b9efd41f;
-  box-shadow: inset 0 0 0 1px #b9efd455;
+  background: #a9c6ef1f;
+  box-shadow: inset 0 0 0 1px #a9c6ef55;
 }
 .ag-quick {
   display: flex;

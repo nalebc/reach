@@ -5,24 +5,37 @@
 :root {
   color-scheme: dark;
 
+  /* Graphite. Reserve accent color for actions, selection and focus. */
+  --action: #a9c6ef;
+  --action-ink: #111923;
+  --action-pressed: #c8dcf7;
+  --reach-blue: #b0c9ef;
+  --reach-key: #323235;
+  --accent-wash: color-mix(in srgb, var(--action) 11%, transparent);
+  --success: #74dda9;
+  --text: var(--ink);
+  --text-strong: #f6f6f6;
+  --raised: var(--surface-float);
+  --surface-shadow: var(--lift);
+
   /* Surfaces, darkest first, and the text on them. */
-  --surface-0: #101311; /* the page */
-  --surface-2: #191e1b; /* panels */
+  --surface-0: #131314; /* the page */
+  --surface-2: #1b1b1d; /* panels */
   /* Cards and grouped lists sit a step above the page, lit from the top and
      casting a soft shadow, not outlined. Sheets, popups and the bottom bar
      float a step above that. */
-  --surface-raised: #1d2620; /* muted text 6.7:1 */
-  --surface-float: #232d26; /* muted text 6.1:1 */
+  --surface-raised: #1e1e20;
+  --surface-float: #29292c;
   --lift:
     inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35),
     0 10px 24px -16px rgb(0 0 0 / 0.8);
   --lift-float:
     inset 0 1px 0 rgb(255 255 255 / 0.08), 0 30px 80px -20px rgb(0 0 0 / 0.85);
-  --line: #dbe9d416;
-  --ink: #eff1e6; /* 14.8:1 on --surface-2 */
-  --ink-2: #9fae9f; /* muted text, 7.3:1 on --surface-2 */
-  --mint: #b9efd4; /* what's on or active */
-  --mint-ink: #16362a; /* text on mint */
+  --line: #ffffff1a;
+  --ink: #ececee;
+  --ink-2: #adadb3;
+  --mint: var(--action); /* what's on or active */
+  --mint-ink: var(--action-ink);
 
   /* Something is waiting for you (Needs you, a chat's question or approval):
      one amber everywhere, 11:1 on the page. Usage warnings keep their own

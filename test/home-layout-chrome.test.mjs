@@ -16,6 +16,29 @@ import {
 // preview pixels and input are simulated; no Reach instance or OS control starts.
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const binary = findChrome();
+function checkGraphite(palette) {
+  const luminance = (name) => {
+    const linear = palette[name].map((byte) => {
+      const v = byte / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  };
+  let previous = -1;
+  for (const surface of ["bg", "panel", "raised"]) {
+    const rgb = palette[surface];
+    assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 8, surface + " stays neutral");
+    const level = luminance(surface);
+    assert.ok(level > previous, surface + " separates from the layer below");
+    previous = level;
+    for (const label of ["text", "muted", "action"]) {
+      assert.ok((luminance(label) + 0.05) / (level + 0.05) >= 4.5, label + " on " + surface);
+    }
+  }
+  assert.ok((luminance("action") + 0.05) / (luminance("action-ink") + 0.05) >= 4.5, "primary button label");
+}
+
+
 test(
   "Home and Screen fit phone and tablet widths; shortcuts remain editable by touch",
   { skip: binary ? false : "no Chrome or Chromium installed" },
@@ -191,6 +214,19 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
       await tab.evaluate(
         `(() => { const c = document.querySelector('.home-peek'); c.width = 800; c.height = 500; const ctx = c.getContext('2d'); ctx.fillStyle = '#edf5f1'; ctx.fillRect(0,0,800,500); ctx.fillStyle = '#456b5a'; ctx.fillRect(0,0,800,52); ctx.fillStyle = '#bddace'; ctx.fillRect(20,72,160,408); ctx.fillStyle = '#89b4a1'; for (let i=0;i<5;i++) ctx.fillRect(205,95+i*65,565,25); })()`,
       );
+      if (!results.length) {
+        const palette = await tab.evaluate(`(() => {
+          const probe = document.body.appendChild(document.createElement("span"));
+          const colors = {};
+          for (const name of ["bg", "panel", "raised", "text", "muted", "action", "action-ink"]) {
+            probe.style.color = "var(--" + name + ")";
+            colors[name] = getComputedStyle(probe).color.match(/[0-9]+/g).map(Number);
+          }
+          probe.remove();
+          return colors;
+        })()`);
+        checkGraphite(palette);
+      }
       const result = await tab.evaluate(`(() => {
       const hero = document.querySelector('.home-hero').getBoundingClientRect();
       const nav = document.querySelector('.mobile-nav').getBoundingClientRect();
@@ -198,6 +234,7 @@ flushSync(() => createRoot(document.getElementById("root")).render(<WorkspaceAtm
       return { width: innerWidth, scroll: document.documentElement.scrollWidth, hero: hero.toJSON(), shortcuts: shortcuts.toJSON(), nav: nav.toJSON(), scene: document.querySelector(".home-scene > svg").getAttribute("viewBox"), name: document.querySelector(".home-hero-text h1")?.textContent ?? null, pill: !!document.querySelector(".home-screen-open"), shortcutWidth: document.querySelector(".shortcut-open").getBoundingClientRect().width, shortcutHeight: document.querySelector(".shortcut-open").getBoundingClientRect().height, mascot: !!document.querySelector('.home-scene .courier-actor'), target: document.querySelector('.home-screen-launch').getBoundingClientRect().height };
     })()`);
       results.push(result);
+      await tab.evaluate("document.querySelectorAll('canvas, video').forEach(el => el.style.visibility = 'hidden')");
       const shot = await tab.send("Page.captureScreenshot", {
         format: "png",
         captureBeyondViewport: false,
