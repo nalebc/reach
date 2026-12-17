@@ -12,6 +12,12 @@ test("the signed Mac proxy must own the exact client socket throughout verificat
     return macPeerCheck({ inspect: async () => tables.shift(), verify }).check(socket);
   };
   assert.equal(await probe(row), true);
+  const legacy = "Proto Recv-Q Send-Q Local Address Foreign Address (state) rxbytes txbytes rhiwat shiwat pid epid state options\n";
+  const numeric = row.replace("sample:123", "123 456 00102 00000");
+  assert.equal(await probe(legacy + numeric), true);
+  assert.equal(await probe(legacy + numeric.replace("123 456", "456 123")), false, "epid cannot stand in for pid");
+  assert.equal(await probe(numeric), false, "unknown numeric layout");
+  assert.equal(await probe(legacy + numeric.replace("123 456", "0 123")), false);
   assert.equal(await probe(row, row.replace("123", "124")), false);
   assert.equal(await probe(row + "\n" + row), false);
   assert.equal(await probe(row.replace("7654", "7655")), false);

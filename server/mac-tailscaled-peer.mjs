@@ -13,6 +13,11 @@ export function clientPid(table, source, destination) {
     cols[4] === "127.0.0.1." + destination && cols[5] === "ESTABLISHED");
   if (matches.length !== 1) return null;
   const fields = matches[0];
+  // Older netstat prints numeric pid and epid columns. Only accept the
+  // owning pid in a known layout. The adjacent effective pid can differ.
+  const header = table.split("\n", 3).find(line => /^Proto\s+Recv-Q\s+Send-Q\s/.test(line));
+  if (header && /\(state\)\s+rxbytes\s+txbytes\s+rhiwat\s+shiwat\s+pid\s+epid\s/.test(header))
+    return /^[1-9]\d*$/.test(fields[10]) ? fields[10] : null;
   const pid = /:([1-9]\d*)$/.exec(fields[10])?.[1];
   return pid || null;
 }
