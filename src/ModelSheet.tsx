@@ -44,7 +44,7 @@ type Props = {
 // The Claude app names a variant with a suffix ("claude-opus-5-5[1m]", its
 // 1M context window) that Claude Code's catalog doesn't list: the same model.
 const byId = (models: AgentModel[], model: string) =>
-  models.find((m) => m.id === model) || models.find((m) => m.resolvedModel === model && !m.isDefault) || models.find((m) => m.resolvedModel === model);
+  models.find((m) => m.id === model || Object.values(m.variants || {}).includes(model)) || models.find((m) => m.resolvedModel === model && !m.isDefault) || models.find((m) => m.resolvedModel === model);
 export const currentModel = (models: AgentModel[], model: string | null) =>
   model
     ? byId(models, model) || (/\[[^\]]+\]$/.test(model) ? byId(models, model.replace(/\[[^\]]+\]$/, "")) : undefined)
@@ -197,10 +197,10 @@ function ModelRows({ models, model, current, busy, onPick }: { models: AgentMode
         </button>
       )}
       {models.map((m) => (
-        <button key={m.id} role="radio" aria-checked={m.id === current?.id} aria-busy={busy && tapped === m.id} disabled={busy || m.unconfirmed} onClick={() => (setTapped(m.id), onPick(m))}>
+        <button key={m.id} className={m.providerName ? "as-api-model-row" : undefined} role="radio" aria-checked={m.id === current?.id} aria-busy={busy && tapped === m.id} disabled={busy || m.unconfirmed} onClick={() => (setTapped(m.id), onPick(m))}>
           <span className="ms-text">
             <span>{m.name}</span>
-            {m.unconfirmed ? <small>Not in this connection’s model list</small> : m.description && <small>{m.description}</small>}
+            {m.unconfirmed ? <small>Not in this connection’s model list</small> : (m.description || m.providerName) && <small>{m.description || m.providerName}</small>}
           </span>
           <Mark checked={m.id === current?.id} pending={!!busy && tapped === m.id} />
         </button>
@@ -239,7 +239,7 @@ export function ClaudeModelSheet(props: Props) {
         <>
           {/* An unknown level stays unnamed: the model alone, never the
               catalog's default sent as if picked. */}
-          <ModelRows models={models} model={model} current={current} busy={busy} onPick={(m) => onPick({ model: m.id, ...(level ? { effort: effortFor(m, level) } : {}) })} />
+          <ModelRows models={models} model={model} current={current} busy={busy} onPick={(m) => onPick({ model: m.id, ...(level || m.variants ? { effort: effortFor(m, level) } : {}) })} />
           {!!current?.efforts.length && (
             <button className="ms-card ms-row" disabled={busy} onClick={() => setPage("effort")}>
               <span>Effort</span>

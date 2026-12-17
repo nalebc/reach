@@ -1152,12 +1152,7 @@ function ChatMenu({
   // Archived in its own app, or why it can't be. The Claude app, while it
   // runs, shows it archived once it reopens (agent-sessions/claude.mjs).
   const claudeOpen = session.agent === "claude" && health.find((h) => h.agent === "claude")?.app?.open;
-  const noArchive =
-    session.agent === "codex" || session.agent === "api"
-      ? ""
-      : session.agent === "claude"
-        ? (session.inApp ? "" : "Open it in the Claude app to archive it.")
-        : `${agentLabel(session.agent)} has no archive.`;
+  const noArchive = session.agent === "claude" && !session.inApp ? "Open it in the Claude app to archive it." : "";
   return (
     <ChatPopover anchor={at} align="start" label={`${session.title || "New chat"} options`} onClose={onClose}>
       {!continuing && (

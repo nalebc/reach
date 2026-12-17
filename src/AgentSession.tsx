@@ -76,6 +76,7 @@ import { canRecord, useVoiceMemo } from "./voice-memo";
 import {
   transcribeVoice,
   agentLabel,
+  canReplyTo,
   answerCodexQuestions,
   answerPrompt,
   appCard,
@@ -193,7 +194,7 @@ const SKIN = {
     disclaimer: "",
   },
   antigravity: {
-    placeholder: "Antigravity conversation (read-only)",
+    placeholder: "Message Antigravity…",
     app: "Antigravity",
     menu: TextAlignStart,
     compose: SquarePen,
@@ -678,7 +679,7 @@ export function ModeMenu({
   const list =
     agent === "claude"
       ? [...offered].sort((a, b) => rank(a.id) - rank(b.id)).map((m) => ({ ...m, label: (!settingsDefault(m.id) && modeLabel("claude", m.id)) || m.label, note: "" }))
-      : offered.map((m) => ({ ...m, note: CODEX_MODE_NOTES[m.id] ?? m.note ?? "" }));
+      : offered.map((m) => ({ ...m, note: (agent === "codex" ? CODEX_MODE_NOTES[m.id] : undefined) ?? m.note ?? "" }));
   return (
     <ComposerMenu anchor={anchor} inline={inline} label="Permissions" className={agent} onClose={onClose}>
       {agent === "codex" && <p className="as-mode-menu-title">How should ChatGPT actions be approved?</p>}
@@ -2248,7 +2249,7 @@ export default function AgentSessionView({
       | { type: "agent"; item: SessionItem }
     )[] = [];
     for (const raw of items || []) {
-      if ((agent === "api" || agent === "antigravity") && raw.role === "assistant" && raw.status === "running" && live.streaming) continue;
+      if (raw.role === "assistant" && raw.kind === "text" && raw.status === "running" && live.streaming) continue;
       // Also normalize older companions until their server has restarted.
       const item = raw.role === "user" ? { ...raw, text: visibleUserText(raw.text), mentions: mentionedChats(raw.text) } : raw;
       if (item.role === "user" && !item.text && !item.images && !item.repeats && !item.skills?.length && !item.attachments?.length) continue;
@@ -2261,7 +2262,7 @@ export default function AgentSessionView({
       } else out.push({ type: "item", item });
     }
     return out;
-  }, [items]);
+  }, [items, live.streaming]);
   // "Continued in …" where the chat moved, not pinned under what was said
   // after it (by time, when the items have one; else at the end).
   const movePlaces = useMemo(() => {
@@ -2322,8 +2323,7 @@ export default function AgentSessionView({
   // Why replying isn't possible from here, if it isn't.
   const claudeHealth = health.find((h) => h.agent === "claude");
   const codexHealth = health.find((h) => h.agent === "codex");
-  const agHealth = health.find((h) => h.agent === "antigravity") as (AgentHealth & { canReply?: boolean }) | undefined;
-  const agCanReply = !!agHealth && agHealth.installed && agHealth.supported === true && agHealth.canReply !== false;
+  const canReply = canReplyTo(agent, health);
   // Where the session lives decides what sending does; writing is never
   // switched off, the note just says what will happen.
   const elsewhere =
@@ -2358,7 +2358,8 @@ export default function AgentSessionView({
       : agent === "codex" && codexHealth && codexHealth.installed && !codexHealth.signedIn
         ? `Codex is signed out on your ${word}.`
         : "";
-  const outOfUsage = agent === "codex" && codexHealth?.usable === false;
+  const agentHealth = health.find((h) => h.agent === agent);
+  const outOfUsage = agent !== "claude" && agentHealth?.signedIn !== false && agentHealth?.usable === false;
   // Keep the provider's limit message and recovery actions in one card.
   const claudeLimit =
     agent === "claude" && claudeHealth?.signedIn && claudeHealth.usable === false
@@ -2378,7 +2379,7 @@ export default function AgentSessionView({
   // box before it runs out; a tap shows its limits. Out, the strip below
   // says so instead.
   const nearLimit = usageOf(health.find((h) => h.agent === agent));
-  const nearShown = !!nearLimit && nearLimit.level !== "out" && nearLimit.percent >= NEAR_AT && !nearLimit.stale;
+  const nearShown = !!nearLimit && nearLimit.percent >= NEAR_AT && !nearLimit.stale;
   const [usageOpen, setUsageOpen] = useState(false);
   // Agents with usage that can take the chat on from here (MoveChat.tsx).
   const continueIn =
@@ -2422,27 +2423,25 @@ export default function AgentSessionView({
       : agent === "codex" && !!codexHealth && codexHealth.installed && !codexHealth.signedIn && !codexHealth.tooOld;
 
   const modelId =
-    agent === "api"
-      ? choice.model || (info.providerId && info.model ? `${info.providerId}::${info.model}` : info.model || null)
-      : choice.model || info.model || null;
+    choice.model || (info.providerId && info.model ? `${info.providerId}::${info.model}` : info.model || null);
   const effort = choice.effort || info.effort || null;
   const selectedModel = currentModel(models, modelId);
   // The level always (a change must show); Ultracode only when no level is named.
   const effortShown = effortLabel(effort, agent) || (agent === "claude" && info.ultracode === true ? effortLabel("ultracode", agent) : "");
   const modelLabel =
-    agent === "api"
+    info.providerId
       ? [
-          (selectedModel as (AgentModel & { providerName?: string }) | undefined)?.providerName || info.providerName,
+          selectedModel?.providerName || info.providerName,
           selectedModel?.name || (modelId?.includes("::") ? modelId.split("::")[1] : modelId),
         ]
           .filter(Boolean)
           .join(" · ")
       : selectedModel?.name ||
-        (agent === "codex"
-          ? modelId
+        (agent === "claude"
+          ? claudeModel(modelId)
+          : modelId
             ? modelDisplayName(modelId)
-            : ""
-          : claudeModel(modelId));
+            : "");
 
   const addFiles = (files: File[]) => {
     for (const file of files) {
@@ -2536,10 +2535,12 @@ export default function AgentSessionView({
     modes?.map((m) => agent === "codex" && m.id === "custom" ? { ...m, switchable: false } : m) ||
       (agent === "codex"
         ? CODEX_MODE_CHOICES.filter((m) => m.id !== "custom")
-        : ["manual", "acceptEdits", "plan", "auto"].map((id) => ({
-            id,
-            label: modeLabel("claude", id),
-          }))),
+        : agent === "claude"
+          ? ["manual", "acceptEdits", "plan", "auto"].map((id) => ({
+              id,
+              label: modeLabel("claude", id),
+            }))
+          : []),
     selectedModel,
   );
   // The Claude app's own names (Claude Code says "Default" where the app
@@ -2915,11 +2916,9 @@ export default function AgentSessionView({
         >
           <strong>{info.title}</strong>
           <small>
-            {(agent === "api"
-              ? [info.providerName || "API & Local", info.model].filter(Boolean)
-              : agent === "antigravity"
-                ? ["Antigravity", info.model].filter(Boolean)
-                : [...new Set([projectName(info.cwd), whereLabel(info)].filter(Boolean))]
+            {(info.providerName
+              ? [info.providerName, info.model].filter(Boolean)
+              : [...new Set([projectName(info.cwd), whereLabel(info)].filter(Boolean))]
             ).join(" · ")}
             {autoOn && !autoOn.holding && (
               <span className="as-auto-on" role="img" aria-label="Auto-continue on" title="Auto-continue on">
@@ -2967,7 +2966,7 @@ export default function AgentSessionView({
           <div className="as-details-scrim" aria-hidden="true" onClick={() => setDetails(false)} />
           <div className="as-details" role="menu" aria-label="Chat details">
             {!continuing && !automation && <div className="as-details-head">
-              {renaming !== null && (agent === "claude" || agent === "codex" || agent === "api") ? (
+              {renaming !== null ? (
                 <form
                   className="as-rename"
                   onSubmit={async (e) => {
@@ -2992,7 +2991,7 @@ export default function AgentSessionView({
                 {[info.providerName || agentLabel(agent), info.model, info.branch, projectName(info.cwd)].filter(Boolean).join(" · ")}
               </small>
             </div>}
-            {!continuing && !automation && renaming === null && (agent === "claude" || agent === "codex" || agent === "api") && (
+            {!continuing && !automation && renaming === null && (
               <button className="relay-menu-item" role="menuitem" onClick={() => setRenaming(info.title || "")}>
                 <Pencil size={18} />
                 <span className="move-item-text"><span>Rename</span></span>
@@ -3070,7 +3069,7 @@ export default function AgentSessionView({
                     <small className="relay-menu-value">{nearLimit.level === "out" ? "Out" : `${nearLimit.percent}%`}</small>
                   </button>
                 )}
-                {(agent === "claude" || agent === "codex" || agent === "api") && (
+                {(agent === "claude" || agent === "codex" || agent === "antigravity" || agent === "api") && (
                   <button
                     className="as-details-delete"
                     role="menuitem"
@@ -3371,7 +3370,7 @@ export default function AgentSessionView({
             <span className={agent === "codex" ? "as-shimmer" : ""}>
               {activity}
             </span>
-            {agent === "codex" && since > 0 && <Elapsed since={since} />}
+            {agent !== "claude" && since > 0 && <Elapsed since={since} />}
           </div>
         )}
         {!working && (
@@ -3499,7 +3498,7 @@ export default function AgentSessionView({
             agent={agent}
             text={
               outOfUsage
-                ? `Out of Codex usage${codexHealth?.resetsAt ? ` until ${resetTime(codexHealth.resetsAt, false)}` : ""}`
+                ? `Out of ${agentLabel(agent)} usage${agentHealth?.resetsAt ? ` until ${resetTime(agentHealth.resetsAt, false)}` : ""}`
                 : claudeLimit
                   ? claudeHealth?.resetsAt
                     ? `Out of Claude usage until ${resetTime(claudeHealth.resetsAt, false)}`
@@ -3508,13 +3507,13 @@ export default function AgentSessionView({
             }
             description={agent === "codex" && usageDescription ? codexLimitLine(usageDescription) || usageDescription : usageDescription}
             upgrade={
-              liveUsageLink || lastUsageLink || (outOfUsage
+              liveUsageLink || lastUsageLink || (outOfUsage && agent === "codex"
                 ? usageLink("codex", { detail: "usageLimitExceeded" })
                 : claudeLimit
                   ? usageLink("claude", { text: claudeLimit, detail: "rate_limit" })
                   : null)
             }
-            resets={outOfUsage ? codexHealth?.resetCredits || 0 : 0}
+            resets={outOfUsage && agent === "codex" ? codexHealth?.resetCredits || 0 : 0}
             resetsAt={health.find((h) => h.agent === agent)?.resetsAt ?? undefined}
             onReset={useReset}
             from={agentLabel(agent)}
@@ -3535,7 +3534,7 @@ export default function AgentSessionView({
         )}
         {nearShown && !showUsageLimit && (
           <button className={`usage-near ${nearLimit!.level}`} onClick={() => setUsageOpen(true)}>
-            {agentLabel(agent)} {nearLimit!.percent}% used
+            {nearLimit!.level === "out" && nearLimit!.label ? nearLimit!.label : agentLabel(agent)} {nearLimit!.percent}% used
             {nearLimit!.resetsAt ? ` · resets ${shortReset(nearLimit!.resetsAt)}` : ""}
           </button>
         )}
@@ -3607,82 +3606,7 @@ export default function AgentSessionView({
           />
         )}
         <SlashMenu menu={slashMenu} />
-        {picking && agent === "api" && (
-          <div className="as-api-models" role="menu" aria-label="Choose model">
-            <div className="as-api-models-head">
-              <strong>Switch provider or model</strong>
-              <button type="button" className="as-icon" aria-label="Close models" onClick={() => setPicking(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            {modelsLoading ? (
-              <p className="as-hint"><LoaderCircle size={14} className="spin" /> Loading models…</p>
-            ) : models.length > 0 ? (
-              <div className="as-api-models-list">
-                {models.map((m) => {
-                  const ext = m as AgentModel & { providerId?: string; providerName?: string; modelId?: string };
-                  const active = m.id === modelId;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      className={`as-api-model-row ${active ? "active" : ""}`}
-                      disabled={modelSaving}
-                      onClick={async () => {
-                        if (savingModel.current) return;
-                        const operation = {};
-                        const generation = readLife.generation;
-                        const current = () => readLife.active && readLife.generation === generation && savingModel.current === operation;
-                        savingModel.current = operation;
-                        readLife.settingsGeneration++;
-                        setModelSaving(true);
-                        setModelError("");
-                        try {
-                          const res = await setAgentModel(peer, initial, { model: m.id }) as { session?: AgentSession };
-                          if (!current()) return;
-                          if (res.session) setInfo((prev) => ({ ...prev, ...res.session }));
-                          else {
-                            setInfo((prev) => ({
-                              ...prev,
-                              providerId: ext.providerId || prev.providerId,
-                              providerName: ext.providerName || prev.providerName,
-                              model: ext.modelId || m.name,
-                            }));
-                          }
-                          setChoice({});
-                          setPicking(false);
-                        } catch (err) {
-                          if (current()) setModelError((err as Error).message);
-                        } finally {
-                          if (current()) {
-                            readLife.settingsGeneration++;
-                            savingModel.current = null;
-                            setModelSaving(false);
-                            if (readLife.settingsReadPending && !savingMode.current) {
-                              readLife.settingsReadPending = false;
-                              void load(false);
-                            }
-                          }
-                        }
-                      }}
-                    >
-                      <span className="as-api-model-copy">
-                        <strong>{m.name}</strong>
-                        <small>{ext.providerName || m.description}</small>
-                      </span>
-                      {active && <Check size={15} />}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="as-hint">{modelError || "No models available."}</p>
-            )}
-          </div>
-        )}
-        {picking && agent !== "api" && (
+        {picking && (
           <ModelMenu
             agent={agent}
             models={models}
@@ -3729,7 +3653,12 @@ export default function AgentSessionView({
                 if (result.applied) {
                   // Once native settings are confirmed, follow subsequent
                   // desktop/device changes instead of pinning this old pick.
-                  setInfo((previous) => ({ ...previous, ...next }));
+                  setInfo((previous) => ({
+                    ...previous, ...next,
+                    ...(result.session || {}),
+                    ...(result.model ? { model: result.model } : {}),
+                    ...(result.effort !== undefined ? { effort: result.effort } : {}),
+                  }));
                   setChoice((previous) => ({
                     ...previous,
                     ...(next.model !== undefined ? { model: undefined } : {}),
@@ -3817,16 +3746,14 @@ export default function AgentSessionView({
               } catch (error) { setProblem((error as Error).message); }
               finally { setQueueBusy(null); }
             }}
-            {...((agent === "claude" || agent === "codex") && {
-              onReorder: async (ids: string[]) => {
-                setQueueBusy("order");
-                try {
-                  await reorderQueued(peer, initial, ids);
-                  void load(false);
-                } catch (error) { setProblem((error as Error).message); throw error; }
-                finally { setQueueBusy(null); }
-              },
-            })}
+            onReorder={async (ids: string[]) => {
+              setQueueBusy("order");
+              try {
+                await reorderQueued(peer, initial, ids);
+                void load(false);
+              } catch (error) { setProblem((error as Error).message); throw error; }
+              finally { setQueueBusy(null); }
+            }}
           />
         )}
         {unsentDrafts.length > 0 && (
@@ -3852,10 +3779,10 @@ export default function AgentSessionView({
             )}
           </div>
         )}
-        {agent === "antigravity" && !agCanReply && (
-          <div className="as-ag-handoff" role="region" aria-label="Continue Antigravity conversation">
+        {!canReply && (
+          <div className="as-ag-handoff" role="region" aria-label={`Continue ${agentLabel(agent)} conversation`}>
             <div className="as-ag-handoff-copy">
-              <strong>Antigravity transcript</strong>
+              <strong>{agentLabel(agent)} transcript</strong>
               <small>Continue this conversation with full context in Codex, Claude, Venice, Ollama, or any API model.</small>
             </div>
             <button
@@ -3872,7 +3799,7 @@ export default function AgentSessionView({
             </button>
           </div>
         )}
-        {(agent !== "antigravity" || agCanReply) && (
+        {canReply && (
         <div className="as-box">
           <div className="as-field">
             {attachments.length > 0 && (
@@ -3921,7 +3848,7 @@ export default function AgentSessionView({
                 ))}
               </div>
             )}
-            {(agent === "claude" || agent === "codex" || agent === "api" || agent === "antigravity") && mentionQuery !== null && (
+            {mentionQuery !== null && (
               <MentionMenu
                 peer={peer}
                 session={initial}
@@ -3938,8 +3865,8 @@ export default function AgentSessionView({
                   field.current?.focus({ preventScroll: true });
                 }}
                 onPick={(file) => {
-                  // As each agent names a file: @path for Claude Code, the path for Codex.
-                  const next = text.replace(/@([^\s@]{0,80})$/, `${agent === "claude" ? "@" : ""}${file} `);
+                  // As each agent names a file: @path for Claude Code / Antigravity, the path for Codex.
+                  const next = text.replace(/@([^\s@]{0,80})$/, `${agent === "claude" || agent === "antigravity" ? "@" : ""}${file} `);
                   setText(next);
                   draftSync.current?.update(next);
                   field.current?.focus({ preventScroll: true });
@@ -3951,9 +3878,7 @@ export default function AgentSessionView({
               aria-label="Message"
               rows={1}
               value={text}
-              placeholder={
-                agent === "antigravity" ? "Message Antigravity…" : skin.placeholder
-              }
+              placeholder={skin.placeholder}
               onChange={(e) => { setText(e.target.value); if (!sending) draftSync.current?.update(e.target.value); }}
               onPaste={(e) => {
                 const files = [...e.clipboardData.files];
@@ -4019,7 +3944,7 @@ export default function AgentSessionView({
             />
             {/* Always in sight, as in the Claude and Codex apps: the mode
                 there and here is the same one. */}
-            {(agent === "claude" || agent === "codex") && (
+            {(!!modes?.length || agent === "claude" || agent === "codex") && (
               <button
                 ref={modeButton}
                 className={`as-mode ${agent}`}
@@ -4050,22 +3975,20 @@ export default function AgentSessionView({
             <span className="as-spacer" />
             {info.context && <ContextMeter used={info.context.used} window={info.context.window} />}
             {/* Always in sight, as both apps keep their model by the box. */}
-            {(agent === "codex" || agent === "claude" || agent === "api" || agent === "antigravity") && (
-              <button
-                className="as-model"
-                aria-expanded={picking}
-                onClick={() => {
-                  setChoosingMode(false);
-                  setPicking(!picking);
-                }}
-              >
-                <span className="as-model-name">{modelLabel || "Model"}</span>{" "}
-                {/* The chat's own level (never the catalog's default), in
-                    sight on a phone too: a change shows here (MODELS-2). */}
-                {effortShown && <span className="as-model-effort">{effortShown}</span>}
-                <ChevronDown size={14} />
-              </button>
-            )}
+            <button
+              className="as-model"
+              aria-expanded={picking}
+              onClick={() => {
+                setChoosingMode(false);
+                setPicking(!picking);
+              }}
+            >
+              <span className="as-model-name">{modelLabel || "Model"}</span>{" "}
+              {/* The chat's own level (never the catalog's default), in
+                  sight on a phone too: a change shows here (MODELS-2). */}
+              {effortShown && <span className="as-model-effort">{effortShown}</span>}
+              <ChevronDown size={14} />
+            </button>
             {/* Voice: tap to record, tap again for its words in the box. */}
             {memo.state === "recording" && (
               <button className="as-icon" aria-label="Discard memo" onClick={memo.cancel}>

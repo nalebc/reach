@@ -515,63 +515,6 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.as-api-models {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 280px;
-  margin-bottom: 8px;
-  padding: 10px;
-  border-radius: var(--r-md);
-  border: 1px solid rgb(255 255 255 / 0.12);
-  background: rgb(18 22 21 / 0.98);
-  overflow-y: auto;
-}
-.as-api-models-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  padding: 0 4px 4px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
-}
-.as-api-models-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.as-api-model-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid transparent;
-  background: rgb(255 255 255 / 0.03);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.as-api-model-row.active {
-  border-color: rgb(185 239 212 / 0.35);
-  background: rgb(185 239 212 / 0.1);
-}
-.as-api-model-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.as-api-model-copy strong {
-  font-size: 13px;
-  font-weight: 600;
-}
-.as-api-model-copy small {
-  font-size: 11.5px;
-  color: var(--muted, #94a3a0);
-}
 .as-ag-handoff {
   display: flex;
   align-items: center;

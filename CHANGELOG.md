@@ -8,6 +8,9 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+- Unified direct chat providers (Antigravity / Gemini and API/Local models) onto a shared adapter and durable turn-queue layer so queuing, reordering, editing, model/effort selection, modes, file mentions, and usage reporting behave consistently across all providers.
+- Antigravity (Gemini) chats now apply effort changes immediately to queued and upcoming turns, persist model/effort/mode/archive preferences across restarts, report account usage windows and exhausted-quota alerts, and support `@` file search, chat mentions, renaming, and deleting.
+
 ## [0.6.5] — 2026-12-16
 
 - Home now combines recent chats and terminals, with one Inbox for requests. Mobile shortcuts leave out destinations already in the bottom bar.

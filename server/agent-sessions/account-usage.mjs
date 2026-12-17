@@ -78,3 +78,113 @@ export function createClaudeAccountUsage({ run = exec, fetcher = fetch, read = f
     return pending;
   };
 }
+
+function antigravityGroupShortName(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return '';
+  if (/^gemini\b/i.test(raw)) return 'Gemini';
+  if (/^claude\s+and\s+gpt\b/i.test(raw)) return 'Claude & GPT';
+  return raw.replace(/\s+models?$/i, '').trim();
+}
+
+function antigravityWindowPeriod(bucket) {
+  const win = String(bucket?.window || '').toLowerCase();
+  if (win === '5h') return '5 hours';
+  if (win === 'weekly') return 'Weekly';
+  if (win === 'daily') return 'Daily';
+  const name = String(bucket?.name || '').replace(/\s*limit\s*remaining\s*$/i, '').trim();
+  if (/five\s+hour/i.test(name)) return '5 hours';
+  if (/weekly/i.test(name)) return 'Weekly';
+  return name || 'Usage';
+}
+
+export function antigravityUsage(data, now = Date.now()) {
+  if (!data || typeof data !== 'object') {
+    return { available: false, windows: [], error: 'Antigravity usage could not be read.' };
+  }
+  const groups = Array.isArray(data?.command?.data?.groups)
+    ? data.command.data.groups
+    : Array.isArray(data?.groups)
+      ? data.groups
+      : [];
+  const windows = [];
+  for (let gi = 0; gi < groups.length; gi++) {
+    const group = groups[gi];
+    if (!group || typeof group !== 'object') continue;
+    const groupName = antigravityGroupShortName(group.name);
+    const isPrimary = gi === 0 || /^gemini\b/i.test(String(group.name || ''));
+    const buckets = Array.isArray(group.buckets) ? group.buckets : [];
+    for (let bi = 0; bi < buckets.length; bi++) {
+      const b = buckets[bi];
+      if (!b || typeof b !== 'object') continue;
+      const remaining = typeof b.remaining_fraction === 'number' && Number.isFinite(b.remaining_fraction) && b.remaining_fraction >= 0 && b.remaining_fraction <= 1
+        ? b.remaining_fraction
+        : null;
+      if (remaining === null) continue;
+      const usedPercent = Math.max(0, Math.min(100, Math.round((1 - remaining) * 1000) / 10));
+      const period = antigravityWindowPeriod(b);
+      windows.push({
+        id: String(b.id || `antigravity:${gi}:${bi}`),
+        label: groupName ? `${groupName} · ${period}` : period,
+        usedPercent,
+        resetsAt: b.reset_time ? date(b.reset_time) : null,
+        severity: severity(usedPercent),
+        ...(!isPrimary ? { scoped: true } : {}),
+      });
+    }
+  }
+  if (!windows.length) {
+    return { available: false, windows: [], error: 'Antigravity usage could not be read.' };
+  }
+  return { available: true, windows, updatedAt: now };
+}
+
+export function createAntigravityAccountUsage({
+  resolveCli,
+  run = exec,
+  env = process.env,
+  now = Date.now,
+} = {}) {
+  let cached = null;
+  let pending = null;
+  let checked = 0;
+  return async ({ fresh = false } = {}) => {
+    if (!fresh && cached && now() - checked < 60000) return cached;
+    if (pending) return pending;
+    pending = (async () => {
+      try {
+        const cli = typeof resolveCli === 'function' ? await resolveCli() : null;
+        if (!cli) {
+          cached = { available: false, windows: [], error: 'Antigravity CLI (agy) is not installed.' };
+          return cached;
+        }
+        const { stdout } = await run(cli, ['usage', '--json'], { timeout: 10000, maxBuffer: 1024 * 1024, env });
+        const raw = String(stdout || '').trim();
+        const jsonStart = raw.indexOf('{');
+        const parsed = jsonStart >= 0 ? JSON.parse(raw.slice(jsonStart)) : null;
+        if (parsed?.status && parsed.status !== 'SUCCESS' && !parsed?.command?.data?.groups?.length) {
+          const msg = String(parsed.error || '');
+          const signedOut = /sign\s*in|log\s*in|unauthenticated|auth/i.test(msg);
+          throw Object.assign(new Error('unavailable'), { signedOut });
+        }
+        cached = antigravityUsage(parsed, now());
+      } catch (e) {
+        const kept = (cached?.windows || []).filter((w) => !w.resetsAt || w.resetsAt > now());
+        cached = {
+          ...(cached || {}),
+          windows: kept,
+          available: false,
+          ...(e?.signedOut ? { signedOut: true } : {}),
+          error: e?.signedOut
+            ? 'Antigravity is signed out. Run `agy login` on this computer to refresh usage.'
+            : 'Antigravity usage could not be refreshed. Run `agy usage` to check your account.',
+        };
+      } finally {
+        checked = now();
+        pending = null;
+      }
+      return cached;
+    })();
+    return pending;
+  };
+}

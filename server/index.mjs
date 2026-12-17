@@ -1,3 +1,4 @@
+import { adapterHealth, apiAdapter, registerChats } from "./chat-providers/adapters.mjs";
 import { browserAgentRoutes } from "./browser-agents.mjs";
 import { REACH_VERSION } from "./reach-version.mjs";
 import { createBrowserOperationCoordinator } from "./browser-operation-coordinator.mjs";
@@ -139,7 +140,8 @@ import { Jobs } from "./jobs.mjs";
 import { createWindowsSandbox, windowsJobSandbox, windowsShellRunner, createWindowsGrantLedger, windowsRevoker } from "./windows-sandbox.mjs";
 import { Codex } from "./codex.mjs";
 import { createAgentSessions } from "./agent-sessions/index.mjs";
-import { createAntigravitySessions, wholeChat } from "./agent-sessions/antigravity.mjs";
+import { createAntigravitySessions } from "./agent-sessions/antigravity.mjs";
+import { createFileSearch } from "./agent-sessions/file-search.mjs";
 import { createChatProviders } from "./chat-providers/registry.mjs";
 import { createApiChats } from "./chat-providers/sessions.mjs";
 import { SWITCHABLE_MODES } from "./agent-sessions/claude-host.mjs";
@@ -576,21 +578,6 @@ export async function createReach(overrides = {}) {
         throw fail(403, "The coding task's project changed. Start a new task in a shared folder.");
     },
   });
-  const agentSessions =
-    overrides.agentSessions ||
-    (overrides.agentSessionsFactory || createAgentSessions)({
-      dataDir: config.dataDir,
-      desktopAutomation,
-      keepOut: (agent, id) => !!teams?.inTeam(agent, id) || codingTasks.ownsSession(agent, id),
-      recoveryAllowed: (agent, id) => !codingTasks.ownsSession(agent, id),
-      teamExtras: (agent, id) => teams?.leadExtras(agent, id) || null,
-      // Antigravity and API chats fork into Codex and Claude Code natively
-      // (read when a fork runs, after both exist below).
-      sources: {
-        antigravity: { history: async (id) => wholeChat(antigravitySessions, id) },
-        api: { history: async (id) => wholeChat(apiChats, id) },
-      },
-    });
   const chatProviders =
     overrides.chatProviders ||
     createChatProviders({
@@ -600,7 +587,7 @@ export async function createReach(overrides = {}) {
   // Tests never read (or run) the owner's own Antigravity chats.
   const antigravitySessions =
     overrides.antigravitySessions ||
-    createAntigravitySessions(process.env.NODE_TEST_CONTEXT ? { home: path.resolve("/", "reach-no-antigravity"), roots: [], agyBin: "" } : {});
+    createAntigravitySessions(process.env.NODE_TEST_CONTEXT ? { home: path.resolve("/", "reach-no-antigravity"), roots: [], agyBin: "" } : { settingsFile: path.join(config.dataDir, "antigravity-settings.json") });
   const apiChats =
     overrides.apiChats ||
     createApiChats({
@@ -619,6 +606,31 @@ export async function createReach(overrides = {}) {
       },
       ...(overrides.chatProviderFetch ? { fetchImpl: overrides.chatProviderFetch } : {}),
     });
+  const { adapters, turns, sources } = registerChats({
+    api: apiAdapter(apiChats, chatProviders),
+    antigravity: antigravitySessions,
+  }, process.env.NODE_TEST_CONTEXT ? null : config.dataDir);
+  const agentSessions =
+    overrides.agentSessions ||
+    (overrides.agentSessionsFactory || createAgentSessions)({
+      dataDir: config.dataDir,
+      desktopAutomation,
+      keepOut: (agent, id) => !!teams?.inTeam(agent, id) || codingTasks.ownsSession(agent, id),
+      recoveryAllowed: (agent, id) => !codingTasks.ownsSession(agent, id),
+      teamExtras: (agent, id) => teams?.leadExtras(agent, id) || null,
+      sources,
+    });
+  const queueFor = agent => turns.get(agent) || agentSessions;
+  const readChat = (agent, id, options) => adapters.has(agent)
+    ? adapters.get(agent).read(id, options)
+    : agentSessions.read(agent, id, options);
+  const extraChats = () => [...adapters.values()].flatMap(adapter => adapter.list());
+  const allSessionsList = async () => {
+    const base = await agentSessions.list();
+    return { ...base, sessions: [...(base?.sessions || []), ...extraChats()] };
+  };
+  const adapterFileSearch = createFileSearch();
+  let adapterListRevision = 0;
   // Find sessions as soon as Reach runs, not when the Chat tab opens. Tests
   // (node --test) never reach for the real agents.
   if (!overrides.agentSessions && !process.env.NODE_TEST_CONTEXT)
@@ -807,7 +819,7 @@ export async function createReach(overrides = {}) {
   // live state every few seconds; that's how "open" is known here.
   const chatOpenAt = new Map();
   const doneWatch = createDoneWatch({
-    list: () => agentSessions.list(),
+    list: allSessionsList,
     notify,
     watching: (agent, id) => {
       return isOutcomeTask(workflows.list(), agent, id) ||
@@ -815,16 +827,20 @@ export async function createReach(overrides = {}) {
     },
     // The last thing the agent said (the list's preview can be your prompt).
     reply: async (agent, id) => {
-      const read = agentSessions.read(agent, id, { limit: 30 });
+      const read = Promise.resolve().then(() => readChat(agent, id, { limit: 30 }));
       const { items = [] } = await Promise.race([read, new Promise((_, no) => setTimeout(no, 3000).unref?.())]);
       return items.findLast((item) => item.role === "assistant" && item.kind === "text" && item.text?.trim())?.text || "";
     },
   });
   // On every change of the chat list (its timer is only the slow fallback).
   agentSessions.onListChange?.(() => void doneWatch.look());
+  const chatHealth = async options => {
+    const base = await agentSessions.health(options);
+    return adapterHealth(adapters, base, agentName, options);
+  };
   // "Notify me when it's back", for an agent out of usage (usage-watch.mjs).
   const usageWatch = createUsageWatch({
-    health: () => agentSessions.health({ fresh: true }),
+    health: () => chatHealth({ fresh: true }),
     notify,
     file: process.env.NODE_TEST_CONTEXT ? null : path.join(config.dataDir, "usage-watch.json"),
     ...overrides.usageWatch,
@@ -839,10 +855,10 @@ export async function createReach(overrides = {}) {
     overrides.journal ||
     createJournal({ file: process.env.NODE_TEST_CONTEXT ? null : path.join(config.dataDir, "agent-journal.json") });
   const turnWatch = createTurnWatch({
-    list: () => agentSessions.list(),
+    list: allSessionsList,
     read: (agent, id) =>
       Promise.race([
-        agentSessions.read(agent, id, { limit: 60 }),
+        Promise.resolve().then(() => readChat(agent, id, { limit: 60 })),
         new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 5000).unref?.()),
       ]),
     onEnded: ({ session: s, outcome }) => {
@@ -861,6 +877,15 @@ export async function createReach(overrides = {}) {
     },
   });
   agentSessions.onListChange?.(() => void turnWatch.look());
+  for (const adapter of adapters.values()) {
+    const sub = adapter.onChange || adapter.onListChange;
+    sub?.(() => {
+      adapterListRevision++;
+      void doneWatch.look();
+      void turnWatch.look();
+      for (const nudge of presenceNudges) nudge();
+    });
+  }
   // Relays and second opinions (agent-sessions/relays.mjs): what one agent
   // did goes on to another, as set up from the phone. When a step sends, the
   // phone that set it up must still be one of your approved devices, and
@@ -4184,9 +4209,7 @@ export async function createReach(overrides = {}) {
   });
   app.get("/api/sessions", async (req, res) => {
     const base = await agentSessions.list({ fresh: req.query.fresh === "1" });
-    const direct = apiChats.list();
-    const ag = antigravitySessions.list();
-    const extra = [...direct, ...ag];
+    const extra = extraChats();
     const sessions = extra.length
       ? [...(base.sessions || []), ...extra].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       : base.sessions;
@@ -4199,27 +4222,11 @@ export async function createReach(overrides = {}) {
     });
   });
   app.get("/api/sessions/health", async (req, res) => {
-    const agCli = antigravitySessions.hasCli?.() === true;
-    const hasAntigravity = agCli || antigravitySessions.list().length > 0;
-    const baseAgents = (await agentSessions.health({ fresh: req.query.fresh === "1" })).map((a) => ({
+    const baseAgents = (await chatHealth({ fresh: req.query.fresh === "1" })).map(a => ({
       ...a,
-      ...(a.agent === "antigravity" && (a.installed || hasAntigravity)
-        ? { installed: true, signedIn: true, usable: true, supported: true, canReply: agCli }
-        : {}),
       ...(savings.totals(a.agent).tokens ? { savings: savings.totals(a.agent) } : {}),
       ...(usageWatch.has(a.agent) ? { notifyWhenBack: true } : {}),
     }));
-    if (hasAntigravity && !baseAgents.some((a) => a.agent === "antigravity")) {
-      baseAgents.push({
-        agent: "antigravity",
-        name: "Antigravity",
-        installed: true,
-        signedIn: true,
-        usable: true,
-        supported: true,
-        canReply: agCli,
-      });
-    }
     return res.json({
       agents: baseAgents,
       // No team bridge open on Windows (team-bridge.mjs: its pipe, or the
@@ -4232,12 +4239,12 @@ export async function createReach(overrides = {}) {
   // Ask (or stop asking) for one notification when an agent's limit is back.
   app.post("/api/sessions/usage-watch", async (req, res) => {
     const agent = req.body?.agent;
-    if (!["claude", "codex"].includes(agent)) throw fail(400, "Choose an agent.");
+    if (!["claude", "codex"].includes(agent) && !adapters.get(agent)?.usage) throw fail(400, "Choose an agent.");
     if (req.body?.on === false) {
       usageWatch.remove(agent);
       return res.json({ watching: false });
     }
-    const current = (await agentSessions.health({ fresh: true })).find((h) => h.agent === agent);
+    const current = (await chatHealth({ fresh: true })).find((h) => h.agent === agent);
     if (!current?.signedIn) throw fail(409, "Sign in to this agent first.");
     usageWatch.add(agent, { session: req.body?.session, resetsAt: current.resetsAt });
     // Already back on the Mac: the look sends it now.
@@ -4308,17 +4315,16 @@ export async function createReach(overrides = {}) {
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
     const found = await search.search(q);
     const { sessions = [] } = await agentSessions.list();
-    const direct = apiChats.list();
-    const ag = antigravitySessions.list();
-    const allSessions = [...sessions, ...direct, ...ag];
+    const extra = extraChats();
+    const allSessions = [...sessions, ...extra];
     const named = new Map(allSessions.map((s) => [`${s.agent}:${s.id}`, s]));
     const extraHits = [];
     const needle = q.trim().toLowerCase();
     if (needle.length >= 2) {
-      for (const s of [...direct, ...ag]) {
+      for (const s of extra) {
         if (s.archived) continue;
         try {
-          const page = s.agent === "api" ? apiChats.read(s.id, { limit: 120 }) : antigravitySessions.read(s.id, { limit: 120 });
+          const page = await readChat(s.agent, s.id, { limit: 120 });
           for (const item of page.items || []) {
             if (item.kind !== "text" || !item.text) continue;
             const idx = item.text.toLowerCase().indexOf(needle);
@@ -4552,26 +4558,9 @@ export async function createReach(overrides = {}) {
   app.get("/api/sessions/:agent/:id", async (req, res) => {
     const before =
       typeof req.query.before === "string" ? req.query.before : null;
-    if (req.params.agent === "api") {
-      const page = apiChats.read(req.params.id, {
-        limit: Number(req.query.limit) || 200,
-        before,
-      });
-      if (before) return res.json(page);
-      return versioned(req, res, page);
-    }
-    if (req.params.agent === "antigravity") {
-      const page = antigravitySessions.read(req.params.id, {
-        limit: Number(req.query.limit) || 200,
-        before,
-      });
-      if (before) return res.json(page);
-      return versioned(req, res, page);
-    }
-    const page = await agentSessions.read(req.params.agent, req.params.id, {
+    const page = await readChat(req.params.agent, req.params.id, {
       limit: Number(req.query.limit) || 200,
-      before,
-      cursor: before,
+      before, cursor: before,
     });
     if (before) res.json(page);
     else versioned(req, res, page);
@@ -4654,9 +4643,11 @@ export async function createReach(overrides = {}) {
     codex: isCodexMode,
     claude: (mode) => /^[A-Za-z][\w-]{0,40}$/.test(mode),
   };
-  const withFiles = (text, files, agent) =>
-    files.length ? [text.trim(), files.map((f) => (agent === "claude" ? `@${f}` : f)).join("\n")].filter(Boolean).join("\n\n") : text;
-  const turnOptions = (body, agent) => {
+  const withFiles = (text, files, agentOrPrefix) => {
+    const prefix = agentOrPrefix === "@" || agentOrPrefix === "claude" || agentOrPrefix === "antigravity" ? "@" : "";
+    return files.length ? [text.trim(), files.map((f) => `${prefix}${f}`).join("\n")].filter(Boolean).join("\n\n") : text;
+  };
+  const turnOptions = (body, agent, filePrefix) => {
     if (body.model !== undefined && body.model !== null && !MODEL.test(body.model))
       throw fail(400, "Unknown model.");
     if (body.effort !== undefined && body.effort !== null && !(typeof body.effort === "string" && EFFORT.test(body.effort)))
@@ -4668,8 +4659,8 @@ export async function createReach(overrides = {}) {
       throw fail(400, "Unknown speed.");
     return {
       // Files attached go as their paths, as each agent's composer names a
-      // file: @path for Claude Code, the path for Codex.
-      text: withFiles(typeof body.text === "string" ? body.text : "", agentFiles.paths(body.files), agent || body.agent),
+      // file: @path for Claude Code / Antigravity, the path for Codex.
+      text: withFiles(typeof body.text === "string" ? body.text : "", agentFiles.paths(body.files), filePrefix ?? (agent || body.agent)),
       images: agentImages.paths(body.images),
       model: body.model || undefined,
       effort: body.effort || undefined,
@@ -4700,8 +4691,8 @@ export async function createReach(overrides = {}) {
   // Slash commands the agent offers after "/" in its composer.
   // With a chat's id: that chat's (its folder's skills and commands).
   app.get("/api/sessions/commands", async (req, res) => {
-    if (req.query.agent === "api" || req.query.agent === "antigravity")
-      return res.json({ commands: [] });
+    if (adapters.has(req.query.agent))
+      return res.json({ commands: await adapters.get(req.query.agent).commands?.(req.query.id) || [] });
     return res.json({
       commands: await agentSessions.commands(
         req.query.agent === "claude" ? "claude" : "codex",
@@ -4720,7 +4711,7 @@ export async function createReach(overrides = {}) {
   // The agents' real logos from the apps on this Mac, sent once per version.
   // Only fixed brand icons; no paths, credentials or workspace content.
   app.get("/notification-icons/:name.png", async (req, res) => {
-    if (!["codex", "claude", "agent", "mac"].includes(req.params.name))
+    if (!["codex", "claude", "antigravity", "agent", "mac"].includes(req.params.name))
       return res.sendStatus(404);
     const { logos = {} } = await agentSessions.logos().catch(() => ({}));
     const icon = logos[req.params.name === "mac" ? "macos" : req.params.name];
@@ -4737,36 +4728,8 @@ export async function createReach(overrides = {}) {
     );
   });
   app.get("/api/sessions/models", async (req, res) => {
-    if (req.query.agent === "antigravity") {
-      return res.json(
-        antigravitySessions.models
-          ? await antigravitySessions.models({ refresh: req.query.refresh === "1" })
-          : { models: [], mode: null },
-      );
-    }
-    if (req.query.agent === "api") {
-      const providers = await chatProviders.list({
-        discover: true,
-        refresh: req.query.refresh === "1",
-      });
-      const models = providers
-        .filter((p) => p.configured || p.reachable)
-        .flatMap((p) =>
-          (p.models || []).map((m) => ({
-            id: `${p.id}::${m.id}`,
-            modelId: m.id,
-            providerId: p.id,
-            providerName: p.name,
-            providerKind: p.kind,
-            name: m.name || m.id,
-            description: m.description ? `${p.name} · ${m.description}` : p.name,
-            isDefault: false,
-            efforts: [],
-            defaultEffort: null,
-          })),
-        );
-      return res.json({ models, mode: null });
-    }
+    const adapter = adapters.get(req.query.agent);
+    if (adapter?.models) return res.json(await adapter.models({ refresh: req.query.refresh === "1" }));
     return res.json(
       await agentSessions.models(
         req.query.agent === "claude" ? "claude" : "codex",
@@ -4834,9 +4797,18 @@ export async function createReach(overrides = {}) {
     }
   });
   // Files in a chat's folder, for "@" in its composer.
-  app.get("/api/sessions/:agent/:id/files", async (req, res) =>
-    res.json({ files: await agentSessions.findFiles(req.params.agent, req.params.id, typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "") }),
-  );
+  app.get("/api/sessions/:agent/:id/files", async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
+    const adapter = adapters.get(req.params.agent);
+    if (adapter) {
+      if (adapter.findFiles) return res.json({ files: await adapter.findFiles(req.params.id, q) });
+      if (!adapter.fileMentionPrefix) return res.json({ files: [] });
+      const page = await Promise.resolve().then(() => adapter.read(req.params.id, { limit: 1 })).catch(() => null);
+      const cwd = page?.session?.cwd && fs.existsSync(page.session.cwd) ? page.session.cwd : os.homedir();
+      return res.json({ files: await adapterFileSearch.search(cwd, q) });
+    }
+    res.json({ files: await agentSessions.findFiles(req.params.agent, req.params.id, q) });
+  });
   app.post(
     "/api/sessions/images",
     imageUpload.single("file"),
@@ -4848,33 +4820,18 @@ export async function createReach(overrides = {}) {
   app.post("/api/sessions", async (req, res) => {
     const body = req.body || {};
     const agent = String(body.agent || "");
-    if (agent === "api") {
-      const started = apiChats.start({
-        providerId: body.providerId,
-        model: body.model,
-        text: body.text,
-        images: Array.isArray(body.images) ? body.images : [],
-        systemPrompt: body.systemPrompt,
-        temperature: body.temperature,
-        veniceWebSearch: body.veniceWebSearch === true,
-      });
-      record("session", `Started a ${started.session.providerName || "API"} chat from Reach`);
-      return res.json({ threadId: started.session.id, turnId: null, session: started.session });
-    }
-    if (agent === "antigravity") {
-      const options = turnOptions(body);
-      const cwd = body.cwd ? sessionFolder(body.cwd) : os.homedir();
-      const started = await antigravitySessions.start({
-        text: options.text,
-        cwd,
-        model: options.model,
-        effort: options.effort,
-        mode: typeof body.mode === "string" && ["auto", "accept-edits", "plan"].includes(body.mode) ? body.mode : "auto",
-        images: options.images,
+    const adapter = adapters.get(agent);
+    if (adapter) {
+      const preparedText = withFiles(typeof body.text === "string" ? body.text : "", agentFiles.paths(body.files), adapter.fileMentionPrefix || "");
+      const options = adapter.prepare ? adapter.prepare({ ...body, text: preparedText }) : {
+        ...turnOptions(body, undefined, adapter.fileMentionPrefix || ""),
+        cwd: body.cwd ? sessionFolder(body.cwd) : os.homedir(),
+        mode: adapter.normalizeMode?.(body.mode) || "auto",
         title: typeof body.name === "string" ? body.name.slice(0, 120) : undefined,
-      });
-      record("session", "Started an Antigravity session from Reach");
-      return res.json(started);
+      };
+      const started = await adapter.start(options);
+      record("session", `Started a ${started.session?.providerName || agentLabel(agent)} chat from Reach`);
+      return res.json({ threadId: started.session?.id, turnId: null, ...started });
     }
     // Each agent's own permission modes: the Codex app's menu (sent exactly
     // as the app sends it) or Claude Code's --permission-mode choices.
@@ -4905,72 +4862,31 @@ export async function createReach(overrides = {}) {
     for (const chat of value) {
       const agent = String(chat?.agent || "");
       const id = String(chat?.id || "");
-      if (!["codex", "claude", "api", "antigravity"].includes(agent) || !/^[\w-]{1,80}$/.test(id) || (agent === here.agent && id === here.id))
+      if ((!adapters.has(agent) && !["codex", "claude"].includes(agent)) || !/^[\w-]{1,80}$/.test(id) || (agent === here.agent && id === here.id))
         throw fail(400, "Unknown chat.");
-      const page =
-        agent === "api"
-          ? apiChats.read(id, { limit: 200 })
-          : agent === "antigravity"
-            ? antigravitySessions.read(id, { limit: 200 })
-            : await agentSessions.read(agent, id, { limit: 200 });
+      const page = await readChat(agent, id, { limit: 200 });
       blocks.push(mentionBlock({ from: page.session?.providerName || agentName(agent), title: page.session?.title || "", cwd: page.session?.cwd || "", items: page.items || [] }));
     }
     return blocks;
   };
   app.post("/api/sessions/:agent/:id/messages", async (req, res) => {
     const { agent, id } = req.params;
-    if (agent === "api") {
-      const body = req.body || {};
-      let providerId = typeof body.providerId === "string" ? body.providerId : undefined;
-      let model = typeof body.model === "string" ? body.model : undefined;
-      if (model && model.includes("::") && !providerId) {
-        const idx = model.indexOf("::");
-        providerId = model.slice(0, idx);
-        model = model.slice(idx + 2);
-      }
-      const chats = await mentioned(body.chats, req.params);
-      const text = chats.length ? withMentions(typeof body.text === "string" ? body.text : "", chats) : body.text;
-      const sent = apiChats.send(id, {
-        text,
-        images: Array.isArray(body.images) ? body.images : [],
-        providerId,
-        model,
-        systemPrompt: body.systemPrompt,
-        temperature: body.temperature,
-        veniceWebSearch: typeof body.veniceWebSearch === "boolean" ? body.veniceWebSearch : undefined,
-      });
-      record("session", `Sent a message to ${sent.session.providerName || "API"} chat`);
-      return res.json(sent);
-    }
-    if (agent === "antigravity") {
-      const { fresh, repeated } = imageRepeats.split(agent, id, req.body?.images);
-      const options = turnOptions({ ...(req.body || {}), images: fresh });
-      const repeatFiles = agentImages.paths(repeated);
-      const chats = await mentioned(req.body?.chats, req.params);
-      let promptText = options.text;
-      if (chats.length) promptText = withMentions(promptText, chats);
-      const note = repeatFiles.length ? repeatNote(repeatFiles) : "";
-      if (note) promptText = `${note}\n\n${promptText}`;
-      const sent = await antigravitySessions.send(id, {
-        text: promptText,
-        model: options.model,
-        effort: options.effort,
-        mode: typeof req.body?.mode === "string" && ["auto", "accept-edits", "plan"].includes(req.body.mode) ? req.body.mode : undefined,
-        images: options.images,
-      });
-      imageRepeats.add(agent, id, Array.isArray(fresh) ? fresh : []);
-      record("session", "Sent a message to Antigravity");
-      return res.json(sent);
-    }
-    const { fresh, repeated } = imageRepeats.split(agent, id, req.body?.images);
-    const options = turnOptions({ ...(req.body || {}), images: fresh }, agent);
+    const adapter = adapters.get(agent);
+    const body = req.body || {};
+    const { fresh, repeated } = adapter?.prepare ? { fresh: [], repeated: [] } : imageRepeats.split(agent, id, body.images);
+    const preparedText = adapter?.prepare ? withFiles(typeof body.text === "string" ? body.text : "", agentFiles.paths(body.files), adapter.fileMentionPrefix || "") : null;
+    const options = adapter?.prepare
+      ? adapter.prepare({ ...body, text: preparedText })
+      : turnOptions({ ...body, images: fresh }, adapter ? undefined : agent, adapter ? (adapter.fileMentionPrefix || "") : undefined);
     const repeatFiles = agentImages.paths(repeated);
     const chats = await mentioned(req.body?.chats, req.params);
     if (chats.length) options.text = withMentions(options.text, chats);
     // Outermost, so every reader of the message strips it (message-text.mjs).
     const note = repeatFiles.length ? repeatNote(repeatFiles) : "";
     if (note) options.text = `${note}\n\n${options.text}`;
-    const result = await agentSessions.send(
+    const result = turns.has(agent) ? await turns.get(agent).send(id, {
+      ...options, mode: adapter.normalizeMode?.(body.mode),
+    }) : await agentSessions.send(
       req.params.agent,
       req.params.id,
       {
@@ -5029,14 +4945,10 @@ export async function createReach(overrides = {}) {
   app.post("/api/sessions/:agent/:id/archive", async (req, res) => {
     macOwner(req);
     const archived = req.body?.archived !== false;
-    if (req.params.agent === "api") {
-      const done = apiChats.archive(req.params.id, archived);
-      record("session", `${archived ? "Archived" : "Unarchived"} an API chat`);
-      return res.json({ archived, ...done });
-    }
-    if (req.params.agent === "antigravity" && antigravitySessions.archive) {
-      const done = antigravitySessions.archive(req.params.id, archived);
-      record("session", `${archived ? "Archived" : "Unarchived"} an Antigravity chat`);
+    const adapter = adapters.get(req.params.agent);
+    if (adapter) {
+      const done = await adapter.archive(req.params.id, archived);
+      record("session", `${archived ? "Archived" : "Unarchived"} a ${agentLabel(req.params.agent)} chat`);
       return res.json({ archived, ...done });
     }
     const done = await agentSessions.archive(req.params.agent, req.params.id, { archived });
@@ -5044,8 +4956,8 @@ export async function createReach(overrides = {}) {
     res.json(done);
   });
   app.post("/api/sessions/:agent/:id/stop", async (req, res) => {
-    if (req.params.agent === "api") return res.json(apiChats.stop(req.params.id));
-    if (req.params.agent === "antigravity" && antigravitySessions.stop) return res.json(antigravitySessions.stop(req.params.id));
+    const adapter = adapters.get(req.params.agent);
+    if (adapter) return res.json(await adapter.stop(req.params.id));
     return res.json(await agentSessions.stop(req.params.agent, req.params.id));
   });
   // Continue a chat with the other agent or any API/Local provider
@@ -5057,15 +4969,10 @@ export async function createReach(overrides = {}) {
     // Into Antigravity or an API chat: a new chat there with the history.
     // From them into Codex or Claude Code: the native fork below
     // (agentSessions' sources), like any other chat.
-    const isDirectTarget = to === "api" || to.startsWith("api:") || to === "antigravity";
-
-    if (isDirectTarget) {
-      const sourcePage =
-        agent === "api"
-          ? apiChats.read(id, { limit: 500 })
-          : agent === "antigravity"
-            ? antigravitySessions.read(id, { limit: 500 })
-            : await agentSessions.read(agent, id, { limit: 500 });
+    const [target, ...connection] = to.split(":");
+    const destination = adapters.get(target);
+    if (destination && (!connection.length || destination.importHistory)) {
+      const sourcePage = await readChat(agent, id, { limit: 500 });
       // "Fork from this message": the chat up to it, not its latest.
       const through = req.body?.through;
       if (through != null) {
@@ -5075,7 +4982,7 @@ export async function createReach(overrides = {}) {
         sourcePage.items = sourcePage.items.slice(0, point + 1);
       }
 
-      if (to === "antigravity") {
+      if (!destination.importHistory) {
         const transcript = (sourcePage.items || [])
           .filter((i) => (i.role === "user" || i.role === "assistant") && i.kind === "text" && i.text)
           .slice(-24)
@@ -5094,7 +5001,7 @@ export async function createReach(overrides = {}) {
         const priorItems = (sourcePage.items || [])
           .filter((i) => (i.role === "user" || i.role === "assistant") && i.kind === "text" && i.text)
           .slice(-24);
-        const started = await antigravitySessions.start({
+        const started = await destination.start({
           text: prompt,
           ...(followUp ? { displayUserText: followUp, priorItems } : {}),
           cwd: targetCwd,
@@ -5102,34 +5009,24 @@ export async function createReach(overrides = {}) {
           effort: typeof req.body?.effort === "string" && EFFORT.test(req.body.effort) ? req.body.effort : undefined,
           title: sourcePage.session?.title ? String(sourcePage.session.title).slice(0, 120) : undefined,
         });
-        record("session", `${fork ? "Forked" : "Continued"} a chat in Antigravity`);
-        return { agent: "antigravity", id: started.threadId, resumed: true };
+        record("session", `${fork ? "Forked" : "Continued"} a chat in ${agentLabel(target)}`);
+        return { agent: target, id: started.threadId, resumed: true };
       }
 
-      if (to === "api" || to.startsWith("api:")) {
-        const providerId =
-          typeof req.body?.providerId === "string" && req.body.providerId
-            ? req.body.providerId
-            : to.startsWith("api:")
-              ? to.slice(4)
-              : "";
-        let model = typeof req.body?.model === "string" ? req.body.model : "";
-        if (!model && providerId) {
-          const modelsRes = await chatProviders.listModels(providerId).catch(() => ({ models: [] }));
-          model = modelsRes.models?.[0]?.id || chatProviders.getInternal(providerId)?.defaultModel || "";
-        }
-        const moved = apiChats.importHistory({
-          title: sourcePage.session?.title || "",
-          fromAgent: agent,
-          fromId: id,
-          items: sourcePage.items || [],
-          providerId,
-          model,
-          resume,
-        });
-        record("session", `${fork ? "Forked" : "Continued"} a chat in ${moved.session.providerName || "API"}`);
-        return moved;
-      }
+      const providerId = typeof req.body?.providerId === "string" && req.body.providerId
+        ? req.body.providerId : connection.join(":");
+      const model = typeof req.body?.model === "string" ? req.body.model : "";
+      const moved = await destination.importHistory({
+        title: sourcePage.session?.title || "",
+        fromAgent: agent,
+        fromId: id,
+        items: sourcePage.items || [],
+        providerId,
+        model,
+        resume,
+      });
+      record("session", `${fork ? "Forked" : "Continued"} a chat in ${moved.session.providerName || agentLabel(target)}`);
+      return moved;
     }
     return null;
   };
@@ -5157,42 +5054,18 @@ export async function createReach(overrides = {}) {
     const text = req.body?.text;
     if (typeof text !== "string" || text.length > 32000 || text.includes("\0"))
       throw fail(400, "Invalid draft.");
+    const adapter = adapters.get(req.params.agent);
+    if (adapter) {
+      return res.json(adapter.draft ? await adapter.draft(req.params.id, { text, owner: req.client.id }) : { synced: false, supported: false });
+    }
     res.json(await agentSessions.draft(req.params.agent, req.params.id, { text, owner: req.client.id }));
   });
   // A permission mode picked on the phone, picked in the Claude app too: the
   // owner's call (it changes what Claude may do without asking). Never Bypass.
   app.post("/api/sessions/:agent/:id/model", async (req, res) => {
     macOwner(req);
-    if (req.params.agent === "api") {
-      const b = req.body || {};
-      let providerId = typeof b.providerId === "string" ? b.providerId : undefined;
-      let model = typeof b.model === "string" ? b.model : undefined;
-      if (model && model.includes("::") && !providerId) {
-        const idx = model.indexOf("::");
-        providerId = model.slice(0, idx);
-        model = model.slice(idx + 2);
-      }
-      const updated = apiChats.setModel(req.params.id, {
-        providerId,
-        model,
-        ...(typeof b.systemPrompt === "string" ? { systemPrompt: b.systemPrompt } : {}),
-        ...(b.temperature === null || typeof b.temperature === "number" ? { temperature: b.temperature } : {}),
-        ...(typeof b.veniceWebSearch === "boolean" ? { veniceWebSearch: b.veniceWebSearch } : {}),
-      });
-      return res.json({
-        applied: true,
-        model: updated.session.model,
-        providerId: updated.session.providerId,
-        providerName: updated.session.providerName,
-        session: updated.session,
-      });
-    }
-    if (req.params.agent === "antigravity" && antigravitySessions.setModel) {
-      const { model, effort } = req.body || {};
-      if (model != null && (typeof model !== "string" || !MODEL.test(model))) throw fail(400, "Unknown model.");
-      if (effort != null && (typeof effort !== "string" || !EFFORT.test(effort))) throw fail(400, "Unknown thinking level.");
-      return res.json(antigravitySessions.setModel(req.params.id, { model, effort }));
-    }
+    const adapter = adapters.get(req.params.agent);
+    if (adapter?.setModel) return res.json(await adapter.setModel(req.params.id, req.body || {}));
     const { model, effort, speed } = req.body || {};
     // Claude's Effort page sends the level alone: the chat keeps its model.
     if ((model == null && (effort == null || req.params.agent !== "claude")) ||
@@ -5207,10 +5080,8 @@ export async function createReach(overrides = {}) {
   app.post("/api/sessions/:agent/:id/mode", async (req, res) => {
     macOwner(req);
     const mode = req.body?.mode;
-    if (req.params.agent === "antigravity" && antigravitySessions.setMode) {
-      if (!["auto", "accept-edits", "plan", "default"].includes(mode)) throw fail(400, "Reach can't pick that mode.");
-      return res.json(antigravitySessions.setMode(req.params.id, { mode: mode === "default" ? "auto" : mode }));
-    }
+    const adapter = adapters.get(req.params.agent);
+    if (adapter?.setMode) return res.json(await adapter.setMode(req.params.id, { mode: adapter.normalizeMode?.(mode) || mode }));
     // Claude: never Bypass. Codex: its own menu's choices, as when sending.
     const allowed = req.params.agent === "codex" ? isCodexMode(mode) : SWITCHABLE_MODES.includes(mode);
     if (!allowed) throw fail(400, "Reach can't pick that mode.");
@@ -5219,10 +5090,10 @@ export async function createReach(overrides = {}) {
   // Send now can switch the Claude app's window on the Mac: the owner's call.
   app.post("/api/sessions/:agent/:id/queue/:message/now", async (req, res) => {
     macOwner(req);
-    res.json(await agentSessions.sendQueuedNow(req.params.agent, req.params.id, req.params.message));
+    res.json(await queueFor(req.params.agent).sendQueuedNow(req.params.agent, req.params.id, req.params.message));
   });
   app.post("/api/sessions/:agent/:id/queue/order", async (req, res) =>
-    res.json(await agentSessions.reorderQueued(req.params.agent, req.params.id, req.body?.order)),
+    res.json(await queueFor(req.params.agent).reorderQueued(req.params.agent, req.params.id, req.body?.order)),
   );
   // Rewind to before a message (Claude Code's own rewind).
   app.post("/api/sessions/:agent/:id/rewind", async (req, res) => {
@@ -5247,9 +5118,11 @@ export async function createReach(overrides = {}) {
   // A chat deleted, as in its app (Codex's delete; a Claude chat to the Trash).
   app.delete("/api/sessions/:agent/:id", async (req, res) => {
     macOwner(req);
-    if (req.params.agent === "api") {
-      const result = apiChats.remove(req.params.id);
-      record("session", "Deleted an API chat");
+    const adapter = adapters.get(req.params.agent);
+    if (adapter?.remove) {
+      const result = await adapter.remove(req.params.id);
+      turns.get(req.params.agent).clear(req.params.id);
+      record("session", `Deleted a ${agentLabel(req.params.agent)} chat`);
       return res.json(result);
     }
     const result = await agentSessions.deleteChat(req.params.agent, req.params.id);
@@ -5259,15 +5132,11 @@ export async function createReach(overrides = {}) {
   // A chat renamed, as in its app.
   app.post("/api/sessions/:agent/:id/rename", async (req, res) => {
     if (typeof req.body?.title !== "string") throw fail(400, "Name the chat.");
-    if (req.params.agent === "api") {
-      const result = apiChats.rename(req.params.id, req.body.title);
-      record("session", "Renamed an API chat");
-      return res.json({ title: result.session.title, ...result });
-    }
-    if (req.params.agent === "antigravity" && antigravitySessions.rename) {
-      const result = antigravitySessions.rename(req.params.id, req.body.title);
-      record("session", "Renamed an Antigravity chat");
-      return res.json(result);
+    const adapter = adapters.get(req.params.agent);
+    if (adapter) {
+      const result = await adapter.rename(req.params.id, req.body.title);
+      record("session", `Renamed a ${agentLabel(req.params.agent)} chat`);
+      return res.json({ title: result.session?.title, ...result });
     }
     const result = await agentSessions.rename(req.params.agent, req.params.id, req.body?.title);
     record("session", `Renamed a ${agentLabel(req.params.agent)} chat`);
@@ -5293,10 +5162,10 @@ export async function createReach(overrides = {}) {
   app.post("/api/sessions/:agent/:id/queue/:message/edit", async (req, res) => {
     const text = req.body?.text;
     if (typeof text !== "string" || text.length > 50000) throw fail(400, "Messages can be up to 50,000 characters.");
-    res.json(await agentSessions.editQueued(req.params.agent, req.params.id, req.params.message, text));
+    res.json(await queueFor(req.params.agent).editQueued(req.params.agent, req.params.id, req.params.message, text));
   });
   app.post("/api/sessions/:agent/:id/queue/:message/cancel", async (req, res) =>
-    res.json(await agentSessions.cancelQueued(req.params.agent, req.params.id, req.params.message)),
+    res.json(await queueFor(req.params.agent).cancelQueued(req.params.agent, req.params.id, req.params.message)),
   );
   // Messages whose chat was deleted, and one sent to another chat instead.
   app.get("/api/sessions/stranded", (req, res) => res.json({ messages: agentSessions.stranded?.() || [] }));
@@ -5314,78 +5183,9 @@ export async function createReach(overrides = {}) {
     const since = Number(req.query.since);
     const gone = new AbortController();
     res.on("close", () => gone.abort());
-    if (req.params.agent === "api") {
-      const snapshot = () => {
-        const page = apiChats.read(req.params.id, { limit: 200 });
-        const lastReply = [...page.items].reverse().find((i) => i.role === "assistant" && i.kind === "text");
-        const lastThink = [...page.items].reverse().find((i) => i.role === "assistant" && i.kind === "thinking");
-        return {
-          version: page.session.rev || page.session.updatedAt || 1,
-          running: page.session.status === "running",
-          streaming: lastReply?.status === "running" ? lastReply.text : "",
-          thinking: lastThink?.status === "running" ? lastThink.text : "",
-          status: page.session.status,
-          items: page.items.filter((i) => i.status !== "running").length,
-          prompts: [],
-          waiting: [],
-        };
-      };
-      let view = snapshot();
-      if (Number.isFinite(since) && view.version <= since) {
-        await new Promise((resolve) => {
-          const done = () => {
-            clearTimeout(timer);
-            unsub();
-            resolve();
-          };
-          const timer = setTimeout(done, 25000);
-          const unsub = apiChats.subscribe(req.params.id, done);
-          gone.signal.addEventListener("abort", done, { once: true });
-        });
-        view = snapshot();
-      }
-      if (!res.writableEnded && !gone.signal.aborted) res.json(view);
-      return;
-    }
-    if (req.params.agent === "antigravity") {
-      const readSnap = () => {
-        const page = antigravitySessions.read(req.params.id, { limit: 200 });
-        const lastReply = [...page.items].reverse().find((i) => i.role === "assistant" && i.kind === "text");
-        const lastThink = [...page.items].reverse().find((i) => i.role === "assistant" && i.kind === "thinking");
-        const ver = antigravitySessions.version?.(req.params.id) || Math.max(1, Math.floor(page.session.rev || page.session.updatedAt || 1));
-        return {
-          version: ver,
-          running: page.session.status === "running",
-          streaming: lastReply?.status === "running" ? lastReply.text : "",
-          thinking: lastThink?.status === "running" ? lastThink.text : "",
-          status: page.session.status,
-          items: page.items.filter((i) => i.status !== "running").length,
-          prompts: [],
-          waiting: [],
-        };
-      };
-      let view = readSnap();
-      if (Number.isFinite(since) && view.version <= since) {
-        const end = Date.now() + 25000;
-        while (!gone.signal.aborted && Date.now() < end && view.version <= since) {
-          await new Promise((resolve) => {
-            let unsub = () => {};
-            const done = () => {
-              clearTimeout(timer);
-              unsub();
-              gone.signal.removeEventListener("abort", done);
-              resolve();
-            };
-            const timer = setTimeout(done, 2000);
-            if (antigravitySessions.subscribe) unsub = antigravitySessions.subscribe(req.params.id, done);
-            gone.signal.addEventListener("abort", done, { once: true });
-          });
-          if (gone.signal.aborted) break;
-          const quickVer = antigravitySessions.version?.(req.params.id);
-          if (quickVer && quickVer <= since) continue;
-          view = readSnap();
-        }
-      }
+    const direct = turns.get(req.params.agent);
+    if (direct) {
+      const view = await direct.live(req.params.id, since, gone.signal);
       if (!res.writableEnded && !gone.signal.aborted) res.json(view);
       return;
     }
@@ -6318,7 +6118,7 @@ export async function createReach(overrides = {}) {
             ...(scopes.includes("admin") &&
               client.kind !== "guest" &&
               agentSessions.listRevision && {
-                sessions: String(agentSessions.listRevision() + (relays.revision?.() ?? 0) + (teams.revision?.() ?? 0) + (workflows.revision?.() ?? 0)),
+                sessions: String(agentSessions.listRevision() + adapterListRevision + (relays.revision?.() ?? 0) + (teams.revision?.() ?? 0) + (workflows.revision?.() ?? 0)),
               }),
             ...(scopes.includes("admin") && {
               activity: digest(events[0]?.id ?? ""), // newest first
@@ -7294,8 +7094,9 @@ export async function createReach(overrides = {}) {
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await codingTasks.close();
+      for (const queue of turns.values()) queue.close();
       const sessionsExit = Promise.resolve(agentSessions.close?.()).catch(() => {});
-      apiChats.close?.();
+      for (const adapter of adapters.values()) adapter.close?.();
       doneWatch.stop();
       turnWatch.stop();
       relays.stop?.();

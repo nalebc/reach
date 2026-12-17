@@ -49,7 +49,6 @@ export default function MentionMenu({
         .filter(
           (s) =>
             !s.archived &&
-            ["codex", "claude"].includes(s.agent) &&
             !(s.agent === session.agent && s.id === session.id) &&
             (!q || [s.title, projectName(s.cwd)].some((t) => t?.toLowerCase().includes(q))),
         )
@@ -71,7 +70,7 @@ export default function MentionMenu({
             <AgentLogo agent={s.agent} logos={logos} size={14} />
             <span className="as-mention-name">{s.title || "Untitled"}</span>
             <small>
-              {agentLabel(s.agent)} · {projectName(s.cwd)}
+              {[agentLabel(s.agent), projectName(s.cwd)].filter(Boolean).join(" · ")}
             </small>
           </button>
         </li>

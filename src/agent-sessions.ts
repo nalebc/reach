@@ -155,6 +155,7 @@ export type AgentHealth = {
   // What Reach saved this agent, in input tokens (server/savings.mjs).
   savings?: { tokens: number; kinds: Record<string, { tokens: number; count: number }> };
   supported?: boolean;
+  canReply?: boolean;
   installed: boolean;
   signedIn: boolean;
   usable?: boolean;
@@ -239,6 +240,8 @@ export type OutboxMessage = {
   via?: "app";
   // Send now pressed, or being handed over right now.
   sending?: boolean;
+  paused?: boolean;
+  sendNext?: boolean;
   // In Claude Code's own queue: nothing can change it from here.
   held?: boolean;
   // Only the phone's copy (sent while the agent worked, in no queue Reach
@@ -252,6 +255,8 @@ export type AgentModel = {
   name: string;
   description?: string;
   efforts: string[];
+  variants?: Record<string, string>;
+  providerName?: string;
   // The agent's own words for each effort (Codex: "Extra high reasoning depth…").
   effortNotes?: Record<string, string>;
   defaultEffort: string | null;
@@ -296,6 +301,15 @@ export type AgentMode = { id: string; label: string; note?: string; switchable?:
 // Claude model that doesn't take it.
 export const modesFor = (modes: AgentMode[], model?: AgentModel | null) =>
   modes.filter((m) => !(m.id === "auto" && model && model.autoMode === false));
+
+// An installed transcript reader can be browsed without a working runner.
+// Native hosts and configured API connections have their own setup screens.
+export function canReplyTo(agent: string, health: AgentHealth[]) {
+  const host = health.find(h => h.agent === agent);
+  if (host?.canReply === false) return false;
+  return agent === "api" || agent === "claude" || agent === "codex" ||
+    !!(host?.installed && host.supported);
+}
 
 export const agentLabel = (agent: string) =>
   ({ codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", cursor: "Cursor", api: "API & Local", all: "All" })[agent] || agent;
@@ -405,7 +419,12 @@ const MODES: Record<AgentName, Record<string, string>> = {
     bypassPermissions: "Bypass permissions",
     dontAsk: "Don't ask",
   },
-  antigravity: {},
+  antigravity: {
+    auto: "Auto",
+    default: "Auto",
+    "accept-edits": "Accept edits",
+    plan: "Plan",
+  },
   api: {},
 };
 export const modeLabel = (agent: AgentName, mode?: string | null) =>
@@ -716,7 +735,7 @@ export const setAgentMode = (peer: Peer, s: { agent: AgentName; id: string }, mo
   post<{ mode: string; applied: boolean; next?: "request" }>(peer, `${sessionPath(s)}/mode`, { mode });
 export const setAgentModel = (peer: Peer, s: { agent: AgentName; id: string }, choice: { model?: string; effort?: string; speed?: string }) =>
   // `status`/`message`: the Mac's own word on a change it didn't make now.
-  post<{ model: string; effort?: string; applied: boolean; status?: string; message?: string; queued?: boolean }>(peer, `${sessionPath(s)}/model`, choice);
+  post<{ model: string; effort?: string; session?: AgentSession; applied: boolean; status?: string; message?: string; queued?: boolean }>(peer, `${sessionPath(s)}/model`, choice);
 export const sendMessage = (peer: Peer, s: { agent: AgentName; id: string }, body: Outgoing) =>
   post<{ turnId?: string; steered?: boolean; queued?: boolean; delivered?: boolean; messageId?: string; waitingId?: string }>(
     peer,

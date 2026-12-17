@@ -28,13 +28,14 @@ export type MoveSource = { agent: string; id: string; title?: string; cwd?: stri
 const APPS = ["codex", "claude", "antigravity"];
 // Every other app here that can take the chat.
 export const moveTargets = (agent: string, health: AgentHealth[]) =>
-  APPS.filter((a) => a !== agent && health.some((h) => h.agent === a && h.installed && h.supported !== false));
+  APPS.filter((a) => a !== agent && health.some((h) => h.agent === a && h.installed && h.supported !== false && h.canReply !== false));
 
 // Why an app can't take the chat now ("" when it can).
 export function moveBlocked(to: string, health: AgentHealth[], word = "Mac") {
   const h = health.find((x) => x.agent === to);
   const name = agentLabel(to);
   if (!h) return "";
+  if (h.canReply === false) return `${name} is read-only on your ${word}.`;
   if (!h.installed) return `${name} isn't installed on your ${word}.`;
   // Older than Reach works with.
   if (h.tooOld) return `Update ${name} to ${h.tooOld.to} or newer to move chats there.`;
