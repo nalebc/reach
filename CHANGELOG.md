@@ -10,6 +10,7 @@ release notes, so date the heading before tagging.
 
 ## [0.6.6] — 2026-12-16
 
+- Notification setup releases its switch when the browser stops responding. A late worker activation cannot repeat a subscription after you retry.
 - Unified direct chat providers (Antigravity / Gemini and API/Local models) onto a shared adapter and durable turn-queue layer so queuing, reordering, editing, model/effort selection, modes, file mentions, and usage reporting behave consistently across all providers.
 - Antigravity (Gemini) chats now apply effort changes immediately to queued and upcoming turns, persist model/effort/mode/archive preferences across restarts, report account usage windows and exhausted-quota alerts, and support `@` file search, chat mentions, renaming, and deleting.
 - When a sandboxed Mac Tailscale build refuses Unix sockets, Reach offers private QR pairing in the same terminal. This requires Tailscale on the phone. Use `reach --phone-app` to choose it directly. Browser-only access and invites require a compatible host.

@@ -405,3 +405,32 @@ test("a status read begun before a change can't put the old choice back", async 
   globalThis.fetch = dom.window.fetch = original;
   await view.unmount();
 });
+
+test("a stalled worker releases the notification switch and a late answer cannot subscribe twice", async () => {
+  const log = browser();
+  const view = await render();
+  const worker = dom.window.navigator.serviceWorker;
+  const ready = worker.ready;
+  let release;
+  worker.ready = new Promise(resolve => { release = resolve; });
+  const original = globalThis.setTimeout;
+  try {
+    globalThis.setTimeout = (fn, ms, ...args) =>
+      original(fn, ms === 20000 ? 10 : ms, ...args);
+    await tap(mainSwitch(view), 100);
+    assert.ok(log.some(([method]) => method === "register"));
+    assert.equal(mainSwitch(view).disabled, false);
+    assert.match(view.container.textContent, /timed out/i);
+    assert.equal(log.some(([method]) => method === "subscribe"), false);
+    worker.ready = ready;
+    await tap(mainSwitch(view));
+    assert.equal(mainSwitch(view).checked, true);
+    release(await ready);
+    await settle(60);
+    assert.equal(log.filter(([method]) => method === "subscribe").length, 1);
+    assert.equal(log.filter(([method]) => method === "POST").length, 1);
+  } finally {
+    globalThis.setTimeout = original;
+    await view.unmount();
+  }
+});
