@@ -1,3 +1,4 @@
+import { keyTransaction } from "./key-transaction";
 import { abortable, abortReason } from "./abortable";
 import { composedSignal, requestTimeoutMs, type Peer } from "./api";
 import { privateGatewayRoute, type PrivateGatewayRoute } from "./private-gateway";
@@ -51,67 +52,36 @@ export type FunnelKeys = {
 // The private key is a structured-cloned, non-extractable CryptoKey. Neither a
 // token nor this tab's lookup ID alone can authorize another browser.
 export function browserFunnelKeys(): FunnelKeys {
-  const db = () =>
-    new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("reach-funnel-agent", 1);
-      opening.onupgradeneeded = () => opening.result.createObjectStore("keys");
-      opening.onsuccess = () => {
-        const database = opening.result;
-        const cleanup = database.transaction("keys", "readwrite");
-        const cursor = cleanup.objectStore("keys").openCursor();
+  // One bounded transaction. A suspended tab may never receive an open
+  // or cursor event. Do not start a late write once the caller has retried.
+  async function transact<T>(action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    try {
+      return await keyTransaction("reach-funnel-agent", "keys", 3000, store => {
+        const request = action(store);
+        const cursor = store.openCursor();
         cursor.onsuccess = () => {
           const item = cursor.result;
           if (!item) return;
-          if (
-            !Number.isFinite(item.value?.expiresAt) ||
-            item.value.expiresAt <= Date.now()
-          )
-            item.delete();
+          const until = item.value?.expiresAt;
+          if (!Number.isFinite(until) || until <= Date.now()) item.delete();
           item.continue();
         };
-        cleanup.oncomplete = () => resolve(database);
-        cleanup.onerror = cleanup.onabort = () => {
-          database.close();
-          reject(storageError());
-        };
-      };
-      opening.onerror = () => reject(storageError());
-      opening.onblocked = () => reject(storageError());
-    });
-  async function transact<T>(
-    mode: IDBTransactionMode,
-    action: (store: IDBObjectStore) => IDBRequest<T>,
-  ): Promise<T> {
-    const database = await db();
-    try {
-      return await new Promise<T>((resolve, reject) => {
-        const transaction = database.transaction("keys", mode);
-        const request = action(transaction.objectStore("keys"));
-        transaction.oncomplete = () => resolve(request.result);
-        transaction.onerror = transaction.onabort = () =>
-          reject(storageError());
+        return () => request.result;
       });
-    } finally {
-      database.close();
+    } catch {
+      throw storageError();
     }
   }
   return {
     async read(id) {
-      const value = await transact("readonly", (store) => store.get(id));
-      if (!value) return;
-      if (value.expiresAt <= Date.now()) {
-        await this.remove(id);
-        return;
-      }
-      return value.keys;
+      const value = await transact(store => store.get(id));
+      if (Number.isFinite(value?.expiresAt) && value.expiresAt > Date.now()) return value.keys;
     },
     async write(id, keys, expiresAt) {
-      await transact("readwrite", (store) =>
-        store.put({ keys, expiresAt }, id),
-      );
+      await transact(store => store.put({ keys, expiresAt }, id));
     },
     async remove(id) {
-      await transact("readwrite", (store) => store.delete(id));
+      await transact(store => store.delete(id));
     },
   };
 }

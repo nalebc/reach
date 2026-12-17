@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { transpile } from "./helpers/transpile.mjs";
+import { transpile, resolveAbortable } from "./helpers/transpile.mjs";
 import {
   identityDigest,
   computerIdentity,
@@ -11,7 +11,7 @@ import {
 import { createReach } from "../server/index.mjs";
 const sourceUrl = new URL("../src/api.ts", import.meta.url);
 const source = await fs.readFile(sourceUrl, "utf8");
-const outputText = transpile(source);
+const outputText = resolveAbortable(transpile(source));
 // A data URL has no relative module base. Keep the actual production helper,
 // resolving its import against the original TypeScript file before loading.
 const resolvedOutput = outputText.replaceAll(

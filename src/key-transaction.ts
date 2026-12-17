@@ -1,8 +1,9 @@
 // Open per operation. A suspended Home Screen app can lose its connection
 // to IndexedDB. Never cache a rejected open or use an uncommitted key.
-export function keyTransaction<T>(
+export function storeTransaction<T>(
   name: string, storeName: string, timeout: number,
   start: (store: IDBObjectStore) => () => T,
+  mode: IDBTransactionMode = "readwrite",
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const request = indexedDB.open(name, 1);
@@ -25,15 +26,21 @@ export function keyTransaction<T>(
       const db = request.result;
       try {
         if (retired) return;
-        transaction = db.transaction(storeName, "readwrite");
+        transaction = db.transaction(storeName, mode);
         transaction.onerror = transaction.onabort = fail;
         const result = start(transaction.objectStore(storeName));
         transaction.oncomplete = () => {
           clearTimeout(timer);
-          if (!retired) resolve(result());
+          if (retired) return;
+          try { resolve(result()); } catch { fail(); }
         };
-      } catch { fail(); }
+      } catch {
+        fail();
+        try { transaction?.abort(); } catch { /* Already finished. */ }
+      }
       finally { db.close(); }
     };
   });
 }
+
+export const keyTransaction = storeTransaction;

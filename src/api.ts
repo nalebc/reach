@@ -1,3 +1,4 @@
+import { abortable, abortReason } from "./abortable";
 import { agentRequestTimeout } from "../server/agent-transport.mjs";
 import type { PrivateWay } from "./tailnet-transport";
 export type Peer = {
@@ -321,33 +322,42 @@ export function composedSignal(signal: AbortSignal | null | undefined, timeoutMs
 }
 // Funnel sessions sign only their own requests. Owner and tailnet peers retain
 // their existing transport and never inherit a browser agent's credentials.
-export async function peerFetch(
+async function peerResponse(
   peer: Peer,
   route: string,
   options: RequestInit = {},
 ) {
+  const method = (options.method || "GET").toUpperCase();
+  const timeout = requestTimeoutMs(route, method);
+  const signal = composedSignal(options.signal, timeout);
+  if (signal.aborted) throw abortReason(signal);
   if (peer.transport === "funnel") {
-    const { funnelFetch } = await import("./funnel-agent");
-    return funnelFetch(peer, route, options);
+    const { funnelFetch } = await abortable(import("./funnel-agent"), signal);
+    // The gateway gives each safe retry its own deadline. Keep those
+    // retries intact and bound the final response body independently.
+    const response = await abortable(funnelFetch(peer, route, options), options.signal ?? undefined);
+    return { response, signal: composedSignal(options.signal, timeout) };
   }
   const headers = new Headers(options.headers);
   headers.set("Authorization", `Bearer ${peer.token}`);
   if (options.body && !(options.body instanceof FormData))
     headers.set("Content-Type", "application/json");
-  const method = (options.method || "GET").toUpperCase();
-  return fetch(peer.url + route, {
-    ...options,
-    headers,
-    redirect: "error",
-    signal: composedSignal(options.signal, requestTimeoutMs(route, method)),
-  });
+  // A suspended transport can ignore abort, even after headers arrive.
+  // Release the caller's wait without repeating a possibly delivered write.
+  const response = await abortable(fetch(peer.url + route, {
+    ...options, headers, redirect: "error", signal,
+  }), signal);
+  return { response, signal };
+}
+export async function peerFetch(peer: Peer, route: string, options: RequestInit = {}) {
+  return (await peerResponse(peer, route, options)).response;
 }
 export async function request<T = any>(
   peer: Peer,
   route: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await peerFetch(peer, route, options).catch((e: Error) => {
+  const { response, signal } = await peerResponse(peer, route, options).catch((e: Error) => {
     // The browser's own words ("Failed to fetch", "Load failed") said
     // nothing; a cancel stays a cancel.
     // pause.ts computerWord, here without importing what imports this.
@@ -357,7 +367,7 @@ export async function request<T = any>(
     throw e;
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({
+    const body = await abortable(response.json(), signal).catch(() => ({
       error: "This computer could not complete the request.",
     }));
     throw Object.assign(
@@ -370,7 +380,7 @@ export async function request<T = any>(
       { status: response.status, body },
     );
   }
-  return response.json();
+  return abortable(response.json(), signal);
 }
 export const post = <T = any>(peer: Peer, route: string, data: unknown = {}) =>
   request<T>(peer, route, { method: "POST", body: JSON.stringify(data) });
@@ -474,9 +484,9 @@ export async function fileBlob(
       }
       const response = peer.transport === "funnel"
         ? await peerFetch(peer, route, { headers, signal })
-        : await fetch(url, { headers, redirect: "error", signal });
+        : await abortable(fetch(url, { headers, redirect: "error", signal }), signal);
       if (!response.ok) {
-        const e = await response.json().catch(() => ({}));
+        const e = await abortable(response.json(), signal).catch(() => ({}));
         throw Object.assign(
           Error(e.error || "This computer could not complete the request."),
           { status: response.status },
@@ -492,7 +502,7 @@ export async function fileBlob(
       const length = Number(response.headers.get("content-length")) || 0;
       total = response.status === 206 ? received + length : length;
       if (total > limit) {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => {});
         throw tooLarge();
       }
       if (!response.body) throw Error("The file could not be read. Try again.");
@@ -505,7 +515,7 @@ export async function fileBlob(
           timer = setTimeout(cancel, IDLE_MS);
           received += value.byteLength;
           if (received > limit) {
-            await reader.cancel();
+            void reader.cancel().catch(() => {});
             throw tooLarge();
           }
           parts.push(value);

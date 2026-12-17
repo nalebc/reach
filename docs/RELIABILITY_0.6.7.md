@@ -4,7 +4,7 @@ The candidate combines the direct chat provider changes with startup, wake and c
 
 ## Scope and evidence
 
-A source inventory covered 736 files across the web interface, server, CLI, native helpers, browser extension, iOS shell and web entry points. It included scripts, styles and markup, excluded experiments, generated packages and test fixtures, and found 227 distinct literal HTTP method and route pairs in the main server. The inventory included 728 test files, of which 712 are in the top-level suite, 13 are phone journeys and three are platform acceptance files. A file count measures review scope. It does not measure executed lines, states or code paths.
+A source inventory covered 736 files across the web interface, server, CLI, native helpers, browser extension, iOS shell and web entry points. It included scripts, styles and markup, excluded experiments, generated packages and test fixtures, and found 227 distinct literal HTTP method and route pairs in the main server. The inventory included 729 test files, of which 713 are in the top-level suite, 13 are phone journeys and three are platform acceptance files. A file count measures review scope. It does not measure executed lines, states or code paths.
 
 | Area | Failure or behavior under test | Reproduction and evidence |
 | --- | --- | --- |
@@ -20,6 +20,9 @@ A source inventory covered 736 files across the web interface, server, CLI, nati
 | Invites, guests and browser agents | Missing UUID API, partial creation, failed rollback, expiry, revoked grant, a frozen tab blocking a lock | invite-ui, guest-accept-ui, guest-permissions, access-editor-ui, funnel-agent-ui, agent-transport-recovery, journeys/access |
 | Files, transfers and downloads | Finder hidden entries at drive root, late save acknowledgement, interrupted upload, download cancellation, leaked cleanup timers | file-roots, journeys/files, uploads-recovery, uploads-concurrency, file-download-race, ios-simulator |
 | Apps, browser tools and workflows | Stalled attachment, uncertain dispatch, policy checks, provider access, workflow and notification recovery | tool-page-runtime, tool-browser-safety, browser-extension, app-context-recovery-ui, workflow-run-browser, outcome-notifications |
+| Shared requests and file sharing | Hold the response before headers and while reading JSON. Even if the transport ignores abort, the caller must stop waiting without a duplicate write. Oversize rejections must not wait for stream cancellation. | sharing, resume-reliability-audit |
+| Browser storage | Freeze the invitation key store, icon database and notification worker lookup. Verify that a late open cannot save a stale key, live icons still load, and late notification actions are ignored. | browser-storage-resume |
+| Chat voice memos | Hold permission, omit the recorder stop event and suspend decoding. Release late microphone grants, stop tracks, allow retry and use the original recording once if conversion stalls. | voice-memo-ui |
 | Notifications | A pending service worker left the switch disabled indefinitely. Interrupt activation, retry and release the older answer. Only one subscription and one server write may occur. | notify-settings-ui, push, usage-watch |
 | Settings, installation and release | Version display, portable install, upgrade, uninstall, privacy, package integrity | journeys/settings, journeys/pause (update check), portable-install, reach-updates, release-assets, release-privacy and the installed package lane |
 

@@ -10,6 +10,9 @@ release notes, so date the heading before tagging.
 
 ## [0.6.7] — 2026-12-17
 
+- Chat and terminal actions can finish waiting when a suspended browser ignores cancellation. Oversized file warnings no longer wait for download cleanup.
+- Invited sessions can retry when the browser's key store stops answering. App icons still load from the computer during a storage outage. Late notification lookups cannot send an old decision.
+- Voice memos release the microphone when recording stops responding. If audio conversion stalls, Reach keeps the original recording.
 - Notification setup releases its switch when the browser stops responding. A late worker activation cannot repeat a subscription after you retry.
 - Unified direct chat providers (Antigravity / Gemini and API/Local models) onto a shared adapter and durable turn-queue layer so queuing, reordering, editing, model/effort selection, modes, file mentions, and usage reporting behave consistently across all providers.
 - Antigravity (Gemini) chats now apply effort changes immediately to queued and upcoming turns, persist model/effort/mode/archive preferences across restarts, report account usage windows and exhausted-quota alerts, and support `@` file search, chat mentions, renaming, and deleting.

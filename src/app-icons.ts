@@ -1,3 +1,4 @@
+import { storeTransaction } from "./key-transaction";
 import { useEffect, useState } from "react";
 import { post, request, type Peer } from "./api";
 
@@ -31,59 +32,35 @@ const valid = (icon: unknown) =>
     ? icon
     : null;
 
-let database: Promise<IDBDatabase | null> | undefined;
-function open() {
-  return (database ??= new Promise((resolve) => {
-    try {
-      const opening = indexedDB.open("reach-app-icons", 1);
-      opening.onupgradeneeded = () => opening.result.createObjectStore("icons");
-      opening.onsuccess = () => resolve(opening.result);
-      opening.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  }));
-}
+// Icons are optional. A frozen storage connection must never hold up
+// the network request or a later load after the page has resumed.
 function hydrate(peer: Peer) {
   const computer = scope(peer);
   let ready = hydrated.get(computer);
   if (!ready) {
-    ready = open().then(
-      (db) =>
-        new Promise<void>((resolve) => {
-          if (!db) return resolve();
-          try {
-            const range = IDBKeyRange.bound(`${computer}\n`, `${computer}\n￿`);
-            const store = db.transaction("icons").objectStore("icons");
-            const keys = store.getAllKeys(range),
-              values = store.getAll(range);
-            values.onsuccess = () => {
-              keys.result.forEach((key, i) => {
-                const value = values.result[i];
-                if (!memory.has(String(key)) && typeof value?.at === "number")
-                  memory.set(String(key), {
-                    icon: valid(value.icon),
-                    at: value.at,
-                  });
-              });
-              resolve();
-            };
-            values.onerror = () => resolve();
-          } catch {
-            resolve();
-          }
-        }),
-    );
+    ready = storeTransaction("reach-app-icons", "icons", 1500, store => {
+      const range = IDBKeyRange.bound(`${computer}\n`, `${computer}\n￿`);
+      const keys = store.getAllKeys(range);
+      const values = store.getAll(range);
+      return () => {
+        keys.result.forEach((key, i) => {
+          const value = values.result[i];
+          if (!memory.has(String(key)) && typeof value?.at === "number")
+            memory.set(String(key), { icon: valid(value.icon), at: value.at });
+        });
+      };
+    }, "readonly").catch(() => { hydrated.delete(computer); });
     hydrated.set(computer, ready);
   }
   return ready;
 }
 async function persist(entries: [string, Entry][]) {
-  const db = await open();
   try {
-    const store = db?.transaction("icons", "readwrite").objectStore("icons");
-    for (const [key, entry] of entries) store?.put(entry, key);
-  } catch {}
+    await storeTransaction("reach-app-icons", "icons", 1500, store => {
+      for (const [key, entry] of entries) store.put(entry, key);
+      return () => {};
+    });
+  } catch { /* Memory and the live icon endpoint are still available. */ }
 }
 function notify(key: string) {
   listeners.get(key)?.forEach((fn) => fn());
