@@ -361,7 +361,7 @@ function BrowserInputApprovalReview({
         headers: { Authorization: `Bearer ${peer.token}` },
         cache: "no-store",
         redirect: "error",
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
       },
     )
       .then(async (response) => {

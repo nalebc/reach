@@ -39,7 +39,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { fileRootName, hiddenByOs, refreshDriveRoots } from "./file-roots.mjs";
+import { fileRootName, hiddenByOs, hiddenDriveEntries, refreshDriveRoots } from "./file-roots.mjs";
 import { openConfined, readUpTo } from "./confined-file.mjs";
 import { downloadConfined } from "./file-download.mjs";
 import { DOCUMENT_TEXT, readDocumentText } from "./document-text.mjs";
@@ -3474,7 +3474,8 @@ export async function createReach(overrides = {}) {
     const entries = await fsp.readdir(dir, { withFileTypes: true });
     const showHidden = req.query.hidden === "1";
     const privates = privateRoots();
-    const shown = entries.filter((e) => showHidden || !hiddenByOs(e.name, dir));
+    const hidden = showHidden ? null : await hiddenDriveEntries(dir);
+    const shown = entries.filter(e => !hidden || (!hidden.has(e.name) && !hiddenByOs(e.name, dir)));
     const items = (
       await Promise.all(
         shown
@@ -7067,6 +7068,8 @@ export async function createReach(overrides = {}) {
       const logoExit = agentSessions.logos?.close?.();
       privateStartup.abort();
       warming.abort();
+      links.close();
+      resumable.close();
       mentionStore.shutdown();
       appLaunchStore.shutdown();
       maintenanceStore.shutdown();

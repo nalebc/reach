@@ -4,6 +4,7 @@
 // the private address). Without the app, sign in to Tailscale right here in
 // the browser and run Reach through the page's own tailnet node.
 import "./abort-polyfill";
+import { abortable } from "./abortable";
 import "./storage-fallback";
 import "./reconnect-url";
 // Keeps the browser's install prompt from page load: the app comes later here.
@@ -234,7 +235,9 @@ type FaceJoin = { key: string; hostname: string };
 async function startNode(config: StartConfig, wasm: Promise<Response>, guest: GuestLink | null, face?: FaceJoin) {
   return createBrowserNode(config, {
     wasm,
-    signal: startupConnection.signal,
+    // A stalled loader or WebAssembly compilation must yield a retry
+    // even if the phone never gets an eligible native connection.
+    signal: AbortSignal.any([startupConnection.signal, AbortSignal.timeout(90000)]),
     guest: !!guest,
     hostname: face?.hostname || guest?.hostname || browserHostname(navigator.userAgent),
     authKey: face?.key || guest?.key || undefined,
@@ -525,19 +528,21 @@ async function browserMode(
 async function faceMode(config: StartConfig, wasm: Promise<Response>) {
   void wasm.catch(() => {});
   if (workspaceStarted) return;
+  let usingFace = true;
   let ask: { id: string; options: FaceOptions } | null = null;
   let note = "";
   let renew: ReturnType<typeof setTimeout> | undefined;
   startupStops.add(() => clearTimeout(renew));
   const post = async (path: string, body: unknown) => {
     if (workspaceStarted) throw Error("Reach is already open.");
-    const response = await fetch(path, {
+    const signal = AbortSignal.any([startupConnection.signal, AbortSignal.timeout(15000)]);
+    const response = await abortable(fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: startupConnection.signal,
-    });
-    const value = await response.json().catch(() => ({}));
+      signal,
+    }), signal);
+    const value = await abortable(response.json(), signal);
     if (!response.ok)
       throw Error(value?.error || "Face ID sign-in isn't available right now.");
     return value;
@@ -563,6 +568,7 @@ async function faceMode(config: StartConfig, wasm: Promise<Response>) {
       secondary: {
         label: "Sign in with Tailscale instead",
         onClick: () => {
+          usingFace = false;
           clearTimeout(renew);
           void browserMode(config, wasm);
         },
@@ -575,11 +581,13 @@ async function faceMode(config: StartConfig, wasm: Promise<Response>) {
     clearTimeout(renew);
     try {
       ask = await post("/faceid/options", {});
-      if (workspaceStarted) return;
+      if (workspaceStarted || !usingFace) return;
+      if (!ask?.id || !ask.options) throw Error("Couldn’t prepare Face ID. Try again.");
       renew = setTimeout(load, 100000);
     } catch (e) {
+      if (workspaceStarted || !usingFace) return;
       ask = null;
-      note = (e as Error).message;
+      note = (e as Error).name === "TimeoutError" ? "Face ID didn’t respond in time." : (e as Error).message;
     }
     show();
   };
@@ -935,4 +943,11 @@ async function main() {
   );
 }
 
-void main();
+void main().catch(() => {
+  if (workspaceStarted || startupConnection.signal.aborted) return;
+  render({
+    title: "Reach couldn’t start the connection",
+    detail: "Check your connection and try again.",
+    action: { label: "Try again", onClick: () => location.reload() },
+  });
+});

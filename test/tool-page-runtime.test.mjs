@@ -302,3 +302,25 @@ test(
     }
   },
 );
+
+test("a stalled attachment stops without dispatching a second command", async t => {
+  const driver = toolBrowserFixture({ platform: "darwin" });
+  t.after(() => driver.close());
+  const tab = driver.add("Chrome", "https://example.com/");
+  const w = tab.dom.window;
+  const context = { origins: ["https://example.com"], document: crypto.randomUUID() };
+  const invoke = request => driver.page("Chrome", driver.info(tab), { ...context, ...request });
+  await invoke({ op: "bind" });
+  w.document.body.innerHTML = '<a href="/sample" download="sample">Sample</a>';
+  let expire, signal, calls = 0;
+  const later = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms) => ms === 60000 ? (expire = fn, 0) : later(fn, ms);
+  w.fetch = async (_, init) => { calls++; signal = init.signal; return new Promise(() => {}); };
+  const download = { op: "download", command: "fixture", target: { css: "a" }, maxBytes: 2048 };
+  assert.equal((await invoke(download)).started, true);
+  expire();
+  assert.equal(signal.aborted, true);
+  assert.equal((await invoke({ op: "download_status", download: "fixture" })).state, "failed");
+  assert.equal((await invoke(download)).code, "uncertain");
+  assert.equal(calls, 1);
+});

@@ -1,0 +1,33 @@
+# Reach 0.6.6 reliability review
+
+The candidate combines the direct chat provider changes with startup, wake and connection recovery repairs. A test with an injected network failure shows how the code behaves under that condition. It cannot establish what caused any particular phone to stop responding.
+
+## Scope and evidence
+
+A source inventory covered 738 files across the web interface, server, CLI, native helpers, browser extension, iOS shell and web entry points. It included scripts, styles and markup, excluded experiments, generated packages and test fixtures, and found 227 distinct literal HTTP method and route pairs in the main server. The inventory included 728 test files, of which 712 are in the top-level suite, 13 are phone journeys and three are platform acceptance files. A file count measures review scope. It does not measure executed lines, states or code paths.
+
+| Area | Failure or behavior under test | Reproduction and evidence |
+| --- | --- | --- |
+| CLI and first launch | Missing, stopped and signed-out Tailscale, changed account, private HTTPS, first QR, route ownership and exit | first-install-e2e, first-run-launch, setup, launcher, foreground-serve, windows-keyed-ingress |
+| Mac Serve rejection | The sandboxed daemon can reject a Unix socket with HTTP 501 after setup announces the phone step. No usable route exists yet. | first-run-launch injects the refusal, checks for consent, exchanges a one-use code over HTTP, rejects reuse and checks removal. Tailscale is simulated. |
+| Owner connection | App connected, off, absent or on another network, cross-port CORS, slow startup, separate grants and return to private | qr-onboarding-e2e, private-recovery-chrome, native-fallback-setup-chrome, owner-connection-cors, start-native-ui, ios-safari-recovery |
+| Offline and updates | Missing chunks, pruned compressed files, hung cache or response body, stalled import, interrupted navigation, saved path and fragment | offline-shell, offline-shell-chrome, reconnect-page-chrome, foreground-recovery-chrome, page-recovery-ui, app-boot-ui, build-reload |
+| Native iOS | Retained hidden text looked healthy to the native check. A simulated phone remained blank for the entire 30-second observation before the fix. | ios-page-recovery checks empty and hidden roots, a never-ending response and WebKit process loss while offline. ios-simulator checks pairing, file reads, traversal denial, background transfer and share bridges. |
+| Home, navigation, presence and Inbox | Old terminal results could overwrite newer ones. A transient error cleared the list. Unrelated reads delayed updates. | chat-tab-home-ui, back-stack-ui, reconnect-live-ui, fleet-resume-chrome, connection-feedback-ui, journeys/home |
+| Chat sessions and providers | Stalled initial transcript, late list and health results, image reuse across credentials, queue order, uncertain send, usage and file search | resume-reliability-audit, sessions-push-ui, session-image-cache, chat-turns, agent-session-ui, account-usage, message-files, journeys/chat |
+| Terminals and jobs | Quiet sockets after sleep, revoked access, stale preview close, paste target and terminal lifecycle | terminal-peeks-resume, terminal-liveness, terminal-paste-ui, jobs, journeys/terminals, journeys/terminal-paste-target |
+| Screen, control and sound | First frame never arrives, dead screen socket, input takeover, interrupted typing, stale audio packet and rejected audio worklet download | resume-reliability-audit, desktop-control-reconnect, screen-typing-reconnect-chrome, screen-touch-accuracy-ui, screen-sound-ui, ios-safari-recovery |
+| Invites, guests and browser agents | Missing UUID API, partial creation, failed rollback, expiry, revoked grant, a frozen tab blocking a lock | invite-ui, guest-accept-ui, guest-permissions, access-editor-ui, funnel-agent-ui, agent-transport-recovery, journeys/access |
+| Files, transfers and downloads | Finder hidden entries at drive root, late save acknowledgement, interrupted upload, download cancellation, leaked cleanup timers | file-roots, journeys/files, uploads-recovery, uploads-concurrency, file-download-race, ios-simulator |
+| Apps, browser tools and workflows | Stalled attachment, uncertain dispatch, policy checks, provider access, workflow and notification recovery | tool-page-runtime, tool-browser-safety, browser-extension, app-context-recovery-ui, workflow-run-browser, outcome-notifications |
+| Settings, installation and release | Version display, portable install, upgrade, uninstall, privacy, package integrity | journeys/settings, journeys/pause (update check), portable-install, reach-updates, release-assets, release-privacy and the installed package lane |
+
+Test names refer to files under test/ with the .test.mjs suffix. Some files have platform gates. The default suite omits nested journeys and acceptance probes. The macOS local journeys used a disposable home, simulated Tailscale and headless Chromium, with desktop screen sockets and screenshots disabled. The app-install, real desktop input, native terminal window and physical pause/resume steps require separate qualification. Simulators used synthetic network endpoints and content. The Windows QR model on macOS exercises routing logic only.
+
+## Release conditions and limitations
+
+- To reproduce the Mac failure, use the sandboxed Serve fixture in first-run-launch. The explicit foreground option `reach --phone-app` needs Tailscale running on the phone under the same account. Browser-only access and invite links need a host that supports the regular approved connection. No authenticated owner API is exposed through a new public route.
+- To reproduce a stale resume, suspend a read, complete a newer one, and release the old response. The newer view must remain in place. Ignore late packets after disconnect. Verify that a known denial removes access and no operation with an unknown delivery result is replayed.
+- To check blank-page recovery, hold the HTML body, an asset response and the connection loader independently. Keep a manual reload visible. Restore the network and confirm the same view opens. Never substitute another identity or repeat a write.
+- Updating the companion delivers web changes. Changes in QRScanner.swift require rebuilding the optional native iOS shell.
+- Before a production claim, review CI on the exact commit, verify the archives, and complete the [physical device checklist](RELEASE.md#required-real-device-checks). Record phone models, host versions, long idle, network changes, real credentials, control permissions and revocation privately. Keep personal identifiers and raw reports out of the repository.

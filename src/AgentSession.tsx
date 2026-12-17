@@ -871,7 +871,9 @@ function SentImages({
   count: number;
 }) {
   const shownCount = Math.min(count, 4);
-  const [loaded, setLoaded] = useState<(string | null)[]>([]);
+  const sourceKey = JSON.stringify([peer.url, peer.token, session.agent, session.id, item]);
+  const [images, setImages] = useState<{ key: string; list: (string | null)[] }>();
+  const loaded = images?.key === sourceKey ? images.list : [];
   useEffect(() => {
     if (urls || !item) return;
     let active = true;
@@ -879,7 +881,7 @@ function SentImages({
       Array.from({ length: shownCount }, (_, n) =>
         sessionImage(peer, session, item, n).catch(() => null),
       ),
-    ).then((list) => active && setLoaded(list));
+    ).then((list) => active && setImages({ key: sourceKey, list }));
     return () => {
       active = false;
     };

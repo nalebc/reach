@@ -27,6 +27,8 @@ const loadWorklet = (context: AudioContext) => {
   if (!done) {
     done = context.audioWorklet.addModule(workletUrl);
     loaded.set(context, done);
+    // A failed download must not poison every later tap on this context.
+    void done.catch(() => loaded.delete(context));
   }
   return done;
 };

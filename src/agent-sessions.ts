@@ -629,20 +629,25 @@ export function useAgentSessions(peer: Peer | null, everyMs = 4000, revision?: s
     let lastHealth = "";
     let lastHealthAt = 0;
     let healthActive = true;
+    let healthRead: AbortController | undefined;
     const checkHealth = (fresh = false) => {
       if (!fresh && document.hidden) return Promise.resolve();
       lastHealthAt = Date.now();
-      return request<{ agents: AgentHealth[]; teams?: false }>(peer, `/api/sessions/health${fresh ? "?fresh=1" : ""}`)
+      healthRead?.abort();
+      const controller = new AbortController();
+      healthRead = controller;
+      return request<{ agents: AgentHealth[]; teams?: false }>(peer, `/api/sessions/health${fresh ? "?fresh=1" : ""}`, { signal: controller.signal })
         .then((r) => {
-          if (healthActive) setTeamsReady(r.teams !== false);
+          if (!healthActive || controller.signal.aborted) return;
+          setTeamsReady(r.teams !== false);
           const next = JSON.stringify(r.agents);
-          if (healthActive && next !== lastHealth) {
+          if (next !== lastHealth) {
             lastHealth = next;
             setHealth(r.agents);
           }
-          if (healthActive) setHealthChecked(true);
+          setHealthChecked(true);
         })
-        .catch(() => healthActive && setHealthChecked(true));
+        .catch(() => healthActive && !controller.signal.aborted && setHealthChecked(true));
     };
     const resumeLoad = () => {
       if (document.hidden) return;
@@ -660,6 +665,7 @@ export function useAgentSessions(peer: Peer | null, everyMs = 4000, revision?: s
       listRequest.current?.controller.abort();
       listRequest.current = null;
       healthActive = false;
+      healthRead?.abort();
       clearInterval(healthTimer);
       clearTimeout(retry.current);
       stopResume();
@@ -789,7 +795,7 @@ export const openMacSetting = (peer: Peer, id: string) =>
 const pictures = new Map<string, Promise<string>>();
 const KEPT_PICTURES = 80;
 export function sessionImage(peer: Peer, s: { agent: AgentName; id: string }, item: string, n: number) {
-  const key = `${peer.url}|${s.agent}|${s.id}|${item}|${n}`;
+  const key = JSON.stringify([peer.url, peer.token, s.agent, s.id, item, n]);
   let found = pictures.get(key);
   if (found) {
     // Most recently shown last.
@@ -812,7 +818,7 @@ export function sessionImage(peer: Peer, s: { agent: AgentName; id: string }, it
         return r.blob();
       })
       .then((blob) => URL.createObjectURL(blob));
-    found.catch(() => pictures.delete(key));
+    found.catch(() => { if (pictures.get(key) === found) pictures.delete(key); });
     pictures.set(key, found);
   }
   return found;

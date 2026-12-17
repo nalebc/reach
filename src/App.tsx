@@ -421,46 +421,48 @@ function ReachWorkspace() {
     workspace: !!device && !error,
     announce: toast,
   });
+  // A terminal refresh must not wait on an unrelated approval read. Only
+  // apply newer results for this workspace. A temporary outage is not an
+  // empty list, but a permission refusal must discard the old contents.
+  const listSequence = useRef(0);
+  const appliedLists = useRef({ terminal: 0, codex: 0, agents: 0 });
   const refreshSessions = useCallback(() => {
-    if (!peer) return;
+    if (!peer || currentPeerKey.current !== peerKey) return;
     const generation = connectionGeneration.current;
-    const allowed = featuresRef.current;
-    const readList = async (enabled: boolean, endpoint: string) => {
-      if (!enabled) return [];
-      try {
-        const result = await request(peer, endpoint);
-        return Array.isArray(result) ? result : [];
-      } catch {
-        return [];
+    const sequence = ++listSequence.current;
+    const readList = async <T,>(
+      feature: keyof typeof appliedLists.current,
+      endpoint: string,
+      apply: (list: T[]) => void,
+    ) => {
+      let list: T[] = [];
+      if (featuresRef.current[feature]) {
+        try {
+          const result = await request<T[]>(peer, endpoint);
+          if (!Array.isArray(result)) return;
+          list = result;
+        } catch (error) {
+          const status = (error as { status?: number }).status;
+          if (feature !== "agents" && status !== 401 && status !== 403) return;
+        }
       }
+      if (generation !== connectionGeneration.current || currentPeerKey.current !== peerKey ||
+          sequence < appliedLists.current[feature]) return;
+      appliedLists.current[feature] = sequence;
+      apply(featuresRef.current[feature] ? list : []);
     };
-    Promise.all([
-      readList(allowed.terminal, "/api/terminals"),
-      readList(allowed.codex, "/api/chats"),
-      readList(allowed.agents, "/api/agents/requests"),
-    ]).then(([t, c, r]) => {
-      if (generation !== connectionGeneration.current) return;
-      // A permission/tool update can finish while a list request is in flight.
-      const current = featuresRef.current;
-      setTerminals(current.terminal ? t : []);
-      setChats(current.codex ? c : []);
-      setRequests(current.agents ? r : []);
-      setTerminalId((old) =>
-        current.terminal
-          ? t.some((s) => s.id === old)
-            ? old
-            : t[0]?.id || ""
-          : old,
-      );
-      setChatId((old) =>
-        current.codex
-          ? c.some((s) => s.id === old)
-            ? old
-            : c[0]?.id || ""
-          : old,
-      );
+    const selected = (list: Session[]) => (old: string) =>
+      list.some(s => s.id === old) ? old : list[0]?.id || "";
+    void readList<Session>("terminal", "/api/terminals", list => {
+      setTerminals(list);
+      if (featuresRef.current.terminal) setTerminalId(selected(list));
     });
-  }, [peer?.id, peer?.url, peer?.token]);
+    void readList<Session>("codex", "/api/chats", list => {
+      setChats(list);
+      if (featuresRef.current.codex) setChatId(selected(list));
+    });
+    void readList<AgentRequest>("agents", "/api/agents/requests", setRequests);
+  }, [peerKey]);
   useEffect(() => {
     refreshSessions();
   }, [

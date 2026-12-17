@@ -295,3 +295,28 @@ test("the phone decodes exactly what the computer encoded, and joins packets wit
   }
   assert.ok(step <= (2 * Math.PI * 440) / 48000 + 1e-6, `largest step ${step}`);
 });
+
+test("after a dropped worklet download, the next speaker tap tries again", async t => {
+  let calls = 0;
+  class TransientContext extends FakeContext {
+    constructor(options) {
+      super(options);
+      this.audioWorklet.addModule = async () => {
+        if (++calls === 1) throw Error("offline");
+      };
+    }
+  }
+  const before = dom.window.AudioContext;
+  dom.window.AudioContext = TransientContext;
+  t.after(() => { dom.window.AudioContext = before; });
+  const view = await dom.render(React.createElement(Screen, { peer, device: device(), toast() {}, onChanged() {} }));
+  t.after(() => view.unmount());
+  const speaker = (await bar()).querySelector('[aria-label="Sound"]');
+  speaker.click();
+  await settle(80);
+  assert.equal(calls, 1);
+  speaker.click();
+  await settle(80);
+  assert.equal(calls, 2);
+  assert.ok(soundSocket());
+});

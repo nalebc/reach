@@ -382,7 +382,13 @@ globalThis.toolPageOperation = function toolPageOperation(request) {
           data: "",
         };
         state.downloads.set(request.command, job);
-        fetch(link.href, { credentials: "include", redirect: "error" })
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+          job.state = "failed";
+          job.error = "The attachment download timed out.";
+          controller.abort();
+        }, 60000);
+        fetch(link.href, { credentials: "include", redirect: "error", signal: controller.signal })
           .then(async (response) => {
             if (!response.ok)
               throw Error("The browser could not download this attachment.");
@@ -413,6 +419,7 @@ globalThis.toolPageOperation = function toolPageOperation(request) {
               binary += String.fromCharCode(
                 ...bytes.subarray(index, index + 32768),
               );
+            if (controller.signal.aborted) return;
             job.data = btoa(binary);
             job.mime =
               response.headers.get("content-type")?.split(";")[0] ||
@@ -420,9 +427,11 @@ globalThis.toolPageOperation = function toolPageOperation(request) {
             job.state = "completed";
           })
           .catch((error) => {
+            if (controller.signal.aborted) return;
             job.state = "failed";
             job.error = String(error.message).slice(0, 300);
-          });
+          })
+          .finally(() => clearTimeout(timeout));
         return { started: true };
       });
     } else if (request.op === "download_status") {

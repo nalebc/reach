@@ -124,3 +124,34 @@ test("Open request on a notification opens its chat even when Chat is already op
     assert.deepEqual(dom.errors, []);
   } finally { await close(); }
 });
+
+test("returning Home preserves the current terminal through an outage and an old pre-sleep list", async () => {
+  const initial = Promise.withResolvers();
+  const terminal = name => [{ id: name, name, cwd: "/work", status: "running", createdAt: new Date().toISOString() }];
+  let state = "sleep", calls = 0;
+  const { dom, $, close } = await workspace({
+    "/api/terminals": async () => {
+      calls++;
+      if (state === "sleep") return initial.promise;
+      if (state === "offline") throw TypeError("offline");
+      return terminal("After wake");
+    },
+  });
+  try {
+    await dom.waitFor(() => calls > 0);
+    $('.mobile-nav [aria-label="Home"]').click();
+    await dom.waitFor(() => $(".page-overview"));
+    state = "online";
+    dom.document.dispatchEvent(new dom.window.Event("resume"));
+    await dom.waitFor(() => $(".home-recent")?.textContent.includes("After wake"));
+    initial.resolve(terminal("Before sleep"));
+    await settle(350);
+    assert.ok($(".home-recent")?.textContent.includes("After wake"), "old list cannot replace the new one");
+    state = "offline";
+    const before = calls;
+    dom.document.dispatchEvent(new dom.window.Event("resume"));
+    await dom.waitFor(() => calls > before);
+    await settle(100);
+    assert.ok($(".home-recent")?.textContent.includes("After wake"), "a failed list isn't a closed terminal");
+  } finally { initial.resolve([]); await close(); }
+});

@@ -36,7 +36,7 @@ function worker({ address = origin, buckets = new Map(), clients = [{ id: "a", u
   const self = { location: { origin: address }, addEventListener(name, callback) { (events[name] ||= []).push(callback); },
     clients: { matchAll: async () => clients, claim: async () => {} }, skipWaiting() {}, registration: {} };
   vm.runInNewContext(fs.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"),
-    { self, caches, URL, Response, Request, Headers, ArrayBuffer, Uint8Array, TextDecoder, TextEncoder, atob, crypto: crypto.webcrypto, AbortController,
+    { self, caches, URL, Response, Request, Headers, ReadableStream, ArrayBuffer, Uint8Array, TextDecoder, TextEncoder, atob, crypto: crypto.webcrypto, AbortController,
       setTimeout: (fn, ms) => setTimeout(fn, ms === 10000 ? navigationTimeoutMs : ms), clearTimeout,
       Date: class extends Date { static now() { return now(); } },
       fetch: async (request, init) => { network.push(request.url); if (fetchNetwork) return fetchNetwork(request, init); throw Error("private listener unavailable"); } });
@@ -623,4 +623,41 @@ test("selection, forgetting, scope changes and abort fence a held static prepara
       assert.equal(localStorage.getItem("reach.offline-shell.enabled"), null, kind);
     } finally { await f.close(); }
   }
+});
+
+test("an asset stalled after headers or in cache cannot suspend workspace startup", async () => {
+  for (const phase of ["cache", "headers", "body"]) {
+    let aborted = false;
+    const w = worker({
+      navigationTimeoutMs: 30,
+      beforeMatch: () => phase === "cache" ? new Promise(() => {}) : undefined,
+      fetchNetwork: (_, { signal }) => {
+        signal.addEventListener("abort", () => { aborted = true; });
+        if (phase === "headers") return new Promise(() => {});
+        return new Response(new ReadableStream({ start(stream) {
+          stream.enqueue(new TextEncoder().encode("partial"));
+          signal.addEventListener("abort", () => stream.error(Error("aborted")));
+        } }), { headers: { "Content-Type": "text/javascript" } });
+      },
+    });
+    const read = w.fetch("/assets/app-fixture.js", { mode: "cors" }).then(r => r.ok ? r.text() : "failed").catch(() => "failed");
+    assert.equal(await Promise.race([read, new Promise(resolve => setTimeout(resolve, 350))]), "failed", phase);
+    if (phase !== "cache") assert.ok(aborted);
+    assert.ok(w.network.length <= 1);
+  }
+});
+
+test("a progressing WebAssembly stream can take longer than one idle period", async () => {
+  const w = worker({ navigationTimeoutMs: 100, fetchNetwork: (_, { signal }) => new Response(new ReadableStream({
+    async pull(stream) {
+      await new Promise(resolve => setTimeout(resolve, 45));
+      if (signal.aborted) return stream.error(Error("aborted"));
+      this.count = (this.count || 0) + 1;
+      stream.enqueue(new Uint8Array([this.count]));
+      if (this.count === 5) stream.close();
+    },
+  }), { headers: { "Content-Type": "application/wasm" } }) });
+  const response = await w.fetch("/tailnet/reach-tailnet.0123456789abcdef.wasm", { mode: "cors" });
+  assert.equal(response.headers.get("Content-Type"), "application/wasm");
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3, 4, 5]);
 });

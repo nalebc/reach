@@ -50,7 +50,10 @@ export function createUploads({
   const sweep = setInterval(
     () => {
       for (const session of sessions.values())
-        if (Date.now() - session.touched > IDLE) void drop(session);
+        if (Date.now() - session.touched > IDLE && !session.completing)
+          // A locked partial file is cleaned on next launch. Never take
+          // down an active server because background cleanup was refused.
+          void drop(session).catch(() => {});
       for (const [id, done] of finished)
         if (Date.now() - done.at > DONE_KEEP) finished.delete(id);
     },
@@ -58,6 +61,10 @@ export function createUploads({
   );
   sweep.unref();
   return {
+    close() {
+      clearInterval(sweep);
+      finished.clear();
+    },
     async create(client, { folder, name, size, root, path: relative }) {
       if (!Number.isSafeInteger(size) || size < 0)
         throw fail(400, "Send the file size in bytes.");

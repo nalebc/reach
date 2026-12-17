@@ -22,8 +22,9 @@ export function loadClaudeFonts(peer: Peer, fonts: FontFaceSet | undefined = doc
           const response = await fetch(`${peer.url}/api/sessions/fonts/${encodeURIComponent(family)}?v=${version}`, {
             headers: { Authorization: `Bearer ${peer.token}` },
             redirect: "error",
+            signal: AbortSignal.timeout(30000),
           });
-          if (!response.ok) return;
+          if (!response.ok) throw Error("Font unavailable");
           const face = new FontFace(family, await response.arrayBuffer(), { weight: "300 800", display: "swap" });
           fonts.add(await face.load());
         }),

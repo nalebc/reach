@@ -110,3 +110,15 @@ test("an import that already replaced the startup view can still display recover
   assert.equal(await started, false);
   assert.match(root.querySelector('[role="alert"]').textContent, /Reach couldn't open/);
 });
+
+test("a workspace import held on a public start page offers an exit and can still finish", async () => {
+  const { loading } = page({ publicStart: true });
+  let complete;
+  const started = openReach(() => new Promise(resolve => { complete = resolve; }), loading, 15);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const link = loading.querySelector("a");
+  complete();
+  assert.equal(await started, true);
+  assert.equal(loading.isConnected, false);
+  assert.equal(link?.textContent, "Reload Reach");
+});

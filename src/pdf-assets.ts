@@ -30,6 +30,7 @@ export class PdfBinaryDataFactory {
       throw new Error("PDF assets must come from this app.");
     const response = await fetch(url, {
       credentials: "omit",
+      signal: AbortSignal.timeout(30000),
       redirect: "error",
     });
     if (!response.ok) throw new Error("A PDF preview asset could not load.");
