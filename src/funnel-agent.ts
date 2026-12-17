@@ -335,8 +335,9 @@ export function createFunnelAgent(dependencies: {
             secret: current.receipt?.requestSecret,
           }
         : { operation, invitation: current.invitation };
-    const response = await signed(current, payload);
-    const result = await response.json().catch(() => ({}));
+    const deadline = AbortSignal.timeout(35000);
+    const response = await abortable(signed(current, payload, deadline), deadline);
+    const result = await abortable(response.json().catch(() => ({})), deadline);
     if (!response.ok) {
       // Approved, but the answer carrying the credential was lost: get a
       // fresh one for this browser.
@@ -551,7 +552,7 @@ export function createFunnelAgent(dependencies: {
       }
     }
     if (response.ok && method === "GET" && path === "/api/device") {
-      const device = await response.clone().json();
+      const device = await abortable(response.clone().json(), signal);
       const expiresAt = device.access?.expiresAt;
       const latest = read();
       if (Number.isFinite(expiresAt) && expiresAt > now() && latest?.id === current.id && latest.session) {

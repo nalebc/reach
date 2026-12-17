@@ -399,3 +399,28 @@ test('a persisted registration cannot enroll after its source approval is revoke
     assert.equal(f.saved.browser.length, 0);
   } finally { await f.close(); }
 });
+
+for (const stall of ["headers", "body"]) test(`owner setup releases stalled metadata ${stall} before a foreground retry`, async t => {
+  const f = await fixture();
+  let stop;
+  try {
+    const module = await f.dom.load("/src/owner-connection.ts");
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    t.mock.method(AbortSignal, "timeout", ms => timeout(ms === 15000 ? 50 : ms));
+    const never = new Promise(() => {});
+    let attempts = 0;
+    f.network.metadataResponse = () => {
+      if (++attempts > 1) return new Response(null, { status: 502 });
+      return stall === "headers" ? never : { ok: true, json: () => never };
+    };
+    f.transport.installTailnet({ status: () => ({ self: { state: "NeedsLogin" } }), wake() {} }, "t.ts.net", "native");
+    globalThis.fetch = f.dom.window.fetch;
+    const states = [];
+    stop = module.watchOwnerEnrollment(f.peer, state => states.push(state), { resumeOnly: true });
+    await f.dom.waitFor(() => attempts === 1);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    window.dispatchEvent(new Event("pageshow"));
+    await f.dom.waitFor(() => attempts === 2 && states.at(-1)?.message?.includes("temporarily unavailable"));
+    assert.ok(f.calls.every(call => call.method === "GET"));
+  } finally { stop?.(); await f.close(); }
+});

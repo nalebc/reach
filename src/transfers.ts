@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useEffect, useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Share } from "@capacitor/share";
@@ -238,7 +239,7 @@ async function putChunkThroughTailnet(
   const timer = setTimeout(abort, IDLE_MS * 4 + (chunk.size / 65536) * 1000);
   signal.addEventListener("abort", abort);
   try {
-    const response = await fetch(
+    const response = await abortable(fetch(
       `${peer.url}/api/files/uploads/${id}?offset=${offset}`,
       {
         method: "PUT",
@@ -250,9 +251,9 @@ async function putChunkThroughTailnet(
         redirect: "error",
         signal: stop.signal,
       },
-    );
+    ), stop.signal);
     status = response.status;
-    body = await response.json().catch(() => ({}));
+    body = await abortable(response.json().catch(() => ({})), stop.signal);
   } catch {
     throw Error("The connection dropped.");
   } finally {
@@ -288,11 +289,11 @@ async function legacyUpload(
     const timer = setTimeout(abort, IDLE_MS * 4 + (file.size / 65536) * 1000);
     signal.addEventListener("abort", abort);
     try {
-      const response = await fetch(url, {
+      const response = await abortable(fetch(url, {
         method: "POST", headers: { Authorization: `Bearer ${peer.token}` },
         body: form, redirect: "error", signal: stop.signal,
-      });
-      const body = await response.json().catch(() => ({}));
+      }), stop.signal);
+      const body = await abortable(response.json().catch(() => ({})), stop.signal);
       if (!response.ok) throw Object.assign(Error(body.error || "The upload didn't finish."), { status: response.status });
       onLoaded(file.size);
     } catch (error) {

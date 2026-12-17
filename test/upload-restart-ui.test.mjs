@@ -92,11 +92,15 @@ for (const failure of ["repeated restarts", "revoked access", "existing destinat
   });
 }
 
-for (const route of ["browser", "native", "held browser", "lost browser reply", "refused browser"]) {
+for (const route of ["browser", "native", "held browser", "lost browser reply", "stalled browser body", "refused browser"]) {
   test(`older companion upload keeps the ${route} peer on its approved transport`, async t => {
     let jobs = [], nativeSends = 0, privateSends = 0;
     const landed = [], bodies = [];
     const browserBound = route !== "native";
+    if (route === "stalled browser body") {
+      const timeout = globalThis.setTimeout;
+      t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => timeout(fn, ms >= 180000 ? 150 : ms, ...args));
+    }
     const dom = await startDom({
       fakes: { "src/tailnet-transport.ts": "test/dom/fakes/tailnet-toggle.mjs" },
       routes: {
@@ -109,6 +113,7 @@ for (const route of ["browser", "native", "held browser", "lost browser reply", 
           assert.equal(init.headers.Authorization, `Bearer ${peer.token}`);
           const file = init.body.get("file");
           bodies.push({ name: file.name, text: await file.text() });
+          if (route === "stalled browser body") return Object.assign(new Response(), { json: () => new Promise(() => {}) });
           if (route === "lost browser reply") throw new TypeError("Reply lost after harmless file receipt");
           if (route === "refused browser") return new Response(JSON.stringify({ error: "Owner paused this access" }), { status: 423 });
           return {};
@@ -147,7 +152,7 @@ for (const route of ["browser", "native", "held browser", "lost browser reply", 
     await dom.render(dom.React.createElement(Probe));
     transfers.uploadFiles(peer, 0, "shared", [new File(["private file bytes"], "route.txt")], name => landed.push(name));
     await dom.waitFor(() => jobs[0] && ["done", "failed"].includes(jobs[0].state));
-    const failed = ["lost browser reply", "refused browser"].includes(route);
+    const failed = ["lost browser reply", "stalled browser body", "refused browser"].includes(route);
     assert.equal(jobs[0].state, failed ? "failed" : "done", jobs[0].error);
     assert.equal(nativeSends, browserBound ? 0 : 1, "a browser-bound credential never leaves through native XHR");
     assert.equal(privateSends, browserBound ? 1 : 0, "an unknown-result write or refusal is never sent again on another route");

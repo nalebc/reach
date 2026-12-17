@@ -52,7 +52,7 @@ const CONFIG = {
   tailnet: { wasm: "client.wasm", exec: "exec.js" },
 };
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1";
-async function startPage({ config = CONFIG, path = "/", wasmFails = false, fastPeerRetry = false } = {}) {
+async function startPage({ config = CONFIG, stall, path = "/", wasmFails = false, fastPeerRetry = false } = {}) {
   const dom = await startDom({
     mobile: true,
     routes: {
@@ -104,6 +104,18 @@ async function startPage({ config = CONFIG, path = "/", wasmFails = false, fastP
   globalThis.reachTailnet = () => ({ ...node, start: (cb) => (node.cb = cb), status: () => node.status, login: () => node.calls.push("login"), logout: () => node.calls.push("logout") });
   if (path !== "/") dom.window.history.replaceState(null, "", path);
   dom.document.body.insertAdjacentHTML("beforeend", '<main id="start"></main>');
+  if (stall) {
+    const original = globalThis.fetch;
+    let first = true;
+    globalThis.fetch = async (url, init) => {
+      if (first && url === "/reach-start.json") {
+        first = false;
+        const never = new Promise(() => {});
+        return stall === "headers" ? never : Object.assign(new Response(), { json: () => never });
+      }
+      return original(url, init);
+    };
+  }
   dom.window.fetch = globalThis.fetch;
   await dom.load("/src/start.ts");
   const view = dom.document.getElementById("start");
@@ -229,6 +241,19 @@ test("start page, the browser's connection stops: Reconnect", async () => {
     page.stop();
     await page.until(/Connection stopped/);
     assert.equal(page.action().textContent, "Reconnect");
+  } finally {
+    await page.close();
+  }
+});
+
+for (const stall of ["headers", "body"]) test(`start page recovers from stalled ${stall} on phone return`, async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", ms => timeout(ms === 15000 ? 75 : ms));
+  const page = await startPage({ stall, config: { ...CONFIG, tailnet: undefined } });
+  try {
+    await page.until(/Reach isn’t available right now/, 2500);
+    page.dom.window.dispatchEvent(new page.dom.window.Event("pageshow"));
+    await page.until(/Connect to Mac A/);
   } finally {
     await page.close();
   }

@@ -217,13 +217,14 @@ async function loadConfig(): Promise<StartConfig | null> {
 
 async function fetchConfig(timeout = 15000): Promise<StartConfig | null> {
   try {
-    const response = await fetch("/reach-start.json", {
+    const signal = AbortSignal.any([startupConnection.signal, AbortSignal.timeout(timeout)]);
+    const response = await abortable(fetch("/reach-start.json", {
       cache: "no-store",
       redirect: "error",
       credentials: "omit",
-      signal: AbortSignal.any([startupConnection.signal, AbortSignal.timeout(timeout)]),
-    });
-    return response.ok ? parseStartConfig(await response.json()) : null;
+      signal,
+    }), signal);
+    return response.ok ? parseStartConfig(await abortable(response.json(), signal)) : null;
   } catch {
     return null;
   }
@@ -254,7 +255,10 @@ async function boot(
   if (workspaceStarted || browserBooting) return;
   browserBooting = true;
   try {
-    if (!guest) await resumeOwnerConnection(config, node, startupConnection.signal);
+    if (!guest) {
+      const signal = AbortSignal.any([startupConnection.signal, AbortSignal.timeout(30000)]);
+      await abortable(resumeOwnerConnection(config, node, signal), signal);
+    }
   } catch (error) {
     if (!workspaceStarted) render({ title: "Your connection needs attention", detail: (error as Error).message,
       action: { label: "Try again", onClick: () => { void boot(config, node, guest); } } });

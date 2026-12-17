@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useEffect } from "react";
 import { request, type Peer } from "./api";
 
@@ -19,14 +20,15 @@ export function loadClaudeFonts(peer: Peer, fonts: FontFaceSet | undefined = doc
       );
       await Promise.all(
         families.map(async (family) => {
-          const response = await fetch(`${peer.url}/api/sessions/fonts/${encodeURIComponent(family)}?v=${version}`, {
+          const signal = AbortSignal.timeout(30000);
+          const response = await abortable(fetch(`${peer.url}/api/sessions/fonts/${encodeURIComponent(family)}?v=${version}`, {
             headers: { Authorization: `Bearer ${peer.token}` },
             redirect: "error",
-            signal: AbortSignal.timeout(30000),
-          });
+            signal,
+          }), signal);
           if (!response.ok) throw Error("Font unavailable");
-          const face = new FontFace(family, await response.arrayBuffer(), { weight: "300 800", display: "swap" });
-          fonts.add(await face.load());
+          const face = new FontFace(family, await abortable(response.arrayBuffer(), signal), { weight: "300 800", display: "swap" });
+          fonts.add(await abortable(face.load(), signal));
         }),
       );
     })().catch(() => {

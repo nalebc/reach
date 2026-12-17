@@ -10,6 +10,7 @@ release notes, so date the heading before tagging.
 
 ## [0.6.9] — 2026-12-17
 
+- Release stalled phone startup, approval, invitation and chat picture reads when a suspended connection ignores cancellation.
 - Cancel the old shutdown timer after a failed Mac launch so it cannot terminate the QR prompt or the next connection.
 - Retry on a free loopback port when the configured one is occupied.
 - Try verified Tailscale forwarding on sandboxed Macs that reject Unix sockets. Browser access still requires Funnel.

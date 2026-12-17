@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 // Only bundled font/CMap names can be requested by a PDF. Never concatenate a
 // document-controlled filename into a network URL.
 const bundled = {
@@ -28,13 +29,14 @@ export class PdfBinaryDataFactory {
       );
     if (new URL(url, location.href).origin !== location.origin)
       throw new Error("PDF assets must come from this app.");
-    const response = await fetch(url, {
+    const signal = AbortSignal.timeout(30000);
+    const response = await abortable(fetch(url, {
       credentials: "omit",
-      signal: AbortSignal.timeout(30000),
+      signal,
       redirect: "error",
-    });
+    }), signal);
     if (!response.ok) throw new Error("A PDF preview asset could not load.");
-    return new Uint8Array(await response.arrayBuffer());
+    return new Uint8Array(await abortable(response.arrayBuffer(), signal));
   }
 }
 

@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { post, request, type Peer } from "./api";
 import { onAppResume } from "./page-visible";
@@ -808,14 +809,15 @@ export function sessionImage(peer: Peer, s: { agent: AgentName; id: string }, it
       // A moment later: an image still on screen has long been decoded.
       void url.then((u) => setTimeout(() => URL.revokeObjectURL(u), 30000)).catch(() => {});
     }
-    found = fetch(`${peer.url}${sessionPath(s)}/images/${encodeURIComponent(item)}/${n}`, {
+    const signal = AbortSignal.timeout(30000);
+    found = abortable(fetch(`${peer.url}${sessionPath(s)}/images/${encodeURIComponent(item)}/${n}`, {
       headers: { Authorization: `Bearer ${peer.token}` },
       redirect: "error",
-      signal: AbortSignal.timeout(30000),
-    })
+      signal,
+    }), signal)
       .then((r) => {
         if (!r.ok) throw Error("That picture isn't available.");
-        return r.blob();
+        return abortable(r.blob(), signal);
       })
       .then((blob) => URL.createObjectURL(blob));
     found.catch(() => { if (pictures.get(key) === found) pictures.delete(key); });
