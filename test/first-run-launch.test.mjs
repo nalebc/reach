@@ -198,6 +198,10 @@ test("after a sandboxed Mac rejects Serve, choose private pairing in the same te
     pair: false, ready: /Stop here/,
   });
   assert.doesNotMatch(reach.output(), /Pairing code:/);
+  // A failed launch used to exit the whole process five seconds later.
+  await sleep(5500);
+  assert.doesNotMatch(reach.output(), /shutdown took too long/);
+  assert.equal(reach.child.exitCode, null);
   const start = Date.now();
   reach.stdin.write("1\n");
   while (!reach.output().includes("Scan with your phone camera") && Date.now() - start < 12000 && reach.child.exitCode === null) await sleep(25);
@@ -230,6 +234,9 @@ test("sandboxed Serve uses verified foreground routes for browser and phone afte
     prepare: async (...args) => { const result = await prepare(...args); fake = result.fake; return result; },
   });
   assert.match(reach.output(), /verified Tailscale port/);
+  await sleep(5500);
+  assert.doesNotMatch(reach.output(), /shutdown took too long/);
+  assert.equal(reach.child.exitCode, null);
   assert.match(reach.output(), /No Tailscale app/);
   assert.doesNotMatch(reach.output(), /\/r-[A-Za-z0-9_-]{43}/);
   const sessions = Object.values((await fake.read()).serve.Foreground);

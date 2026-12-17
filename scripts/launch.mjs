@@ -401,6 +401,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     console.warn(line);
     log?.write(line);
   };
+  let retryableLaunch = false;
   const stop = () => {
     if (stopPromise) return stopPromise;
     stopped = true;
@@ -433,6 +434,9 @@ async function launchRun(options, root, ownPrivateFolders) {
       await peerCheck?.close();
       forgetStatus();
       log?.end();
+      // A retry shares this process with the failed launch. Keep the
+      // deadline during cleanup, then retire it before the next attempt.
+      if (retryableLaunch) clearTimeout(deadline);
       finish();
     })();
     return stopPromise;
@@ -1133,6 +1137,10 @@ async function launchRun(options, root, ownPrivateFolders) {
       });
     }
     await done;
+  } catch (error) {
+    retryableLaunch = error?.code === "REACH_MAC_SOCKET_UNSUPPORTED" ||
+      error?.code === "REACH_MAC_PROXY_UNAVAILABLE";
+    throw error;
   } finally {
     await stop();
     process.removeListener("SIGINT", onSignal);

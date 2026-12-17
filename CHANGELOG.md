@@ -10,6 +10,7 @@ release notes, so date the heading before tagging.
 
 ## [0.6.9] — 2026-12-17
 
+- Cancel the old shutdown timer after a failed Mac launch so it cannot terminate the QR prompt or the next connection.
 - Retry on a free loopback port when the configured one is occupied.
 - Try verified Tailscale forwarding on sandboxed Macs that reject Unix sockets. Browser access still requires Funnel.
 - Wait for Windows shell output before sending a chat command and tolerate slow screen context reads while controls respond.
