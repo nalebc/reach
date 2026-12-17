@@ -8,6 +8,8 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.8] — 2026-12-17
+
 - After wake, Reach keeps the approved browser connection until the phone’s private route passes both health and device checks. This prevents repeated switching when only the device endpoint responds.
 - Recovery can retry when the browser stops responding while loading connection settings.
 
