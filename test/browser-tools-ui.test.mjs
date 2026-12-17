@@ -134,3 +134,20 @@ for (const dynamic of [false, true]) test(`saved shortcut ${dynamic ? "named" : 
     assert.ok(timers.length && timers.every(timer => timer.ms === 70000));
   } finally { session.dispose(); }
 });
+
+test("closing a session releases a stalled screenshot even if stream cancellation hangs", async () => {
+  let reading = false;
+  globalThis.fetch = dom.window.fetch = async url => new URL(url).pathname === "/api/browser"
+    ? reply({ ...access, preset: "full", screen: true, control: true })
+    : new Response(new ReadableStream({
+      pull() { reading = true; return new Promise(() => {}); },
+      cancel() { return new Promise(() => {}); },
+    }), { headers: { "Content-Type": "image/png" } });
+  const session = installBrowserTools(peer);
+  try {
+    const result = session.bridge.callTool("reach_screenshot", {}).catch(error => error.name);
+    await dom.waitFor(() => reading);
+    session.dispose();
+    assert.equal(await Promise.race([result, new Promise(resolve => setTimeout(() => resolve("stuck"), 500))]), "AbortError");
+  } finally { session.dispose(); }
+});

@@ -884,3 +884,20 @@ test("Chrome keeps one signing identity across concurrent tabs and transient sto
   assert.equal(await tab.evaluate(thumb) === a, true, "recovery reuses the previously enrolled key");
   assert.equal(await (await open()).evaluate(thumb) === a, true, "a reload keeps the same key");
 });
+
+test("a stalled preferred route cannot hide a reachable private port after resume", async () => {
+  const dom = await startDom({ url: PUBLIC_ORIGIN });
+  try {
+    const { probePrivateOrigin } = await dom.load("/src/device-transport.ts");
+    for (const stage of ["headers", "body"]) {
+      const never = new Promise(() => {});
+      const fetcher = async url => url.startsWith(PRIVATE_ORIGIN)
+        ? Response.json({ product: "Reach", instance: "live" })
+        : stage === "headers" ? never : { ok: true, json: () => never };
+      const probe = probePrivateOrigin([PUBLIC_ORIGIN, PRIVATE_ORIGIN], {
+        timeoutMs: 50, expectedInstance: "live", fetcher,
+      });
+      assert.equal(await Promise.race([probe, new Promise(resolve => setTimeout(() => resolve("stuck"), 700))]), PRIVATE_ORIGIN);
+    }
+  } finally { await dom.close(); }
+});

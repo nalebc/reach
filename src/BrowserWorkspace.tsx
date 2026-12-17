@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import {
   useCallback,
   useEffect,
@@ -23,7 +24,7 @@ import {
   Search,
   Terminal,
 } from "lucide-react";
-import { fileBlob, peerFetch, request, type FileEntry, type Peer } from "./api";
+import { fileBlob, peerResponse, request, type FileEntry, type Peer } from "./api";
 import { saveBlob } from "./native";
 import { BrowserActionRequests } from "./browser-approvals";
 import { installBrowserTools } from "./browser-tools";
@@ -402,13 +403,13 @@ function BrowserWorkspaceSession({ peer, onEnd, agentTools }: BrowserWorkspacePr
           screenDraftRef.current
         )
           return;
-        const response = await peerFetch(peer, "/api/browser/screen", {
+        const { response, signal: readSignal } = await peerResponse(peer, "/api/browser/screen", {
           cache: "no-store",
           redirect: "error",
           signal: controller.signal,
         });
         if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
+          const body = await abortable(response.json().catch(() => ({})), readSignal);
           throw Object.assign(
             Error(body.error || "The screen could not be read."),
             {
@@ -416,7 +417,7 @@ function BrowserWorkspaceSession({ peer, onEnd, agentTools }: BrowserWorkspacePr
             },
           );
         }
-        const blob = await response.blob();
+        const blob = await abortable(response.blob(), readSignal);
         if (
           controller.signal.aborted ||
           !screenActiveRef.current ||

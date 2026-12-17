@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow,
@@ -13,7 +14,7 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
-import { fileBlob, peerFetch, request, type FileEntry, type Peer } from "./api";
+import { fileBlob, peerResponse, request, type FileEntry, type Peer } from "./api";
 import { saveBlob } from "./native";
 import { OptionButtons } from "./agent-ui";
 import AgentScreen from "./AgentScreen";
@@ -493,12 +494,12 @@ function AppsCard({
     busy.current = true;
     tell(`Opening ${app?.name || "the app"}…`);
     try {
-      const response = await peerFetch(peer, "/api/browser/desktop/open", {
+      const { response, signal: readSignal } = await peerResponse(peer, "/api/browser/desktop/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ app: id }),
       });
-      const value = await response.json().catch(() => ({}));
+      const value = await abortable(response.json().catch(() => ({})), readSignal);
       if (!response.ok)
         throw Object.assign(
           Error(value.error || "The app couldn't be opened."),
