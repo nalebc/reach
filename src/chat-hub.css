@@ -321,100 +321,28 @@
   max-width: 100%;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--chat-line);
   border-radius: var(--r-md);
-  background: var(--surface-float);
 }
 .hub-view-switch button {
-  min-height: 34px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 0 11px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--chat-muted);
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
 }
 .hub-view-switch button[aria-pressed="true"] {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--chat-ink) 9%, transparent);
   color: var(--chat-ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
 }
-/* Fresh unified card rows for Conversations. */
-:is(.chat-hub, .conversation-list) .chat-entries {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-  box-shadow: var(--lift);
-}
-.chat-hub .hub-recent .chat-card,
-:is(.chat-hub, .conversation-list) .chat-entries .chat-card {
-  width: 100%;
-  min-height: 68px;
-  padding: 13px 16px;
-  gap: 12px;
-  border-radius: 0;
-  background: transparent;
-}
-.chat-hub .hub-recent {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-}
-:is(.chat-hub, .conversation-list) .chat-card:hover {
-  background: var(--surface-float);
-}
-:is(.chat-hub, .conversation-list) .chat-entry-logo {
-  display: grid;
-  place-items: center;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--r-md);
-  background: var(--surface-float);
-}
-:is(.chat-hub, .conversation-list) .chat-entry-logo.claude {
-  background: color-mix(in srgb, #d8663b 16%, var(--surface-float));
-}
-:is(.chat-hub, .conversation-list) .chat-entry-logo.codex {
-  background: color-mix(in srgb, #107e68 18%, var(--surface-float));
-}
-:is(.chat-hub, .conversation-list) .chat-entry-logo.antigravity,
-:is(.chat-hub, .conversation-list) .chat-entry-logo.gemini {
-  background: var(--accent-wash);
-}
-:is(.chat-hub, .conversation-list) .chat-entry-copy > strong {
-  font-weight: 500;
-  color: var(--text-strong);
-}
-:is(.chat-hub, .conversation-list) .chat-row-status.waiting,
-:is(.chat-hub, .conversation-list) .chat-row-status.running {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: var(--r-pill);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-:is(.chat-hub, .conversation-list) .chat-row-status.waiting {
-  color: var(--needs-you);
-  background: color-mix(in srgb, var(--needs-you) 16%, transparent);
-}
-:is(.chat-hub, .conversation-list) .chat-row-status.running {
-  color: var(--success);
-  background: color-mix(in srgb, var(--success) 16%, transparent);
-}
-.chat-hub .chat-quick-new {
-  background: var(--action);
-  color: var(--action-ink);
-  border-color: var(--action);
-}
+/* Recent: one run of rows a day at a time. No rule between rows — a line
+   drawn across a 12px-radius row clips into little arcs, and space reads
+   calmer anyway. The day headings are what break the list up instead
+   (Apple's grouped list: "headers, footers, and additional space to
+   separate groups of data"). */
 .hub-recent {
   display: flex;
   flex-direction: column;
@@ -478,7 +406,7 @@
   .chat-card + .hub-day {
     margin-top: 22px;
   }
-  :is(.chat-hub, .conversation-list) .hub-provider-name {
+  .chat-hub .hub-provider-name {
     font-size: 13px;
   }
   .hub-list-bar {
@@ -497,7 +425,7 @@
 .chat-hub .hub-view-switch .chat-review-link {
   color: var(--needs-you);
 }
-:is(.chat-hub, .conversation-list) .chat-card-preview {
+.chat-hub .chat-card-preview {
   display: block;
   font-size: 13px;
   color: var(--muted);
@@ -508,26 +436,3 @@
 @media (max-width: 420px) {
   .chat-hub .hub-view-switch button { padding-inline: 5px; font-size: 12px; }
 }
-.conversation-options summary {
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 600;
-  padding: 12px 4px;
-  color: var(--text);
-}
-.conversation-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 0;
-}
-.conversation-heading .chat-projects-title { margin: 0; }
-.conversation-switch {
-  min-height: 44px;
-  background: transparent;
-  border: 0;
-  color: var(--action);
-  font: inherit;
-  font-size: 14px;
-}
-.conversation-list .chat-card .hub-provider-name { display: block; color: var(--muted); font-size: 12px; }

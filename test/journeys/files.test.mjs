@@ -44,7 +44,7 @@ test(`Files: the phone browses this ${word}'s home and its drive, previews a tex
   t.after(() => fs.rmSync(settings, { force: true }));
   const page = await phone(t, computer);
   await page.skipIntro();
-  await page.tap(`button[aria-label="All tools"]`, "Tools");
+  await page.tap(`nav.mobile-nav button[aria-label="Tools"]`, "Tools");
   await page.tap({ selector: `.tools-page .tool-open`, text: "Files" }, "Files, in Tools");
   // Home first, its files listed. Named as Finder and File Explorer name it,
   // by the account folder's own name beside a house, never "Home" (the tab
@@ -134,7 +134,7 @@ test("Files: a late save acknowledgement preserves a newer draft after the previ
   t.after(() => fs.rmSync(file, { force: true }));
   const page = await phone(t, computer);
   await page.skipIntro();
-  await page.tap(`button[aria-label="All tools"]`, "Tools");
+  await page.tap(`nav.mobile-nav button[aria-label="Tools"]`, "Tools");
   await page.tap({ selector: `.tools-page .tool-open`, text: "Files" }, "Files");
   await page.tap({ selector: "button.file-main", text: name }, "the draft file");
   await page.tap(`button[aria-label="Edit ${name}"]`, "Edit");

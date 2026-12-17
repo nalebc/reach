@@ -39,16 +39,6 @@ async function mount(t, kind, sessions, flows, extra = {}) {
     workflows: { active: flows.length, paused: 0, list: flows, onOpen() {}, onOpenFlow() {} }, ...extra,
   };
   const view = await dom.render(dom.React.createElement(kind === "agent" ? ChatList : ChatHub, props));
-  if (kind === "agent") {
-    const toggle = view.container.querySelector(".conversation-switch");
-    if (toggle?.textContent === "Projects") toggle.click();
-    await dom.waitFor(() => view.container.querySelector(".chat-projects"));
-  } else {
-    const options = view.container.querySelector(".conversation-options");
-    options.open = true;
-    [...options.querySelectorAll("button")].find(b => b.textContent === "Projects").click();
-    await dom.waitFor(() => view.container.querySelector(".chat-projects"));
-  }
   t.after(async () => { await view.unmount(); assert.deepEqual(dom.errors, []); });
   return { ...view, props };
 }

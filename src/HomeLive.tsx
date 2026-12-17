@@ -1,18 +1,19 @@
 import { useOpenWantedNeed } from "./deep-link";
-import { useMacTabs } from "./HomeStories";
-import { workflowActive } from "./outcome-navigation";
 import { usePageVisible } from "./page-visible";
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { Bell, ChevronRight, Monitor, UserPlus } from "lucide-react";
+import { Bell, ChevronRight } from "lucide-react";
 import { type AgentRequest, type Device, type Peer, type Session } from "./api";
 import type { WorkspaceCapabilities } from "./capabilities";
 import type { FleetConnections } from "./useFleetConnections";
+import { MotionContext } from "./motion";
+import { ReachScene } from "./ReachIdentity";
 import type { AgentSession, MacPrompt } from "./agent-sessions";
 import { NeedsYouStrip, agentNeeds, type NeedItem } from "./NeedsYou";
 import { handoffNeeds, requestOpenThread, useHandoffs } from "./handoffs";
@@ -27,9 +28,9 @@ import { useAgentLogos } from "./agent-logos";
 import { useRemoteScreen } from "./useRemoteScreen";
 import { PauseButton } from "./PauseControl";
 import { computerWord, pausedIn } from "./pause";
+import HomeStories from "./HomeStories";
 import { ShortcutLifeContext, type ShortcutLife } from "./ToolsPage";
-import { type WorkItem } from "./WorkspaceSearch";
-import RecentWorkPanel from "./RecentWorkPanel";
+import { ContinueWork, type WorkItem } from "./WorkspaceSearch";
 import { outcomeNeeds } from "./outcome-navigation";
 import type { Workflow } from "./Workflows";
 import "./home-live.css";
@@ -72,6 +73,7 @@ export function useOnScreen(ref: { current: Element | null }, graceMs = 5000) {
 
 export default function HomeLive({
   features,
+  work = [],
   pinnedTools,
   device,
   peer,
@@ -128,6 +130,7 @@ export default function HomeLive({
   toast: (message: string) => void;
 }) {
   const visible = usePageVisible();
+  const motion = useContext(MotionContext);
   const logos = useAgentLogos(openAgentSession ? peer : null);
   const state = connections[active]?.state || "connecting";
   const online = state === "connected";
@@ -268,16 +271,23 @@ export default function HomeLive({
   // A notification's request: opened for review the moment it's here.
   useOpenWantedNeed(needItems);
   const live = features.screen && stream.ready;
-  const desktop = useMacTabs(peer, features.desktopTerminals && !!openMacTab, visible, connections[active]?.changes);
+  // A terminal printing right now (the circles below know): Home's
+  // Terminal shortcut breathes while it does.
+  const [terminalWorking, setTerminalWorking] = useState(false);
   const shortcutLife = useMemo<ShortcutLife>(
-    () => ({ workflows: { working: workflows.some(workflowActive) } }),
-    [workflows],
+    () => ({ terminal: { working: terminalWorking } }),
+    [terminalWorking],
   );
   // Everyone else on this computer now: other phones, guests, agents.
   const here = (connections[active]?.devices || []).filter((d) => !d.self);
   const controlling = here.find((d) => d.activity === "controlling");
   return (
     <div className="home-live">
+      {needsYou && (
+        <div className="home-needs">
+          <NeedsYouStrip items={needItems} />
+        </div>
+      )}
       {features.owner && online && here.length > 0 && (
         <button
           className={`home-presence${controlling ? " controlling" : ""}`}
@@ -293,16 +303,68 @@ export default function HomeLive({
         </button>
       )}
       <section className="home-hero" ref={hero} aria-label="Computer screen">
-        <img className="home-dusk" src="/dusk.jpg" alt="" />
-        {features.screen && (
-          <canvas
-            ref={stream.canvas}
-            className={`home-peek ${live ? "is-live" : ""} ${live && heroPill ? "is-held" : ""}`}
-            aria-hidden="true"
+        {features.owner && (
+          <PauseButton
+            peer={peer}
+            paused={paused}
+            platform={device.platform}
+            className="home-pause"
+            toast={toast}
           />
         )}
-        <div className="home-hero-scrim" aria-hidden="true" />
-        <div className="home-hero-top">
+        <div
+          className={`home-hero-scene${motion.enabled && !motion.reduced && !motion.hidden && visible && heroOnScreen ? " is-playing" : ""}`}
+        >
+          {features.screen && (
+            <canvas
+              ref={stream.canvas}
+              className={`home-peek ${live ? "is-live" : ""} ${live && heroPill ? "is-held" : ""}`}
+              aria-hidden="true"
+            />
+          )}
+          <ReachScene
+            mode="computer"
+            companion
+            interactive
+            liveScreen={live}
+            className="home-scene"
+          />
+          {/* The whole preview opens Screen (also in the bottom bar, so no
+              words here); only setting it up still says so. */}
+          <button
+            className="home-screen-launch"
+            aria-label={
+              features.screen
+                ? `Open ${device.name}'s screen`
+                : features.screenSetup
+                  ? "Set up screen"
+                  : "Screen unavailable"
+            }
+            disabled={!features.screen && !features.screenSetup}
+            onClick={() => navigate(features.screen ? "screen" : "settings")}
+          >
+            {!features.screen && features.screenSetup && (
+              <span className="home-screen-open">
+                Set up screen
+                <ChevronRight size={17} aria-hidden="true" />
+              </span>
+            )}
+          </button>
+        </div>
+        {heroPill && (
+          // The last picture stays, dimmed; this says why. Tap: try again.
+          <button
+            className="home-hero-status"
+            title={stream.error || stream.cause || heroPill}
+            aria-label={`${heroPill}. Try again`}
+            onClick={() => setHeroRetry((n) => n + 1)}
+          >
+            {heroPill}
+          </button>
+        )}
+        {/* One line under the computer: how it is, nothing to open. Its
+            name is already in the top bar. Offline, what to do says so. */}
+        <div className="home-hero-text">
           <div
             className="home-connection"
             role="status"
@@ -335,92 +397,35 @@ export default function HomeLive({
               </a>
             )}
           </div>
-          {features.owner && (
-            <PauseButton
-              peer={peer}
-              paused={paused}
-              platform={device.platform}
-              className="home-pause"
-              toast={toast}
-            />
-          )}
-        </div>
-        <h2 className="home-hero-name">{device.name}</h2>
-        <div className="home-hero-actions">
-          <button
-            className="home-screen-launch"
-            aria-label={
-              features.screen
-                ? `Open ${device.name}'s screen`
-                : features.screenSetup
-                  ? "Set up screen"
-                  : "Screen unavailable"
-            }
-            disabled={!features.screen && !features.screenSetup}
-            onClick={() => navigate(features.screen ? "screen" : "settings")}
-          >
-            <Monitor size={17} aria-hidden="true" />
-            {features.screen
-              ? "Open screen"
-              : features.screenSetup
-                ? "Set up screen"
-                : "Screen unavailable"}
-          </button>
-          {features.invite && (
-            <button
-              className="home-hero-invite"
-              onClick={() => navigate("invite:new")}
-            >
-              <UserPlus size={17} aria-hidden="true" />
-              Invite
-            </button>
-          )}
-          {heroPill && (
-            <button
-              className="home-hero-status"
-              title={stream.error || stream.cause || heroPill}
-              aria-label={`${heroPill}. Try again`}
-              onClick={() => setHeroRetry((n) => n + 1)}
-            >
-              {heroPill}
-            </button>
-          )}
         </div>
       </section>
+
+      <ContinueWork items={work} />
+
+      {/* What's running on the computer, as circles that turn while they
+          work: one tap opens it. */}
+      {openTerminal && openMacTab && (
+        <HomeStories
+          peer={peer}
+          device={device}
+          features={features}
+          visible={visible}
+          changes={connections[active]?.changes}
+          terminals={terminals}
+          agentSessions={agentSessions}
+          logos={logos}
+          openTerminal={openTerminal}
+          openMacTab={openMacTab}
+          openAgentSession={openAgentSession}
+          resumed={work}
+          onStart={() => navigate("terminal")}
+          onTerminalWorking={setTerminalWorking}
+        />
+      )}
 
       <ShortcutLifeContext.Provider value={shortcutLife}>
         {pinnedTools}
       </ShortcutLifeContext.Provider>
-
-      <div className="home-grid">
-        <RecentWorkPanel
-          agentSessions={agentSessions}
-          terminals={features.terminal ? terminals : []}
-          desktop={desktop}
-          computer={computerWord(device.platform)}
-          openMacTab={features.desktopTerminals ? openMacTab : undefined}
-          logos={logos}
-          openAgentSession={openAgentSession}
-          openTerminal={openTerminal}
-        />
-        <section className={needsYou ? "home-inbox-side home-needs" : "home-inbox-side"} aria-label="Inbox">
-          <div className="home-recent-head">
-            <h2>
-              Inbox
-              {needItems.length > 0 && (
-                <em className="home-inbox-count">{needItems.length}</em>
-              )}
-            </h2>
-          </div>
-          {needsYou ? (
-            <NeedsYouStrip items={needItems} />
-          ) : (
-            <div className="home-recent-panel">
-              <p className="home-recent-empty">You’re all caught up.</p>
-            </div>
-          )}
-        </section>
-      </div>
 
       {browserApprovals.review}
       {agentAdmissions.review}

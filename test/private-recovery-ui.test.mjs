@@ -1132,7 +1132,7 @@ for (const fallback of ["browser", "funnel"]) for (const path of ["/", "/files/s
   try {
     const { default: App } = await dom.load("/src/App.tsx");
     view = await dom.render(dom.React.createElement(App));
-    (await dom.waitFor(() => dom.document.querySelector('.mobile-nav [aria-label="Chats"]'))).click();
+    (await dom.waitFor(() => dom.document.querySelector('.mobile-nav [aria-label="Chat"]'))).click();
     (await dom.waitFor(() => [...dom.document.querySelectorAll(".chat-card")].find(card => /Keep this draft/.test(card.textContent)))).click();
     const input = await dom.waitFor(() => dom.document.querySelector('textarea[aria-label="Message"]'));
     await typeInto(input, "Send once even if its answer is late");

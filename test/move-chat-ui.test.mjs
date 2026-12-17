@@ -309,7 +309,6 @@ const list = async (extra = {}) => {
   return { moved, opened };
 };
 const folderMenu = async (name) => {
-  if ($(".conversation-switch")?.textContent === "Projects") await click($(".conversation-switch"));
   await dom.waitFor(() => $(".move-section-open"));
   await click(button(`Move project ${name} or one of its chats to another app`));
   return $(".chat-popover");
@@ -360,7 +359,6 @@ test("one chat from a folder: 'Move one chat…', pick it, then 'Move this chat 
 
 test("working chats stay in their project, and an app that can't take chats says why", async () => {
   await list({ health: both({ codex: { signedIn: false } }) });
-  if ($(".conversation-switch")?.textContent === "Projects") await click($(".conversation-switch"));
   const project = $('[aria-label="app conversations"]');
   assert.ok(project.querySelector('.chat-card.running'), "the working chat stays under its folder");
   assert.ok(project.querySelector('.chat-card.running .chat-row-status'), "working status is on the chat row");

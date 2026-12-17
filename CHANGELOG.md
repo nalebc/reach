@@ -8,6 +8,10 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.6] — 2026-12-16
+
+- Restore the Reach 0.6.4 Graphite interface, navigation, Home, and Chats layout while keeping the Vite 8.3.7 security update and immediate reload after explicit updates.
+
 ## [0.6.5] — 2026-12-16
 
 - Home now combines recent chats and terminals, with one Inbox for requests. Mobile shortcuts leave out destinations already in the bottom bar.
