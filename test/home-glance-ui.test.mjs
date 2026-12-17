@@ -59,26 +59,26 @@ const home = (props = {}) =>
     ...props,
   });
 
-test("Home shows unified Recent work under the computer hero, with active sessions first", async () => {
+// The owner asked for these back (Oct 26): Home feels alive when what runs
+// on the computer turns in its circle (HomeStories.tsx, and its own tests).
+test("Home shows what's running as circles under the computer: working, failed, just done; long done ones leave", async () => {
   const view = await dom.render(
     home({
       agentSessions: [
         chat("Fix login", "idle", 2 * minute),
-        chat("Broken build", "waiting", 1 * minute),
+        chat("Broken build", "error", 1 * minute),
+        chat("Long done", "idle", 30 * minute),
         chat("Working", "running", 0),
       ],
     }),
   );
-  const section = await dom.waitFor(() => dom.document.querySelector(".home-recent"));
-  assert.deepEqual(
-    [...section.querySelectorAll(".home-recent-row strong")].map((s) => s.textContent),
-    ["Broken build", "Working", "Fix login"],
-  );
-  assert.ok(section.querySelector(".home-recent-tag.waiting"), "waiting session shows Needs you pill");
-  assert.ok(section.querySelector(".home-recent-tag.running"), "running session shows Working pill");
-  // Under the computer's hero card, never above what needs you.
+  const section = await dom.waitFor(() => dom.document.querySelector(".home-section .home-stories"));
+  assert.deepEqual([...section.querySelectorAll(".story > small")].map((s) => s.textContent), ["Broken build", "Working", "Fix login"]);
+  assert.ok(section.querySelector(".story-ring.active"), "the working one turns");
+  assert.doesNotMatch(view.container.textContent, /Long done/);
+  // Under the computer's card, never above what needs you.
   const order = [...dom.document.querySelector(".home-live").children].map((el) => el.className);
-  assert.ok(order.indexOf("home-grid") > order.indexOf("home-hero"));
+  assert.ok(order.indexOf("home-section") > order.indexOf("home-hero"));
   assert.deepEqual(dom.errors, []);
   await view.unmount();
 });
@@ -98,8 +98,8 @@ test("Home shows active presence and urgent requests first, with one tap to mana
   const notice = dom.document.querySelector(".home-presence");
   assert.equal(notice.textContent, "Helper is controlling");
   assert.ok(notice.classList.contains("controlling"));
-  assert.equal(dom.document.querySelectorAll(".home-needs").length, 1);
-  assert.ok(dom.document.querySelector(".home-presence.controlling + .home-hero"));
+  assert.deepEqual([...dom.document.querySelector(".home-live").children].slice(0, 3).map(el => el.className),
+    ["home-needs", "home-presence controlling", "home-hero"]);
   notice.click();
   assert.deepEqual(went, ["invite"]);
   assert.equal(dom.document.querySelector(".home-access"), null);

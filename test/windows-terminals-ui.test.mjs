@@ -151,7 +151,7 @@ test("closing a console window asks first, in the PC's words", async (t) => {
   assert.deepEqual(closed, [{ confirm: true }]);
 });
 
-test("Recent work identifies terminal tabs on the Windows PC", async (t) => {
+test("Home shows the PC's tabs with a PC badge, said to be on your Windows PC", async (t) => {
   const view = await dom.render(
     React.createElement(HomeLive, {
       features: { terminal: false, codex: false, screen: false, desktopTerminals: true, shortcuts: false, owner: true, writeFiles: false },
@@ -175,6 +175,7 @@ test("Recent work identifies terminal tabs on the Windows PC", async (t) => {
     }),
   );
   t.after(() => view.unmount());
-  const row = await dom.waitFor(() => [...dom.document.querySelectorAll(".home-recent-row")].find(el => el.textContent.includes("Command Prompt - npm  run dev")));
-  assert.equal(row.querySelector("small").textContent, "On your Windows PC");
+  const story = await dom.waitFor(() => dom.document.querySelector('.story[aria-label^="Command Prompt - npm  run dev"]'));
+  assert.match(story.getAttribute("aria-label"), /, on your Windows PC/);
+  assert.equal(story.querySelector(".story-badge").textContent, "PC");
 });

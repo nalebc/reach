@@ -2,9 +2,10 @@
    lists, sentence-case section headings and status text. Used by More,
    Settings and the rest; any computer (Mac, Windows, Linux), any phone. */
 :root {
-  --group-bg: var(--surface-raised);
-  --group-edge: var(--border);
-  --hairline: var(--border);
+  --group-bg: rgb(255 255 255 / 0.045);
+  --group-edge: rgb(255 255 255 / 0.05);
+  --hairline: rgb(255 255 255 / 0.07);
+  --text-strong: #eef4ef;
 }
 
 /* Icons: glass orbs with thin monochrome line glyphs, as in Claude and
@@ -433,9 +434,17 @@
     border-radius: 50%;
   }
 
-  /* Cards keep elevation via --lift while home-live.css owns the hero backdrop. */
+  /* Cards: one dark green-black glass surface, no blue tint. */
   .app-shell .home-hero {
-    border-radius: var(--r-xl);
+    border-color: transparent;
+    border-radius: var(--r-2xl);
+    background:
+      radial-gradient(
+        ellipse at 50% 70%,
+        color-mix(in srgb, var(--ink) 5%, transparent),
+        transparent 65%
+      ),
+      var(--surface-raised);
     box-shadow: var(--lift);
   }
   .app-shell main .simple-screen:not(.screen-expanded) {

@@ -306,7 +306,7 @@ export default function ChatHub({
   // (test/workflow-chat-groups-ui.test.mjs), and folders beyond the first
   // few stay reachable. Recent, below, is one tap away.
   const [working, setWorking] = useViewState(scope, "working", false);
-  const [grouped, setGrouped] = useViewState(scope, "groupByProject", false);
+  const [grouped, setGrouped] = useViewState(scope, "groupByProject", true);
   const [recentLimit, setRecentLimit] = useViewState(scope, "recentLimit", 20);
 
   const all = useMemo(() => (sessions || []).filter((s) => !s.archived), [sessions]);
@@ -362,8 +362,8 @@ export default function ChatHub({
         aria-label={`${s.title || "New chat"}, ${providerTag}${labelled ? `, on ${computer.name}` : ""}`}
         onClick={() => openOn(computer, s)}
       >
-        <span className={`chat-entry-logo ${s.agent}`} title={providerTag}>
-          <AgentLogo agent={s.agent} logos={logos} size={20} />
+        <span className="chat-entry-logo" title={providerTag}>
+          <AgentLogo agent={s.agent} logos={logos} size={18} />
         </span>
         <span className="chat-entry-copy">
           <strong>{(flow ? inFlowTitle(plainLine(s.title || "")) : plainLine(s.title || "")) || "New chat"}</strong>
@@ -371,7 +371,6 @@ export default function ChatHub({
             <span className="hub-provider-name">
               {providerTag}
               {s.agent === "api" && s.model && ` · ${s.model}`}
-              {!grouped && projectName(s.cwd) && ` · ${projectName(s.cwd)}`}
               {!grouped && labelled && ` · ${computer.name}`}
             </span>
           )}
@@ -388,13 +387,9 @@ export default function ChatHub({
           {needsYou(s) ? (
             <span className="chat-row-status waiting" aria-label="Needs you" title="Needs you">
               <span className="chat-state-dot" />
-              Needs you
             </span>
           ) : s.status === "running" ? (
-            <span className="chat-row-status running" aria-label="Working" title="Working">
-              <LoaderCircle className="spin" size={13} aria-hidden="true" />
-              Working
-            </span>
+            <LoaderCircle className="chat-row-status spin" size={17} aria-label="Working" />
           ) : null}
           <time className="chat-card-time" dateTime={new Date(s.updatedAt).toISOString()}>
             {ago(s.updatedAt)}
@@ -427,9 +422,7 @@ export default function ChatHub({
       <div hidden={!searchOpen}>
         <SearchAll scope={scope} computers={asked} lists={chatLists} labelled={labelled} logos={logos} field={field} onOpen={openOn} />
       </div>
-      <details className="conversation-options">
-        <summary>{working ? "Working" : grouped ? "Projects" : "Conversations"}</summary>
-        <div className="hub-list-bar">
+      <div className="hub-list-bar">
         <div className="hub-view-switch" role="group" aria-label="Organize chats">
           <button type="button" aria-pressed={!working && !grouped} onClick={() => { setWorking(false); setGrouped(false); }}>Recent</button>
           <button type="button" aria-pressed={!working && grouped} onClick={() => { setWorking(false); setGrouped(true); }}>Projects</button>
@@ -447,7 +440,6 @@ export default function ChatHub({
           </button>
         )}
       </div>
-      </details>
       {!working && crews.length > 0 && (
         <section className="hub-card hub-teams" aria-label="Teams">
           <header>
