@@ -233,3 +233,29 @@ test("returning after an interrupted reopen removes the full-page cover over a r
   f.tick();
   assert.equal(f.reopened.length, 1);
 });
+
+test("a cancelled navigation cannot trap a blank page behind a detached recovery cover", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const f = fixture();
+  f.blank(); f.tick(); f.tick(); await settle();
+  assert.equal(f.reopened.length, 1);
+  dom.document.body.replaceChildren();
+  f.tick();
+  assert.ok(dom.document.querySelector("[data-reach-page-recovery] a"), "restore a lost manual exit");
+  assert.equal(f.reopened.length, 1);
+  now += 30000;
+  f.tick(); await settle();
+  assert.equal(f.reopened.length, 2, "retry a suppressed navigation after a grace period");
+});
+
+test("a restored document that lost its body can still offer a manual reload", async () => {
+  const f = fixture(async () => false);
+  dom.document.body.remove();
+  try {
+    f.event("pageshow"); f.tick(); await settle();
+    assert.ok(dom.document.querySelector("[data-reach-page-recovery] a"));
+  } finally {
+    if (!dom.document.body) dom.document.documentElement.append(dom.document.createElement("body"));
+  }
+});

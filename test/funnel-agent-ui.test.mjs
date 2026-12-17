@@ -653,7 +653,7 @@ test("a request made while the page reconnects waits for the new session and lan
 function sharedLocks() {
   const pending = new Map();
   return {
-    request(name, run) {
+    request(name, options, run = options) {
       const next = (pending.get(name) || Promise.resolve()).then(run);
       pending.set(name, next.catch(() => {}));
       return next;
@@ -870,4 +870,33 @@ test("an owner's switch to Always, and back, moves where the session is kept", a
   await client.request(state.session.peer, "/api/device");
   assert.equal(keep.getItem(funnelStorageKey), null, "a timed session never outlives the tab");
   assert.equal(JSON.parse(f.state.getItem(funnelStorageKey)).standing, undefined);
+});
+
+test("a frozen tab cannot hold a cancelled action or block a renewal indefinitely", async t => {
+  let requests = 0;
+  const f = fixture(payload => {
+    if (payload.operation === "claim") return reply(receipt(), 202);
+    if (payload.operation === "status") return reply(approved());
+    requests++;
+    return reply({});
+  });
+  const locks = {
+    request(name, options) {
+      return new Promise((_, reject) => {
+        options.signal?.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+      });
+    },
+  };
+  const client = createFunnelAgent({ ...f.options, locks });
+  const state = await client.status(await client.claim(await client.prepare(invitation)));
+  const bounded = promise => Promise.race([promise, new Promise(resolve => setTimeout(resolve, 300))]);
+  const controller = new AbortController();
+  const action = client.request(state.session.peer, "/api/browser/desktop/input", { method: "POST", body: "{}", signal: controller.signal });
+  controller.abort();
+  await assert.rejects(bounded(action), { name: "AbortError" });
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", () => timeout(15));
+  await assert.rejects(bounded(client.reconnect(state, state.session.peer.token)), { name: "TimeoutError" });
+  await assert.rejects(bounded(client.request(state.session.peer, "/api/browser")), { name: "TimeoutError" });
+  assert.equal(requests, 0);
 });

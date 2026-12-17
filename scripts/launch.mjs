@@ -74,7 +74,29 @@ const HOUR = 3600000;
 export async function launch(options, root) {
   let privateFolders;
   try {
-    return await launchRun(options, root, folders => { privateFolders = folders; });
+    const run = (args) => launchRun(args, root, folders => { privateFolders = folders; });
+    const supervised = process.env.REACH_SUPERVISED === "1";
+    const interactive = !options.service && !options.phoneApp && !process.env.REACH_OPENED_BY &&
+      process.stdin.isTTY && process.stdout.isTTY;
+    try {
+      return await run(options);
+    } catch (error) {
+      if (!interactive || error.code !== "REACH_MAC_SOCKET_UNSUPPORTED") throw error;
+      // The rejected launch has fully closed its listeners. Only the person
+      // here may choose code pairing in place of browser approval.
+      const { terminalPrompts } = await import("./prompts.mjs");
+      console.log("\nThis Mac’s Tailscale app blocks browser approval. For private pairing, turn on Tailscale on your phone using the same account. Browser sign-in and invite links stay off for this run.");
+      const choice = await terminalPrompts().select({
+        message: "Connect your phone?",
+        choices: [
+          { value: "pair", label: "Show a one-time QR for the Tailscale phone app" },
+          { value: "stop", label: "Stop here" },
+        ],
+      });
+      if (choice !== "pair") return;
+      if (supervised) process.env.REACH_SUPERVISED = "1";
+      return await run({ ...options, phoneApp: true });
+    }
   } finally {
     // This also covers preparation failures before createReach exists. On a
     // normal stop, launchRun has already closed the server and all helpers.
@@ -119,8 +141,14 @@ async function launchRun(options, root, ownPrivateFolders) {
   const funnelFile = path.join(privateDir, "funnel-owner.json");
   const statusFile = path.join(privateDir, "host-status.json");
   let preferences = !options.local ? readPreferences(root) : null;
-  // Windows has no Unix socket: a keyed loopback route only Tailscale's own
-  // process may use (docs/parity/D-public-door.md).
+  // Explicit, per-launch pairing. Never silently replace account approval
+  // when a daemon rejects socket routes. Keep the saved folder restrictions.
+  if (options.phoneApp) {
+    if (options.local || options.service || !preferences) throw Error("Run Reach setup before using --phone-app in a terminal.");
+    assertOwnerAccount(await tailscaleJson(["status", "--json"]), preferences);
+    preferences = null;
+  }
+  // Windows normally verifies Tailscale’s process on a keyed loopback route.
   const keyedDoor = !!preferences && process.platform === "win32";
   const browserRequired = !!preferences;
   // What an earlier start noted about that route (below): Tailscale's own
@@ -151,7 +179,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     windowsHelpersOff = "",
     ingressKey = "",
     keyedState = null,
-    signInOff = "";
+    signInOff = options.phoneApp ? "Private phone pairing was selected. Browser sign-in and invite links are off for this run." : "";
   // Reach's folders on Windows, private to your account on every start, as
   // 0700 keeps them on a Mac (docs/WINDOWS_AGENT_PARITY.md, Decisions:
   // "Reach's folders"), whether or not browser sign-in is set up: Windows
@@ -273,7 +301,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     port: options.port,
     // Setup's step 3 (scripts/setup.mjs phoneStep): said once the first phone
     // is in, so a first run visibly ends with it.
-    ...(options.phoneStep && {
+    ...(options.phoneStep && !options.phoneApp && {
       onFirstDevice: () =>
         console.log(`\n  ✔ 3. Your phone  —  approved. Finish browser connection setup in Reach to use this same link with the phone app on or off.\n`),
     }),
@@ -500,7 +528,7 @@ async function launchRun(options, root, ownPrivateFolders) {
       service: !!options.service,
       tailscaleApproval: !!preferences,
       // Started for browser sign-in, back on pairing codes: why (`status`).
-      ...(process.platform === "win32" && signInOff && { signInOff }),
+      ...(signInOff && { signInOff }),
     });
     // Windows: `stop` asks through a file, as there are no signals to ask with.
     if (process.platform === "win32")
@@ -575,7 +603,8 @@ async function launchRun(options, root, ownPrivateFolders) {
       // serve config one at a time, and everything Tailscale says about them
       // loses the route's key first.
       const serveLock = ingressKey ? createLock() : null;
-      if (process.platform === "win32")
+      // A loopback port can be reused after exit. Never persist this route.
+      if (process.platform === "win32" || options.phoneApp)
         foreground = new ForegroundServe({
           file: routeFile,
           origin,
@@ -601,6 +630,8 @@ async function launchRun(options, root, ownPrivateFolders) {
           if (created) log.write(`Reach: private route set: ${origin} -> ${routeLabel}`);
         } catch (error) {
           if (ingressKey && error instanceof Error) error.message = redact(error.message);
+          if (socketPath && /serving a path or Unix socket is not supported on sandboxed macOS builds/i.test(error.message))
+            throw Object.assign(Error(`This Mac’s Tailscale app blocks the Unix socket Reach uses for browser approval. Install Tailscale on your phone, sign in to the same account and turn it on. Then run ${command} --phone-app here and scan the one-time QR. Keep this terminal open. Browser sign-in and invite links are off in this mode.`, { cause: error }), { code: "REACH_MAC_SOCKET_UNSUPPORTED" });
           setupHint(error.message);
           throw error;
         }
@@ -1071,5 +1102,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     await stop();
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
+    process.removeListener("SIGHUP", onSignal);
+    removeCrashGuard();
   }
 }

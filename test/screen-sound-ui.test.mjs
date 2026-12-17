@@ -168,6 +168,10 @@ test("one tap hears the computer, inside the tap; a second stops it", async (t) 
   speaker.click();
   await dom.waitFor(() => speaker.getAttribute("aria-pressed") === "false");
   await dom.waitFor(() => ws.readyState === 3 && FakeContext.all[0].state === "suspended");
+  const count = node.port.messages.length;
+  ws.receive(JSON.stringify({ type: "ready" }));
+  ws.receive(packet(9));
+  assert.equal(node.port.messages.length, count, "queued packets from the old connection are ignored");
   assert.equal(soundSocket(), undefined);
   assert.deepEqual(toasts, []);
   await view.unmount();

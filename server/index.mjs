@@ -4797,15 +4797,27 @@ export async function createReach(overrides = {}) {
     }
   });
   // Files in a chat's folder, for "@" in its composer.
-  app.get("/api/sessions/:agent/:id/files", async (req, res) => {
+  const mentionStore = new MemoryStore();
+  const mentionLimit = rateLimit({
+    windowMs: 60_000, limit: 180, store: mentionStore, identifier: "chat-mentions",
+    keyGenerator: req => {
+      if (!req.client?.id) throw fail(401, "Approve this browser first.");
+      return req.client.id;
+    },
+    standardHeaders: "draft-8", legacyHeaders: false,
+    message: { error: "Too many file searches. Try again in a minute." },
+  });
+  app.get("/api/sessions/:agent/:id/files", mentionLimit, async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
     const adapter = adapters.get(req.params.agent);
     if (adapter) {
       if (adapter.findFiles) return res.json({ files: await adapter.findFiles(req.params.id, q) });
       if (!adapter.fileMentionPrefix) return res.json({ files: [] });
-      const page = await Promise.resolve().then(() => adapter.read(req.params.id, { limit: 1 })).catch(() => null);
-      const cwd = page?.session?.cwd && fs.existsSync(page.session.cwd) ? page.session.cwd : os.homedir();
-      return res.json({ files: await adapterFileSearch.search(cwd, q) });
+      // A missing chat or workspace must never widen a search to Home.
+      const page = await adapter.read(req.params.id, { limit: 1 });
+      const files = await adapterFileSearch.search(page?.session?.cwd, q);
+      req.reauthorize();
+      return res.json({ files });
     }
     res.json({ files: await agentSessions.findFiles(req.params.agent, req.params.id, q) });
   });
@@ -6209,7 +6221,15 @@ export async function createReach(overrides = {}) {
     ws.once("close", () => clearTimeout(accessDeadline));
     if (req.url === "/ws/screen") {
       let credential,
-        modern = false;
+        modern = false,
+        answered = true;
+      ws.on("pong", () => { answered = true; });
+      const screenLiveness = setInterval(() => {
+        if (!answered) return ws.terminate();
+        answered = false;
+        try { ws.ping(); } catch { /* closing */ }
+      }, terminalPingMs);
+      screenLiveness.unref();
       const reject = (message, status = 403) => {
         screenStreams.remove(ws);
         remoteScreens.remove(ws);
@@ -6383,6 +6403,7 @@ export async function createReach(overrides = {}) {
       ws.on("close", () => {
         clearTimeout(deadline);
         clearInterval(expiryCheck);
+        clearInterval(screenLiveness);
         screenStreams.remove(ws);
         remoteScreens.remove(ws);
         appScreens.remove(ws);
@@ -6401,7 +6422,15 @@ export async function createReach(overrides = {}) {
       // full access (never anyone else, agents included), while its screen may
       // be watched and Reach isn't paused, and never in a browser on the
       // computer itself, which would play it into what it captures.
-      let credential;
+      let credential,
+        answered = true;
+      ws.on("pong", () => { answered = true; });
+      const soundLiveness = setInterval(() => {
+        if (!answered) return ws.terminate();
+        answered = false;
+        try { ws.ping(); } catch { /* closing */ }
+      }, terminalPingMs);
+      soundLiveness.unref();
       const reject = (message, status = 403) => {
         screenSound.remove(ws);
         if (ws.readyState === WebSocket.OPEN) {
@@ -6492,6 +6521,7 @@ export async function createReach(overrides = {}) {
       ws.on("close", () => {
         clearTimeout(deadline);
         clearInterval(expiryCheck);
+        clearInterval(soundLiveness);
         screenSound.remove(ws);
       });
       ws.on("error", () => {});
@@ -7037,6 +7067,7 @@ export async function createReach(overrides = {}) {
       const logoExit = agentSessions.logos?.close?.();
       privateStartup.abort();
       warming.abort();
+      mentionStore.shutdown();
       appLaunchStore.shutdown();
       maintenanceStore.shutdown();
       codingTaskCreateStore.shutdown();

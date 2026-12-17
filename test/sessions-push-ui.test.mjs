@@ -112,3 +112,31 @@ test("a read that fails for a moment is tried again by itself and never says the
   unreachable = 0;
   assert.deepEqual(dom.errors, []);
 });
+
+test("a delayed list from before refresh cannot overwrite a newer session revision", async t => {
+  const local = await startDom();
+  t.after(() => local.close());
+  const { useAgentSessions } = await local.load("/src/agent-sessions.ts");
+  let unlock, feed;
+  const old = new Promise(resolve => { unlock = resolve; });
+  let calls = 0;
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  local.window.fetch = globalThis.fetch = async url => {
+    if (String(url).includes("/health")) return Response.json({ agents: [] });
+    const version = ++calls === 1 ? await old : "new";
+    return Response.json({ sessions: [{ id: version }], version, errors: {} });
+  };
+  function List() {
+    feed = useAgentSessions(peer, 60000, "initial");
+    return local.React.createElement("p", null, feed.sessions?.[0]?.id);
+  }
+  const view = await local.render(local.React.createElement(List));
+  t.after(() => view.unmount());
+  await local.waitFor(() => calls === 1);
+  await feed.reload();
+  await local.waitFor(() => local.document.body.textContent.includes("new"));
+  unlock("old");
+  await settle(100);
+  assert.equal(feed.sessions[0].id, "new");
+});

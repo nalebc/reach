@@ -21,6 +21,9 @@ test("launcher refuses public sharing, occupied Serve ports, and Funnel routes",
     help: false,
     stayAwake: "always",
   });
+  assert.equal(parseOptions(["--phone-app"]).phoneApp, true);
+  for (const option of ["--local", "--service", "--background", "install"])
+    assert.throws(() => parseOptions([option, "--phone-app"]));
   assert.equal(parseOptions(["--local", "--port", "1234"]).port, 1234);
   assert.equal(parseOptions(["--background"]).background, true);
   assert.equal(parseOptions(["--stop-background"]).stopBackground, true);

@@ -333,8 +333,10 @@ export function TerminalView({
     };
     let connectedRef = false;
     let openDeadline: ReturnType<typeof setTimeout> | undefined;
+    let probeDeadline: ReturnType<typeof setTimeout> | undefined;
     const retire = () => {
       clearTimeout(openDeadline);
+      clearTimeout(probeDeadline);
       const old = ws;
       if (!old) return;
       old.onopen = old.onmessage = old.onclose = old.onerror = null;
@@ -376,6 +378,7 @@ export function TerminalView({
       };
       ws.onmessage = (e) => {
         if (stopped || ws !== current) return;
+        clearTimeout(probeDeadline);
         lastSeen = Date.now();
         let m;
         try {
@@ -437,7 +440,6 @@ export function TerminalView({
     connect();
     const wake = (suspended = false) => {
       if (stopped || document.hidden || !retryable) return;
-      if (!suspended && connectedRef && !heartbeatSupported) return;
       if (
         suspended ||
         !ws ||
@@ -449,10 +451,30 @@ export function TerminalView({
         retire();
         retry.reset();
         connect();
+      } else if (connectedRef && heartbeatSupported && ws.readyState === WebSocket.OPEN) {
+        const current = ws;
+        clearTimeout(probeDeadline);
+        try {
+          current.send(JSON.stringify({ type: "ping" }));
+          probeDeadline = setTimeout(() => {
+            if (stopped || document.hidden || !retryable || ws !== current) return;
+            connectedRef = false;
+            setConnected(false);
+            retire();
+            retry.reset();
+            connect();
+          }, 3500);
+        } catch {
+          connectedRef = false;
+          setConnected(false);
+          retire();
+          retry.reset();
+          connect();
+        }
       } else retry.wake();
     };
     const heartbeat = setInterval(() => {
-      if (stopped || !retryable) return;
+      if (stopped || !retryable || document.hidden) return;
       if (Date.now() - lastSeen > 12000) {
         wake();
         return;

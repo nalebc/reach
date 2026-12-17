@@ -43,6 +43,7 @@ export function parseOptions(args) {
     else if (options.command === "setup" && i === first + 1 && !arg.startsWith("--"))
       options.setupSection = arg;
     else if (arg === "--version" || arg === "-v") options.version = true;
+    else if (arg === "--phone-app") options.phoneApp = true;
     else if (arg === "--local") options.local = true;
     else if (arg === "--service") options.service = true;
     else if (arg === "--stay-awake") options.stayAwake = true;
@@ -92,5 +93,7 @@ export function parseOptions(args) {
     !options.help
   )
     throw Error(`reach ${options.command} does not accept setup options.`);
+  if (options.phoneApp && (options.local || options.service || options.background || options.stopBackground || options.command))
+    throw Error("Use reach --phone-app in a foreground terminal without other commands.");
   return options;
 }

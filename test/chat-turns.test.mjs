@@ -213,6 +213,19 @@ test("Antigravity exposes exhausted quota as unusable, supports files, draft, re
   const chat = "/antigravity/" + id;
   const { files } = await api(chat + "/files?q=read");
   assert.ok(files.some(f => f.name === "readme.md"));
+  const read = adapter.read;
+  adapter.read = () => ({ session: { cwd: "" }, items: [] });
+  assert.deepEqual(await api(chat + "/files?q=read"), { files: [] });
+  adapter.read = read;
+  const lookup = () => fetch(`http://127.0.0.1:${reach.server.address().port}/api/sessions${chat}/files?q=read`, {
+    headers: { Authorization: `Bearer ${owner.token}` },
+  });
+  for (let i = 2; i < 180; i++) {
+    const response = await lookup();
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+  assert.equal((await lookup()).status, 429);
   assert.deepEqual(await api(chat + "/draft", "POST", { text: "hello" }), { synced: false, supported: false });
   assert.equal((await api(chat + "/rename", "POST", { title: "Renamed Chat" })).title, "Renamed Chat");
   assert.equal((await api(chat + "/mode", "POST", { mode: "plan" })).mode, "plan");

@@ -520,23 +520,30 @@ computers.includes(p.id) && !devices[p.id]
       ? "Choose a folder."
       : "";
 
-  const cancel = (created: Created[]) =>
-    Promise.allSettled(
+  const inviteFailure = async (cause: unknown, created: Created[]) => {
+    const results = await Promise.allSettled(
       created.map((c) =>
         request(c.peer, `/api/clients/${c.clientId}`, { method: "DELETE" }),
       ),
     );
+    const message = cause instanceof Error ? cause.message : "Couldn’t create the invitation.";
+    setError(results.some(result => result.status === "rejected")
+      ? message + " Couldn’t confirm that every invite was cancelled. Check People on each computer and revoke any leftover invite."
+      : message);
+  };
   const invite = async () => {
     if (missing || busy) return;
     setBusy(true);
     setError("");
     setNote("");
     const created: Created[] = [];
-    // One id for this invitation on every computer it covers, so changing
-    // their access later changes it everywhere.
-    const group = crypto.randomUUID();
     let mascot: number | undefined;
     try {
+      // Older WebViews can supply secure randomness without randomUUID.
+      // Use one group on all computers. Fail before posting if neither works.
+      const group = crypto.randomUUID?.() ?? Array.from(
+        crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0"),
+      ).join("");
       // Each chosen computer makes its own invitation…
       for (const p of chosen) {
         const g = await post(p, "/api/guests", {
@@ -584,9 +591,7 @@ computers.includes(p.id) && !devices[p.id]
       setShare("");
       setOnTailnet(false);
     } catch (e) {
-      // All or nothing: undo the invitations already made.
-      await cancel(created);
-      setError((e as Error).message);
+      await inviteFailure(e, created);
     } finally {
       setBusy(false);
     }
@@ -655,8 +660,7 @@ computers.includes(p.id) && !devices[p.id]
         access: `${AGENT_ROLES.find((r) => r.value === agentRole)!.label} · ${agentDuration}`,
       });
     } catch (e) {
-      if (created) await cancel([created]);
-      setError((e as Error).message);
+      await inviteFailure(e, created ? [created] : []);
     } finally {
       setBusy(false);
     }

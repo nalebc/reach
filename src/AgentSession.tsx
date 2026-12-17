@@ -1906,7 +1906,7 @@ export default function AgentSessionView({
   const known = useRef("");
   // One read at a time: wakes that come while one is on its way are read once
   // after it (a Codex item woke two or three overlapping reads).
-  const reading = useRef<{ again: boolean } | null>(null);
+  const reading = useRef<{ first: boolean; again: boolean; controller: AbortController; at: number } | null>(null);
   // A read that fails while the Mac is out of reach for a moment (the phone
   // waking, Reach restarting) is tried again soon, and said only if it lasts.
   const failed = useRef(0);
@@ -1955,21 +1955,29 @@ export default function AgentSessionView({
     return () => {
       readLife.active = false;
       clearTimeout(retryRead.current);
+      reading.current?.controller.abort();
       reading.current = null;
     };
   }, [readLife]);
   const load = useCallback(
-    async (first: boolean) => {
+    async (first: boolean, abortStale = false) => {
       const generation = readLife.generation;
       const settingsGeneration = readLife.settingsGeneration;
       const current = () => readLife.active && readLife.generation === generation;
       if (!current() || (document.hidden && !first)) return;
-      if (!first && reading.current) {
-        reading.current.again = true;
-        return;
+      if (reading.current) {
+        if (abortStale && Date.now() - reading.current.at >= 1500) {
+          first = reading.current.first;
+          reading.current.controller.abort();
+          reading.current = null;
+        } else {
+          reading.current.again = true;
+          return;
+        }
       }
-      const turn = { again: false };
-      if (!first) reading.current = turn;
+      const controller = new AbortController();
+      const turn = { first, again: false, controller, at: Date.now() };
+      reading.current = turn;
       const started = { at: Date.now() };
       const startedAt = started.at;
       readLife.reads.add(started);
@@ -1979,8 +1987,9 @@ export default function AgentSessionView({
           initial,
           null,
           first ? undefined : known.current,
+          controller.signal,
         );
-        if (!current()) return;
+        if (!current() || controller.signal.aborted) return;
         known.current = r.version || "";
         failed.current = 0;
         clearTimeout(retryRead.current);
@@ -2067,7 +2076,7 @@ export default function AgentSessionView({
             ),
         );
       } catch (e) {
-        if (!current()) return;
+        if (!current() || controller.signal.aborted) return;
         failed.current++;
         if (failed.current > 1) setLoadError((e as Error).message);
         clearTimeout(retryRead.current);
@@ -2094,7 +2103,7 @@ export default function AgentSessionView({
   // page coming back reads again (news while it was hidden waited).
   useEffect(() => {
     const timer = setInterval(() => void load(false), 30000);
-    const shown = () => !document.hidden && void load(false);
+    const shown = () => !document.hidden && void load(false, true);
     const stopResume = onAppResume(() => shown());
     // The phone's network back: read at once.
     window.addEventListener("online", shown);
