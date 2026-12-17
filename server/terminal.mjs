@@ -26,6 +26,31 @@ export function terminalPreview(buffer, lines = 2) {
     .slice(-lines)
     .map((line) => line.slice(0, 120));
 }
+// ConPTY can discard input sent before the interactive shell starts.
+// Keep the first write ahead of user keystrokes, and never resend it.
+export function firstTerminalWrite(proc, text) {
+  let pending = true;
+  const cancel = () => {
+    pending = false;
+    clearTimeout(timer);
+    data.dispose();
+    exit.dispose();
+  };
+  const flush = () => {
+    if (!pending) return;
+    cancel();
+    proc.write(text);
+  };
+  const data = proc.onData(chunk => {
+    if (terminalPreview(chunk)?.length) flush();
+  });
+  const exit = proc.onExit(cancel);
+  // Custom prompts can be entirely escape sequences or silent.
+  const timer = setTimeout(flush, 3000);
+  timer.unref();
+  return flush;
+}
+
 export class Terminals {
   sessions = new Map();
   create({ cwd, name, clientId, cols = 90, rows = 28, command = "", input = "", powershell = false }) {
@@ -109,7 +134,11 @@ export class Terminals {
     if (command) proc.write(`${typed}\r`);
     // Or text the person chose to run (a chat's play button), typed as they
     // would type it: each line ends with Enter.
-    else if (input) proc.write(`${input.replace(/\r?\n/g, "\r")}\r`);
+    else if (input) {
+      const text = input.replace(/\r?\n/g, "\r") + "\r";
+      if (windows) session.flushInitial = firstTerminalWrite(proc, text);
+      else proc.write(text);
+    }
     return this.meta(session);
   }
   meta(s) {

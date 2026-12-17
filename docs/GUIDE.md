@@ -97,12 +97,12 @@ See [Agent CLI setup](AGENT_CLI.md) for owner commands, restricted tailnet grant
 With Tailscale 1.104, use [macOS 13 or newer](https://tailscale.com/changelog#2026-10-07). Use a source checkout with Node.js 22.12 or newer and the Go version in `tailnet/go.mod` (Go builds the in-browser Tailscale client; without it, phones need the Tailscale app). On Linux, the terminal component builds from source: install `build-essential` and `python3` (Debian/Ubuntu) or `gcc-c++ make python3` (Fedora) first, and let your user manage Tailscale. If signed out, use `sudo tailscale up --operator=$USER`; if already signed in, use `sudo tailscale set --operator=$USER`.
 
 ```sh
-git clone --branch v0.6.8 https://github.com/nalebc/reach.git
+git clone --branch v0.6.9 https://github.com/nalebc/reach.git
 cd reach
 ./reach
 ```
 
-`--branch v0.6.8` installs this release. `main` carries changes that aren't released yet.
+`--branch v0.6.9` installs this release. `main` carries changes that aren't released yet.
 
 On Windows, use `.\reach.cmd` in place of `./reach`. The phone can sign in from its browser; a Tailscale app already connected to the PC’s network uses the private path (experimental; see [Supported platforms](#supported-platforms) and the [README's setup steps](../README.md#what-setup-walks-you-through)).
 
@@ -112,6 +112,8 @@ Or with npm:
 npm install --global @nalebc/reach
 reach
 ```
+
+Check the installed version with `reach --version`. If npm returns an older version or a package 404, open the [latest published release](https://github.com/nalebc/reach/releases/latest), copy the download link for `nalebc-reach-<version>.tgz`, and run `npm install --global "<download link>"` with that link. Check the version again before starting Reach.
 
 `reach` then works from any folder, with the same commands as `./reach` below (`reach configure`, `reach install`, `reach status`, `reach pair`…). It keeps your settings and paired phones in `~/.reach`, so updates (`reach update`) never touch them. The package runs no install script of its own; its terminal component (node-pty) runs its standard one, and on Linux needs a compiler (`build-essential`/Xcode tools) if no prebuilt binary matches.
 
@@ -146,7 +148,7 @@ The normal QR contains **only the computer's address**, not a credential. A copy
 
 For automatic reconnection on **iPhone/iPad**, open Tailscale → Settings → **VPN On Demand**, and enable **MagicDNS hostname matching**. Opening the `.ts.net` link can then activate Tailscale. These VPN settings apply when using the separate Tailscale app. Browser-node sign-in is the alternative on supported browsers. See [Tailscale’s iOS instructions](https://tailscale.com/docs/features/client/ios-vpn-on-demand).
 
-**Compatibility:** the new approval flow supports Mac/Linux hosts with a recent Tailscale version that supports Serve Unix socket targets. Some sandboxed Mac builds reject Unix sockets even when the CLI advertises them. If you see this message, choose private pairing or run `reach --phone-app` in a terminal. Connect Tailscale on the phone to the same account, scan the one-use QR with the camera and keep the terminal open. This starts a temporary private HTTPS route. Browser-only access and invites are unavailable in this mode. It does not change saved account or folder settings. Windows uses a keyed route verified against Tailscale’s own service; explicit `--local` mode retains the pairing-code flow. The updated native iOS QR scanner accepts private address QRs after rebuilding the app; Safari works without an app rebuild.
+**Compatibility:** the new approval flow supports Mac/Linux hosts with a recent Tailscale version that supports Serve Unix socket targets. Some sandboxed Mac builds reject Unix sockets even when the CLI advertises them. Reach then tries a local port and verifies the signed Tailscale extension. If verification fails, choose private pairing or run `reach --phone-app` in a terminal. Connect Tailscale on the phone to the same account, scan the one-use QR with the camera and keep the terminal open. This starts a temporary private HTTPS route. Browser-only access and invites are unavailable in this mode. It does not change saved account or folder settings. Windows uses a keyed route verified against Tailscale’s own service; explicit `--local` mode retains the pairing-code flow. The updated native iOS QR scanner accepts private address QRs after rebuilding the app; Safari works without an app rebuild.
 
 `./reach pair` remains a one-use, ten-minute fallback. With Tailscale approval configured, even a valid pairing code must arrive through the verified Tailscale ingress from the configured owner account; its resulting credential is device-bound. Pairing QRs contain a temporary secret and should not be shared. Older owner sessions must be approved or paired again once after enabling this mode. Existing guest and agent credentials keep their separate scopes and expiry.
 

@@ -120,7 +120,7 @@ The first run takes about 3 minutes. It shows three steps, then prompts you thro
    - Type the code your phone shows into the terminal to approve it. Owner setup also prepares this browser's private connection; if you started with the phone app, finish the browser sign-in shown in Reach once. After setup, the same link works with the phone app on, off, absent, or connected to another Tailscale network. Reach switches automatically and preserves open work.
    - On macOS and Windows, Reach verifies its public DNS, HTTPS page and browser client before showing the owner QR. The link stays the same during recovery. Busy private ports are handled automatically. The laptop must remain online with Reach and Tailscale running.
 
-**If Tailscale blocks browser approval on macOS**, choose private pairing when prompted, or run `reach --phone-app`. Turn on Tailscale on the phone using the same account, scan the one-time QR with the phone camera and keep the terminal open. This mode requires the phone app and does not serve invite links.
+On sandboxed Macs, Reach automatically tries a private local port and checks that the signed Tailscale extension owns each incoming connection. **If Tailscale blocks browser approval on macOS**, choose private pairing when prompted, or run `reach --phone-app`. Turn on Tailscale on the phone using the same account, scan the one-time QR with the phone camera and keep the terminal open. This mode requires the phone app and does not serve invite links.
 
 With browser approval, the terminal confirms the phone is approved; finish the browser sign-in shown in Reach once to prepare both connections. Later, when you want them: `reach setup invites` invites people and agents with a link, and `reach setup background` keeps Reach running after the window closes.
 
@@ -133,12 +133,14 @@ npm install --global @nalebc/reach
 reach
 ```
 
+Check the installed version with `reach --version`. If npm returns an older version or a package 404, open the [latest published release](https://github.com/nalebc/reach/releases/latest), copy the download link for `nalebc-reach-<version>.tgz`, and run `npm install --global "<download link>"` with that link. Check the version again before starting Reach.
+
 `reach` sets everything up and shows the code that pairs your phone. New releases come to your phone under **Needs you**; `reach update` installs one from the terminal.
 
 - **Mac:** allow **Screen Recording** and **Accessibility** when asked, so Reach can show and control the screen. Use [Tailscale 1.104](https://tailscale.com/changelog#2026-10-07) or newer.
 - **Windows (experimental, not yet verified on a physical PC):** use Reach from your phone or another computer; opened on the PC itself, Screen would only show itself. Works on Windows: files, terminals, and the live screen with control. Built as on a Mac, with no setting to turn on, and passing on GitHub's Windows machines but not yet run on a physical PC: the live screen as H.264 video from Windows itself (where Windows has no H.264 encoder, [FFmpeg](https://ffmpeg.org/)'s video or still images, and the Screen page says why), phone sign-in from the browser, invite links for people and agents, Face ID sign-in and linked computers, the notification-area icon with Pause and Resume, app icons, document previews, voice memos, your own shell in terminals, and the Claude desktop app's chats. Built the same way, its Windows tests not yet run: background mode at sign-in, sleep prevention, one Reach per PC, restarts and updates in a window of its own, the PC's own terminals on the phone, and OpenClaw. Full Claude Code and Codex coding tasks haven't been verified on Windows. Codex 0.163.0 connection and thread listing passed with a standard account on GitHub's Windows Server 2025 runner; this does not establish physical-PC or full-chat compatibility.
 
-For a source install of this release, use `git clone --branch v0.6.8 https://github.com/nalebc/reach.git`.
+For a source install of this release, use `git clone --branch v0.6.9 https://github.com/nalebc/reach.git`.
 See [Install in the guide](docs/GUIDE.md#install) for prerequisites and portable folders.
 `main` contains unreleased contributor work.
 
