@@ -113,6 +113,10 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       clearTimeout(timer);
     }
   };
+  const nativeHealthy = async (origin: string) => {
+    const health = await read(direct, origin + "/api/health", undefined, 900);
+    return health?.product === "Reach" && health.transport !== "funnel";
+  };
   const candidatesFor = (next: PrivateWay, hostname: string) => {
     const opposite = peers(next === "browser" ? "native" : "browser");
     return peers(next).filter(peer => peer.transport !== "funnel" && !!peer.token &&
@@ -178,6 +182,10 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     for (const saved of native) bindPrivatePeer(saved, initialMode === "funnel" ? "funnel" : "native");
     for (const candidate of native) {
       try {
+        if (browserBoot) {
+          if (!await nativeHealthy(candidate.url)) continue;
+          if (!unchanged() || !stillSaved("native", candidate)) return;
+        }
         // Any usable native grant wins, including a deliberately restricted
         // or guest grant. A saved owner alternate must not replace it.
         const device: Device = await read(
@@ -292,8 +300,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
       for (const candidateOrigin of candidateOrigins) {
         if (!canUpgrade()) break;
         try {
-          const health = await read(direct, candidateOrigin + "/api/health", undefined, 900);
-          if (health?.product !== "Reach" || health.transport === "funnel") continue;
+          if (!await nativeHealthy(candidateOrigin)) continue;
         } catch {
           continue;
         }
@@ -325,8 +332,7 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
     let checkingDevice = false;
     if (from === "native") {
       try {
-        const health = await read(direct, current.peer.url + "/api/health", undefined, 900);
-        if (health?.product === "Reach" && health.transport !== "funnel") {
+        if (await nativeHealthy(current.peer.url)) {
           // A wake can put the same host on a route that answers health
           // but cannot authenticate this client. Recheck until recovered.
           if ((wakeRequested || nativeLost) && current.device.ownerGrant) {
@@ -365,6 +371,13 @@ export function createPrivateRecovery(config: StartConfig, options: RecoveryOpti
         if (next === "browser" && !browser) break;
         if (next === "browser" && !await browserPeerEligible(candidate)) continue;
         if (!unchanged() || !stillSaved(next, candidate)) return;
+        if (next === "native") {
+          // Handoff can recreate the watcher and clear nativeLost. Even a
+          // fresh watcher must verify health before trusting a device reply,
+          // or a partial outage can trigger an endless handoff loop.
+          if (!await nativeHealthy(candidate.url)) continue;
+          if (!unchanged() || !stillSaved(next, candidate)) return;
+        }
         const device: Device = await read(fetcher, candidate.url + "/api/device", candidate.token);
         if (!sameOwner(current.device, device)) continue;
         if (next === "browser" && !await browserPeerEligible(candidate)) continue;
@@ -490,6 +503,17 @@ export function watchPrivateRecovery(options: Pick<RecoveryOptions, "current" | 
     window.removeEventListener("focus", check);
     document.removeEventListener("visibilitychange", check);
   };
+  // A suspended fetch or response body can ignore the browser's abort.
+  // Neither may hold the bootstrap lock across subsequent wake events.
+  const metadata = async (url: string, credentials: RequestCredentials, timeout: number) => {
+    const signal = AbortSignal.timeout(timeout);
+    try {
+      const response = await abortable(nativeTailnetFetch(url, {
+        cache: "no-store", redirect: "error", credentials, signal,
+      }), signal);
+      return response.ok ? await abortable(response.json(), signal) : null;
+    } catch { return null; }
+  };
   const bootstrap = async () => {
     // This fixed same-origin metadata may need the browser's existing asset
     // door cookie after native loss. It never carries a device credential.
@@ -498,15 +522,9 @@ export function watchPrivateRecovery(options: Pick<RecoveryOptions, "current" | 
     // public Funnel port (443) and, if needed, a minimal host config so signed
     // Funnel device recovery still runs immediately away from home.
     let value: unknown = (knownConfig?.tailnet ? knownConfig : null) || await offlineBootstrap();
-    if (!value) {
-      value = await nativeTailnetFetch("/reach-start.json", {
-        cache: "no-store", redirect: "error", credentials: "same-origin", signal: AbortSignal.timeout(1500),
-      }).then(response => response.ok ? response.json() : null).catch(() => null);
-    }
-    if (!value && location.port) {
-      value = await nativeTailnetFetch(`https://${location.hostname}/reach-start.json`, {
-        cache: "no-store", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2500),
-      }).then(response => response.ok ? response.json() : null).catch(() => null);
+    if (!value && !stopped) value = await metadata("/reach-start.json", "same-origin", 1500);
+    if (!value && !stopped && location.port) {
+      value = await metadata(`https://${location.hostname}/reach-start.json`, "omit", 2500);
     }
     let config = parseStartConfig(value);
     if (!config) {

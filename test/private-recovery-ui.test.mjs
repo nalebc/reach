@@ -42,7 +42,7 @@ test("a previously approved phone automatically leaves browser relay for its own
     await dom.waitFor(() => changes.length, 300);
     assert.equal(changes[0].mode, "native");
     assert.equal(changes[0].peer.token, "APP");
-    assert.deepEqual(calls, [[origin + "/api/device", "Bearer APP"]]);
+    assert.deepEqual(calls, [[origin + "/api/health", null], [origin + "/api/device", "Bearer APP"]]);
     assert.equal(dom.document.querySelector(".start-switch"), null, "no tap required");
   } finally {
     if (typeof stop === "function") stop(); else clearInterval(stop);
@@ -64,6 +64,7 @@ async function fixture(mode = "browser", { app = true } = {}) {
     traffic.push({ route, url, token, method: init.method || "GET" });
     if (!network[route]) throw TypeError("private route unavailable");
     if (network.writesFail && init.method === "POST") throw TypeError("write answer was lost");
+    if (url.endsWith("/api/health") && network.pendingHealth) await network.pendingHealth;
     if (url.endsWith("/api/health") && network.healthStatus) return Response.json({}, { status: network.healthStatus });
     if (url.endsWith("/api/health")) return Response.json({ product: "Reach", instance: network.instance });
     if (network.pendingDevice) await network.pendingDevice;
@@ -211,6 +212,49 @@ for (const [mobile, userAgent] of mobiles) test(`${mobile} mocked private handof
   } finally { await f.close(); }
 });
 
+test("a queued resume cannot undo a browser handoff while native health is still unavailable", async () => {
+  const f = await fixture("native");
+  try {
+    // The health endpoint is unavailable but the native device endpoint
+    // answers. A second online event arrives during the first probe.
+    f.network.healthStatus = 503;
+    const checking = f.recovery.check();
+    void f.recovery.resume();
+    await checking;
+    await f.recovery.check();
+    assert.deepEqual(f.changes.map(change => change.mode), ["browser"]);
+    assert.equal(f.current().peer.token, "BROWSER");
+    assert.ok(!f.traffic.some(call => call.route === "native" && call.token),
+      "an unhealthy native route must not receive the saved device credential");
+    f.network.healthStatus = undefined;
+    await f.recovery.resume();
+    assert.deepEqual(f.changes.map(change => change.mode), ["browser", "native"]);
+    assert.equal(f.current().peer.token, "APP");
+  } finally { await f.close(); }
+});
+
+for (const change of ["approval removed", "selection changed", "watcher stopped"]) test(`a held native health reply cannot send a credential after ${change}`, async () => {
+  const f = await fixture("native");
+  const pending = Promise.withResolvers();
+  try {
+    f.network.native = false;
+    await f.recovery.check();
+    assert.equal(f.transport.privateWay(), "browser");
+    f.traffic.length = 0;
+    f.network.native = true;
+    f.network.pendingHealth = pending.promise;
+    const checking = f.recovery.check();
+    await f.dom.waitFor(() => f.traffic.some(call => call.route === "native" && call.url.endsWith("/api/health")));
+    if (change === "approval removed") f.saved.native.length = 0;
+    if (change === "selection changed") f.setSelected({ ...f.current().peer, ownerGrant: "different" });
+    if (change === "watcher stopped") f.recovery.stop();
+    pending.resolve();
+    await checking;
+    assert.equal(f.traffic.some(call => call.token), false);
+    assert.deepEqual(f.changes.map(c => c.mode), ["browser"]);
+  } finally { pending.resolve(); await f.close(); }
+});
+
 for (const status of [401, 403, 423, 429, 500]) test(`a running native health ${status} does not select an alternate identity`, async () => {
   const f = await fixture("native");
   try {
@@ -236,6 +280,35 @@ test("owner recovery does not bootstrap invitation, agent or non-tailnet public 
       assert.deepEqual(traffic, [], `${url} cannot probe saved owner alternates`);
     } finally { stop?.(); await dom.close(); }
   }
+});
+
+test("a stalled metadata fetch or body cannot block the recovery watcher after wake", async () => {
+  const dom = await startDom({ url: config.origin });
+  const pending = Promise.withResolvers();
+  const metadata = [];
+  let stop, checked = false;
+  dom.window.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/reach-start.json")) {
+      metadata.push({ url, signal: init.signal, credentials: init.credentials });
+      // Simulate a suspended transport that ignores both abort signals.
+      if (metadata.length === 1) return pending.promise;
+      if (metadata.length === 2) return { ok: true, json: () => pending.promise };
+      return Response.json(config);
+    }
+    if (url.endsWith("/api/health")) checked = true;
+    return Response.json({ product: "Reach" });
+  };
+  try {
+    const { watchPrivateRecovery } = await dom.load("/src/app-watch.ts");
+    stop = watchPrivateRecovery({ current: () => ({ peer: peer("APP"), device }), handoff() { assert.fail("unexpected handoff"); } });
+    await dom.waitFor(() => metadata.length === 1);
+    dom.window.dispatchEvent(new dom.window.Event("online"));
+    await dom.waitFor(() => checked && metadata.length >= 3, 6500);
+    assert.ok(metadata[0].signal.aborted && metadata[1].signal.aborted);
+    assert.equal(metadata[1].url, origin + "/reach-start.json");
+    assert.equal(metadata[1].credentials, "omit");
+  } finally { stop?.(); pending.resolve(null); await dom.close(); }
 });
 
 test("a transient private bootstrap metadata failure is retried on wake without changing the mounted owner", async () => {
@@ -1072,7 +1145,8 @@ for (const fallback of ["browser", "funnel"]) for (const path of ["/", "/files/s
   const dom = await startDom({ url: origin + path, fakes: { "src/browser-node.ts": "test/dom/fakes/private-recovery-node.mjs" } });
   const oldFetch = globalThis.fetch, oldSocket = globalThis.WebSocket;
   const traffic = [];
-  let nativeOn = true, releaseSend, wakes = 0;
+  let nativeOn = true, releaseSend, wakes = 0, prematureChecks = 0;
+  const partialLoss = fallback === "browser" && path !== "/";
   const sendResult = new Promise(resolve => { releaseSend = resolve; });
   const queued = [{ id: "acknowledged-before-recovery", text: "Queued before recovery", images: 0, at: Date.now() }];
   const currentDevice = { ...device, capabilities: { files: true, terminal: true, apps: true, screen: true } };
@@ -1080,7 +1154,15 @@ for (const fallback of ["browser", "funnel"]) for (const path of ["/", "/files/s
     const path = new URL(String(input), origin).pathname;
     const token = new Headers(init.headers).get("Authorization");
     traffic.push({ route, path, token, method: init.method || "GET" });
-    if (route === "native" && !nativeOn) throw TypeError("OS private route unavailable");
+    // On the deep link the device endpoint still answers. The app recreates the watcher on
+    // handoff, so a device-only check could immediately undo the fallback.
+    if (route === "native" && !nativeOn) {
+      if (!partialLoss || path !== "/api/device") throw TypeError("OS private route unavailable");
+      // The original route can still refresh its device on wake. Permit
+      // only one premature return so a regression cannot loop indefinitely.
+      if (dom.document.documentElement.dataset.connection === "browser" && ++prematureChecks > 1)
+        throw TypeError("Native route still unavailable");
+    }
     if (route === "public" && nativeOn) throw TypeError("public link not used while the app works");
     if (path === "/reach-start.json") return Response.json({ ...config, tailnet: { wasm: "fixture.wasm", exec: "fixture.js" } });
     if (path === "/api/health") return Response.json({ product: "Reach", instance: "i1" });
@@ -1150,6 +1232,15 @@ for (const fallback of ["browser", "funnel"]) for (const path of ["/", "/files/s
     await dom.waitFor(() => dom.document.querySelector('textarea[aria-label="Message"]') === input && input.value === "Keep this newer unsent draft");
     assert.equal(dom.document.querySelector(".as-user.pending"), pending, "unknown in-flight send stays mounted");
     await dom.waitFor(() => /Queued before recovery/.test(dom.document.body.textContent));
+    if (partialLoss) {
+      const offset = traffic.length;
+      dom.window.dispatchEvent(new dom.window.Event("online"));
+      const next = await dom.waitFor(() => traffic.slice(offset).find(c =>
+        c.route === "native" && ["/api/health", "/api/device"].includes(c.path)));
+      assert.equal(prematureChecks, 0, "a remounted watcher must wait for native health");
+      assert.equal(next.path, "/api/health");
+      assert.equal(dom.document.documentElement.dataset.connection, "browser");
+    }
     nativeOn = true;
     dom.window.dispatchEvent(new dom.window.Event("online"));
     await dom.waitFor(() => !dom.document.documentElement.dataset.connection);
@@ -1296,7 +1387,8 @@ for (const path of ["native", "browser", "funnel", "none", "unrelated"]) test(`H
     await Promise.all([f.recovery.resume(), f.recovery.check()]);
     const expected = ["none", "unrelated"].includes(path) ? [] : [path];
     assert.deepEqual(f.changes.map(change => change.mode), expected);
-    assert.equal(f.traffic.filter(c => c.route === "native" && c.token).length, 1);
+    assert.equal(f.traffic.filter(c => c.route === "native" && c.token).length, f.network.native ? 1 : 0);
+    assert.ok(f.traffic.some(c => c.route === "native" && c.url.endsWith("/api/health") && !c.token));
     assert.ok(f.traffic.every(c => c.method === "GET" && (!c.token || c.token ===
       (c.route === "browser" ? "Bearer BROWSER" : "Bearer APP"))));
     if (path === "native" || path === "browser") assert.ok(!f.traffic.some(c => c.route === "public"));

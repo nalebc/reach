@@ -12,11 +12,13 @@ before(async () => {
   dom = await startDom({ mobile: true });
   // The browser's own fetch: the computer answers it only with the app on.
   dom.window.fetch = async (url, init) => {
-    native.push(String(url));
-    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer APP");
-    return appOn
-      ? Response.json({ id: "mac", name: "Mac", platform: "darwin", access: { kind: "device", scopes: ["admin"] } })
-      : new Response("Not found.", { status: 404 });
+    const authorization = new Headers(init?.headers).get("Authorization");
+    native.push({ url: String(url), authorization });
+    if (!appOn) return new Response("Not found.", { status: 404 });
+    if (String(url) === config.home + "/api/health") return Response.json({ product: "Reach", instance: "i1" });
+    if (String(url) !== config.home + "/api/device" || authorization !== "Bearer APP")
+      return new Response("Forbidden", { status: 403 });
+    return Response.json({ id: "mac", name: "Mac", platform: "darwin", access: { kind: "device", scopes: ["admin"] } });
   };
   ({ watchForApp } = await dom.load("/src/app-watch.ts"));
   ({ installTailnet } = await dom.load("/src/tailnet-transport.ts"));
@@ -71,10 +73,17 @@ test("automatic private recovery checks the phone's own approved credential, nev
   try {
     await dom.waitFor(() => native.length >= 2);
     assert.equal(changes.length, 0, "keep the browser while native is unavailable");
-    assert.ok(native.every((u) => u === "https://mac.t.ts.net/api/device"), "at the one address");
-    assert.deepEqual(throughNode, [], "never through the page's node");
+    // Assert outside fetch because the watcher catches failed probes.
+    const health = { url: config.home + "/api/health", authorization: null };
+    for (const request of native) assert.deepEqual(request, health, "no credential on an unavailable route");
+    const before = native.length;
     appOn = true;
     await dom.waitFor(() => changes.length);
+    assert.deepEqual(native.slice(before), [
+      health,
+      { url: config.home + "/api/device", authorization: "Bearer APP" },
+    ], "verify health before presenting the native approval at the same address");
+    assert.deepEqual(throughNode, [], "never through the page's node");
     assert.equal(changes[0].peer.token, "APP", "automatic switch uses native's own approval");
     assert.equal(dom.document.querySelector(".start-switch"), null, "no switch button needed");
   } finally {

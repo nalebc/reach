@@ -245,6 +245,16 @@ test("actual browser watcher bootstraps only its existing approval through real 
         await tab.evaluate('dispatchEvent(new Event("online"))');
         await wait('f.changes.join(",") === "browser"');
         const recoveryMs = Date.now() - began;
+        // The native device endpoint still answers. Force a second wake
+        // before releasing health and observe which route is checked.
+        const next = calls.length;
+        await tab.evaluate('dispatchEvent(new Event("online"))');
+        const probe = () => calls.slice(next).find(call => call.route === "native-hung-" + stalled &&
+          ["/api/health", "/api/device"].includes(call.path));
+        for (const end = Date.now() + 3500; !probe() && Date.now() < end;)
+          await new Promise(resolve => setTimeout(resolve, 10));
+        assert.equal(probe()?.path, "/api/health", "verify native health before switching back");
+        assert.deepEqual(await tab.evaluate("f.changes"), ["browser"]);
         assert.ok(calls.slice(before).some(call => call.route === "native-hung-" + stalled && call.path === "/api/health" && call.responseClosed), "the browser's actual timed abort closes the held native response");
         assert.deepEqual(await tab.evaluate("({ registrations: runtime.registrations, logins: runtime.logins, authKey: runtime.hasAuthKey })"), { registrations: 1, logins: 0, authKey: false });
         nativeMode = "native";
