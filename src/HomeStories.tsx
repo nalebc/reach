@@ -75,7 +75,7 @@ const Glyph = ({
 // The computer's own terminal windows and each one's last line. A computer
 // that tells when its windows change is asked only then
 // (server/mac-terminal-watch.mjs); others every few seconds.
-export function useMacTabs(
+function useMacTabs(
   peer: Peer,
   enabled: boolean,
   visible: boolean,

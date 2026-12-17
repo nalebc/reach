@@ -8,7 +8,7 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
-## [0.6.6] — 2026-12-16
+## [0.6.7] — 2026-12-17
 
 - Notification setup releases its switch when the browser stops responding. A late worker activation cannot repeat a subscription after you retry.
 - Unified direct chat providers (Antigravity / Gemini and API/Local models) onto a shared adapter and durable turn-queue layer so queuing, reordering, editing, model/effort selection, modes, file mentions, and usage reporting behave consistently across all providers.
@@ -24,6 +24,10 @@ release notes, so date the heading before tagging.
 - Missing hashed `/assets/*` chunks after an update now return `404` (`Cache-Control: no-store`) instead of falling through to `index.html`, deleted `.br`/`.gz` variants cleanly fall back to uncompressed assets, and the main workspace never renders blank while waiting on device state.
 - Returning from a suppressed reload or bfcache restore resets the navigation reload latch so Back swipes keep working.
 - Browser Tailnet recovery now wakes and awaits a retained standby node after an initial startup timeout, drops dead idle HTTP pool connections on wake, and cancels stuck WebSocket dials cleanly; private Tailscale Serve ingress matches the 100s keep-alive timeout to avoid idle close races.
+
+## [0.6.6] — 2026-12-16
+
+- Restore the Reach 0.6.4 Graphite interface, navigation, Home, and Chats layout while keeping the Vite 8.3.7 security update and immediate reload after explicit updates.
 
 ## [0.6.5] — 2026-12-16
 

@@ -158,7 +158,7 @@ test("the three bars share one height, one button and one title style", () => {
     assert.ok(round.includes(button), `${button} is one of the round buttons`);
   // Settings stays in the phone's bar beside the bell: hiding the desktop's
   // other icon buttons spares it (it was 0×0 there, Oct 26).
-  assert.match(css, /\.topbar-right > \.icon-button:not\(\.workspace-settings, \.workspace-refresh, \.workspace-search\),/);
+  assert.match(css, /\.topbar-right > \.icon-button:not\(\.workspace-settings, \.workspace-refresh\),/);
   // One title style.
   assert.match(css, /\.chat-app-current \{[^}]*font-size: var\(--bar-title-size\)/);
   assert.match(css, /\.terminal-bar \.terminal-switch,[^{]*\{[^}]*font-size: var\(--bar-title-size\)/);

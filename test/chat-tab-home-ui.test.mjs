@@ -81,7 +81,7 @@ test("the Chat tab returns from an open chat and reopens the selected app's list
     assert.equal(dom.window.history.state.reach.i, at, "Settings restores the same chat entry");
     assert.match($(".as-title").textContent, /Weekend plans/);
     // The Chat tab, tapped while that chat is open: its list.
-    $('.mobile-nav [aria-label="Chats"]').click();
+    $('.mobile-nav [aria-label="Chat"]').click();
     await dom.waitFor(() => !$(".as-page") && button("Weekend plans"));
     assert.equal(localStorage.getItem("reach.chatAgent"), "codex", "keeps the chosen app");
     assert.deepEqual(dom.errors, []);
@@ -143,15 +143,15 @@ test("returning Home preserves the current terminal through an outage and an old
     await dom.waitFor(() => $(".page-overview"));
     state = "online";
     dom.document.dispatchEvent(new dom.window.Event("resume"));
-    await dom.waitFor(() => $(".home-recent")?.textContent.includes("After wake"));
+    await dom.waitFor(() => $(".resume-work")?.textContent.includes("After wake"));
     initial.resolve(terminal("Before sleep"));
     await settle(350);
-    assert.ok($(".home-recent")?.textContent.includes("After wake"), "old list cannot replace the new one");
+    assert.ok($(".resume-work")?.textContent.includes("After wake"), "old list cannot replace the new one");
     state = "offline";
     const before = calls;
     dom.document.dispatchEvent(new dom.window.Event("resume"));
     await dom.waitFor(() => calls > before);
     await settle(100);
-    assert.ok($(".home-recent")?.textContent.includes("After wake"), "a failed list isn't a closed terminal");
+    assert.ok($(".resume-work")?.textContent.includes("After wake"), "a failed list isn't a closed terminal");
   } finally { initial.resolve([]); await close(); }
 });

@@ -20,7 +20,7 @@
 }
 .tools-list {
   padding-inline: 8px;
-  border: 1px solid var(--border);
+  border-block: 1px solid transparent;
   border-radius: var(--r-xl);
   background: var(--surface-raised);
   box-shadow: var(--lift);
@@ -54,8 +54,8 @@
   flex: 0 0 46px;
   height: 46px;
   border-radius: var(--r-lg);
-  background: var(--accent-wash);
-  color: var(--action);
+  background: #ffffff06;
+  color: var(--lime);
 }
 .tool-copy {
   display: grid;
@@ -88,25 +88,25 @@
   background: transparent;
 }
 .tool-pin[aria-pressed="true"] {
-  color: var(--action);
-  background: var(--accent-wash);
+  color: var(--lime);
+  background: #a9c6ef12;
 }
 .tool-open:active,
 .tool-pin:active,
 .home-pinned button:active {
-  background: var(--accent-wash);
+  background: #ffffff0c;
 }
 .tool-open:focus-visible,
 .tool-pin:focus-visible,
 .home-pinned button:focus-visible {
-  outline: 2px solid var(--action);
+  outline: 2px solid var(--lime);
   outline-offset: 2px;
 }
 @media (hover: hover) {
   .tool-open:hover,
   .tool-pin:hover,
   .home-pinned button:hover {
-    background: var(--surface-float);
+    background: #ffffff08;
   }
 }
 .tools-pin-hint,
@@ -161,13 +161,8 @@
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  color: var(--ink);
-  background: var(--surface-2);
-}
-@media (min-width: 1025px) and (pointer: fine) {
-  .home-live .home-pinned {
-    display: none;
-  }
+  color: var(--text, #eef4ef);
+  background: #ffffff04;
 }
 .home-pinned button > svg:first-child {
   color: var(--lime);
@@ -389,5 +384,5 @@
   display: none;
 }
 .tools-invite:active {
-  background: var(--accent-wash);
+  background: #ffffff0c;
 }

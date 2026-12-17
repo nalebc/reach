@@ -1,10 +1,10 @@
-# Reach 0.6.6 reliability review
+# Reach 0.6.7 reliability review
 
 The candidate combines the direct chat provider changes with startup, wake and connection recovery repairs. A test with an injected network failure shows how the code behaves under that condition. It cannot establish what caused any particular phone to stop responding.
 
 ## Scope and evidence
 
-A source inventory covered 738 files across the web interface, server, CLI, native helpers, browser extension, iOS shell and web entry points. It included scripts, styles and markup, excluded experiments, generated packages and test fixtures, and found 227 distinct literal HTTP method and route pairs in the main server. The inventory included 728 test files, of which 712 are in the top-level suite, 13 are phone journeys and three are platform acceptance files. A file count measures review scope. It does not measure executed lines, states or code paths.
+A source inventory covered 736 files across the web interface, server, CLI, native helpers, browser extension, iOS shell and web entry points. It included scripts, styles and markup, excluded experiments, generated packages and test fixtures, and found 227 distinct literal HTTP method and route pairs in the main server. The inventory included 728 test files, of which 712 are in the top-level suite, 13 are phone journeys and three are platform acceptance files. A file count measures review scope. It does not measure executed lines, states or code paths.
 
 | Area | Failure or behavior under test | Reproduction and evidence |
 | --- | --- | --- |
