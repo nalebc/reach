@@ -8,6 +8,9 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+- After wake, Reach keeps the approved browser connection until the phone’s private route passes both health and device checks. This prevents repeated switching when only the device endpoint responds.
+- Recovery can retry when the browser stops responding while loading connection settings.
+
 ## [0.6.7] — 2026-12-17
 
 - Chat and terminal actions can finish waiting when a suspended browser ignores cancellation. Oversized file warnings no longer wait for download cleanup.
