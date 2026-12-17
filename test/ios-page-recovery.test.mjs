@@ -58,6 +58,10 @@ test("the app opens Reach's page again by itself after iOS ends it while the com
       fetch('/alive?view=' + encodeURIComponent(location.pathname + location.search + location.hash));
       setInterval(async () => {
         const command = await fetch('/page-command', { cache: 'no-store' }).then(response => response.text());
+        if (command === 'hide') {
+          document.getElementById('root').style.display = 'none';
+          fetch('/emptied');
+        }
         if (command === 'empty') { document.getElementById('root').replaceChildren(); fetch('/emptied'); }
         if (command === 'stall') location.assign('/?stalled=1#saved-view');
       }, 500);
@@ -122,6 +126,14 @@ test("the app opens Reach's page again by itself after iOS ends it while the com
   command = "empty";
   await until(() => emptied.length > 0, "the existing page lost its rendered app", 10000);
   await until(() => alive.length > count, "the empty app container recovered automatically", 30000);
+
+  // A cached web view can retain the text while its rendered surface is
+  // hidden. There is deliberately no browser recovery module on this page.
+  count = alive.length;
+  const previous = emptied.length;
+  command = "hide";
+  await until(() => emptied.length > previous, "the workspace stopped painting", 10000);
+  await until(() => alive.length > count, "a hidden workspace recovered automatically", 30000);
 
   // The next load commits an empty page then never finishes its response.
   // Once the server is healthy, the native deadline must retire that load.

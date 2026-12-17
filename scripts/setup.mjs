@@ -399,7 +399,7 @@ export async function runSetup(root, { only, deps = {} } = {}) {
 export function phoneStep({ first, all }) {
   const n = first.length + 1;
   const lines = [`  ▸ ${n}. Your phone`];
-  lines.push("     Reach starts now: scan its QR code with your phone's camera, then tap Connect.");
+  lines.push("     Checking your private link before showing the QR code.");
   const later = all.filter((s) => s.later);
   // As wide as the longest command too: .\reach.cmd's are longer than ./reach's.
   const width = Math.max(28, ...later.map((s) => `${command} setup ${s.id}`.length + 2));

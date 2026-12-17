@@ -115,11 +115,7 @@ test(`Files: the phone browses this ${word}'s home and its drive, previews a tex
     60000,
   );
   await page.shot("drive");
-  // On a Mac, Reach hides only what starts with a dot; Finder also hides
-  // what has its hidden flag (bin, usr, Volumes… at the top), which Node
-  // can't read. Found by this journey on Oct 14 and left for the owner: the
-  // phone lists them.
-  await t.test(`what ${windows ? "File Explorer" : "Finder"} hides at the drive's top isn't listed`, { todo: !windows && "a Mac lists what Finder's hidden flag hides" }, () => {
+  await t.test(`what ${windows ? "File Explorer" : "Finder"} hides at the drive's top isn't listed`, () => {
     const hidden = hiddenAtTop();
     assert.ok(hidden.length > 0, "the drive's top has something its file browser hides");
     assert.deepEqual(hidden.filter((name) => listed.includes(name)), []);

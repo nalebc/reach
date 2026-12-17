@@ -562,11 +562,11 @@ export default function QueuedMessages({
           </small>
         ) : null}
       </div>
-      {onSendNow && (!claude || m.via === "app") && !m.sending && !m.held && editing?.id !== m.id && (
+      {onSendNow && !m.paused && (!claude || m.via === "app") && !m.sending && !m.held && editing?.id !== m.id && (
         <button
           className="qm-now"
-          aria-label="Send now"
-          title="Send now"
+          aria-label={m.sendNext ? "Send next" : "Send now"}
+          title={m.sendNext ? "Send next" : "Send now"}
           disabled={!!busy || saving}
           onClick={() => { if (!savingNow.current && !busy) onSendNow(m); }}
         >
@@ -578,7 +578,7 @@ export default function QueuedMessages({
           className="qm-action"
           aria-label="Edit queued message"
           title="Edit"
-          disabled={!canEdit || !!m.sending || !!busy || saving}
+          disabled={!canEdit || !!m.paused || !!m.sending || !!busy || saving}
           onClick={() => {
             setExpanded(null);
             setEditing({ id: m.id, text: visibleUserText(m.text) });

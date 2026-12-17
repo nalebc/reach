@@ -39,7 +39,7 @@ const KEY = { key: tskey("auth-kTEST123456-abcdef"), hostname: "rg-ab12-k3m9x2p7
 
 // `keyed`: true, false, or the hosts holding the invite-link credential.
 // `unavailable`: why this computer can make no invite keys (a Windows Reach).
-function computers({ keyed = true, failOn = "", guests = [], policyBlock = false, unavailable = "" } = {}) {
+function computers({ keyed = true, failOn = "", failCancel = false, guests = [], policyBlock = false, unavailable = "" } = {}) {
   const log = [];
   let n = 0;
   const holders = new Set(keyed === true ? ["mac-a", "mac-b"] : keyed === false ? [] : keyed);
@@ -98,7 +98,7 @@ function computers({ keyed = true, failOn = "", guests = [], policyBlock = false
       return reply(200, { invitation: secret("n"), clientId: id, expiresAt: Date.now() + 3600000,
         ...(funnel ? { url: `https://${host}.t.ts.net/agent-browser#invite=${secret("n")}`, transport: "funnel", runtime: RUNTIME } : {}) });
     }
-    if (u.pathname.startsWith("/api/clients/") && init.method === "DELETE") return reply(200, { ok: true });
+    if (u.pathname.startsWith("/api/clients/") && init.method === "DELETE") return failCancel ? reply(503, { error: "Unavailable" }) : reply(200, { ok: true });
     return reply(404, { error: "This action does not exist." });
   };
   return log;
@@ -305,6 +305,27 @@ test("Full access sends just that; files need a folder; nothing is left half-mad
   assert.equal(c.querySelector(".ivt-link"), null);
   assert.match(c.querySelector(".ivt-error").textContent, /Choose a guest name/);
   await view.unmount();
+});
+
+test("a phone without randomUUID can invite and a failed rollback is visible", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+  Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
+  t.after(() => descriptor ? Object.defineProperty(crypto, "randomUUID", descriptor) : delete crypto.randomUUID);
+  const log = computers({ failOn: "mac-b", failCancel: true });
+  const view = await render({ peers: [macA, macB] });
+  t.after(() => view.unmount());
+  const c = view.container;
+  await name(c, "Sam");
+  await click(menu(c, "Computer"));
+  await click(item(c, "Mac B"));
+  await click(inviteButton(c));
+  await dom.waitFor(() => c.querySelector(".ivt-error"));
+  const [a, b] = groups(log);
+  assert.equal(a, b);
+  assert.match(a, /^[a-f0-9]{32}$/);
+  assert.match(c.querySelector(".ivt-error").textContent, /revoke any leftover invite/);
+  assert.equal(c.querySelector(".ivt-link"), null);
+  assert.equal(inviteButton(c).disabled, false);
 });
 
 test("without invite keys: one slim line, never in the way; Tailscale sharing only as a fallback", async () => {

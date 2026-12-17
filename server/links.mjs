@@ -13,6 +13,10 @@ export function createLinks({ ttl = 10 * 60 * 1000, max = 500 } = {}) {
   }, 60 * 1000);
   sweep.unref();
   return {
+    close() {
+      clearInterval(sweep);
+      links.clear();
+    },
     issue(details) {
       if (links.size >= max) links.delete(links.keys().next().value);
       const token = crypto.randomBytes(32).toString("base64url");

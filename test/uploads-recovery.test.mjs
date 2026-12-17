@@ -62,3 +62,26 @@ test("fallback copy completion reports a destination conflict and keeps the uplo
   assert.deepEqual(await uploads.complete(id, client, folder), { name: "photo.jpg" });
   assert.equal(await fs.readFile(target, "utf8"), "x");
 });
+
+test("closing the upload and link stores releases their sweep timers and link credentials", async t => {
+  const { createLinks } = await import("../server/links.mjs");
+  const intervals = [];
+  const interval = setInterval;
+  t.mock.method(globalThis, "setInterval", (...args) => {
+    const timer = interval(...args);
+    intervals.push(timer);
+    return timer;
+  });
+  const { uploads } = await fixture(t);
+  const links = createLinks();
+  const token = links.issue({ name: "fixture" });
+  assert.ok(links.find(token));
+  const cleared = new Set();
+  const clear = clearInterval;
+  t.mock.method(globalThis, "clearInterval", timer => { cleared.add(timer); clear(timer); });
+  uploads.close();
+  links.close();
+  assert.equal(links.find(token), null);
+  assert.equal(intervals.length, 2);
+  assert.ok(intervals.every(timer => cleared.has(timer)));
+});

@@ -95,6 +95,7 @@ export function presenceConnection(
     if (ws.bufferedAmount > 256 * 1024) return ws.terminate();
     const snapshot = JSON.stringify({
       type: "presence",
+      heartbeat: true,
       ...presence.snapshot(client, activity),
       changes: changes(client),
     });
@@ -121,8 +122,16 @@ export function presenceConnection(
   });
   ws.on("message", (buffer, binary) => {
     try {
-      if (binary || token || buffer.length > 1024) return end();
+      if (binary || buffer.length > 1024) return end();
       const message = JSON.parse(buffer.toString());
+      if (token) {
+        if (message.type === "ping") {
+          alive = true;
+          if (ws.readyState === 1) ws.send(JSON.stringify({ type: "pong" }));
+          return;
+        }
+        return end();
+      }
       if (message.type !== "auth" || typeof message.token !== "string")
         return end();
       client = verify(message.token);

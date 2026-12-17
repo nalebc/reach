@@ -32,15 +32,37 @@ const sameBytes = (a: ArrayBuffer, b: Uint8Array) => {
   return x.length === b.length && x.every((v, i) => v === b[i]);
 };
 
+// Worker activation and PushManager calls can stay pending across sleep.
+// Bound each browser operation before starting the next one. A late result
+// must never continue into a second subscription or a server write.
+async function pushStep<T>(operation: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Notification setup timed out. Check your connection and try again.")), 20000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function registration() {
-  await navigator.serviceWorker.register("/sw.js");
-  return navigator.serviceWorker.ready;
+  await pushStep(navigator.serviceWorker.register("/sw.js"));
+  return pushStep(navigator.serviceWorker.ready);
+}
+
+async function currentSubscription() {
+  const reg = await pushStep(navigator.serviceWorker.getRegistration("/"));
+  const subscription = reg && await pushStep(reg.pushManager.getSubscription());
+  return { reg, subscription };
 }
 
 // Whether this browser gets notifications from this computer now.
 export async function pushEnabled(peer: Peer) {
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  const existing = await reg?.pushManager.getSubscription();
+  const { reg, subscription: existing } = await currentSubscription();
   // Keep the worker current for phones that enabled push before this build.
   if (existing) void reg?.update?.().catch(() => {});
   if (!existing || Notification.permission !== "granted") return false;
@@ -65,34 +87,32 @@ export async function enablePush(peer: Peer) {
     registration(),
   ]);
   const wanted = keyBytes(key);
-  let subscription = await reg.pushManager.getSubscription();
+  let subscription = await pushStep(reg.pushManager.getSubscription());
   const current = subscription?.options.applicationServerKey;
   // Made for another computer's key: start over with this one's.
   if (subscription && current && !sameBytes(current, wanted)) {
-    await subscription.unsubscribe();
+    await pushStep(subscription.unsubscribe());
     subscription = null;
   }
-  subscription ??= await reg.pushManager.subscribe({
+  subscription ??= await pushStep(reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: wanted,
-  });
+  }));
   await post(peer, "/api/push", { subscription: subscription.toJSON() });
 }
 
 export async function disablePush(peer: Peer) {
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  const subscription = await reg?.pushManager.getSubscription();
+  const { subscription } = await currentSubscription();
   if (!subscription) return;
   await request(peer, "/api/push", {
     method: "DELETE",
     body: JSON.stringify({ endpoint: subscription.endpoint }),
   });
-  await subscription.unsubscribe();
+  await pushStep(subscription.unsubscribe());
 }
 
 export async function testPush(peer: Peer) {
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  const subscription = await reg?.pushManager.getSubscription();
+  const { subscription } = await currentSubscription();
   if (!subscription) throw Error("Enable notifications on this device first.");
   return post(peer, "/api/push/test", { endpoint: subscription.endpoint });
 }
@@ -114,8 +134,7 @@ export async function notificationPreferences(
     pauseMinutes?: number;
   },
 ) {
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  const subscription = await reg?.pushManager.getSubscription();
+  const { subscription } = await currentSubscription();
   if (!subscription) throw Error("Enable notifications on this device first.");
   const result = await request<{ preferences: NotificationPreferences }>(
     peer,

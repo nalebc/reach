@@ -130,13 +130,33 @@ final class PageRecovery {
         // predicate aligned with the shared browser check (page-recovery.ts).
         let health = """
         (() => {
-            const roots = ['root', 'start'].map(id => document.getElementById(id)).filter(Boolean);
-            const content = root => !!root.textContent.trim() || !!root.querySelector('canvas,video,img,svg,input,button,[role=status],[role=alert]');
-            return roots.length ? roots.some(content) : !!document.body && Array.from(document.body.children).some(child => !['SCRIPT','STYLE','LINK'].includes(child.tagName) && content(child));
+            if (!document.body) return false;
+            // The browser recovery entry may itself have failed to load.
+            // Skip hidden subtrees, but keep dialogs outside the React root.
+            const surfaces = 'canvas,video,img,svg,input,button,[role=status],[role=alert]';
+            const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+                acceptNode(node) {
+                    if (node.nodeType === Node.TEXT_NODE) return node.textContent.trim()
+                        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+                    if (node.matches('script,style,link,template,[hidden]')) return NodeFilter.FILTER_REJECT;
+                    const style = getComputedStyle(node);
+                    if (style.display === 'none' || style.opacity === '0' || style.contentVisibility === 'hidden')
+                        return NodeFilter.FILTER_REJECT;
+                    return node.matches(surfaces) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+                }
+            });
+            while (walk.nextNode()) {
+                const node = walk.currentNode;
+                const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+                if (getComputedStyle(element).visibility !== 'visible') continue;
+                if (Array.from(element.getClientRects()).some(r => r.width > 0 && r.height > 0 &&
+                    r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)) return true;
+            }
+            return false;
         })()
         """
         webView.evaluateJavaScript(health) { [weak self] result, error in
-            guard let self, seen == self.generation else { return }
+            guard let self, seen == self.generation, UIApplication.shared.applicationState == .active else { return }
             let url = webView.url?.absoluteString ?? ""
             let empty = url.isEmpty || url == "about:blank" || (error == nil && (result as? NSNumber)?.boolValue != true)
             if !opening {

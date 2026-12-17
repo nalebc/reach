@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { transformSync } from "esbuild";
 
 // An interface source (src/*.ts) as JavaScript a test can import: types
@@ -6,3 +7,9 @@ import { transformSync } from "esbuild";
 // bundler) does this.
 export const transpile = (source) =>
   transformSync(source, { loader: "ts", format: "esm", target: "es2022" }).code;
+
+// Tests using data URLs load the actual abort helper as an ES module too.
+export function resolveAbortable(source) {
+  const code = transpile(readFileSync(new URL("../../src/abortable.ts", import.meta.url), "utf8"));
+  return source.replaceAll('"./abortable"', JSON.stringify(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`));
+}

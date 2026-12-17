@@ -10,7 +10,7 @@ const PEER = { id: "mac", computerId: "computer-1", name: "Mac", url: ORIGIN, to
 const DEVICE = { id: "mac", computerId: "computer-1", name: "Mac", platform: "darwin", access: { kind: "device", scopes: ["admin", "files"], expiresAt: Date.now() + 60000 } };
 const pending = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-async function page({ crossPort = false, native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, joinWait, appLater = false } = {}) {
+async function page({ crossPort = false, native = true, peers = [PEER], device = DEVICE, path = "/", config = CONFIG, face = false, userAgent, wasmWait, loaderWait = false, used = false, wasmFails = false, faceWait, joinWait, appLater = false } = {}) {
   const calls = [], boots = [], controls = { native, device, wait: null, registrations: 0, face };
   const faceAnswer = pending();
   const dom = await startDom({
@@ -34,7 +34,7 @@ async function page({ crossPort = false, native = true, peers = [PEER], device =
         }
         return controls.device;
       },
-      "/faceid/options": () => ({ id: "challenge", options: {} }),
+      "/faceid/options": async () => { if (faceWait) await faceWait; return { id: "challenge", options: {} }; },
       "/faceid/join": async () => { controls.joins = (controls.joins || 0) + 1; if (joinWait) await joinWait; return { key: "tskey-auth-test-key-test", hostname: "rf-test", ticket: "ticket" }; },
     },
   });
@@ -391,4 +391,31 @@ test("a cross-port private API keeps the owner page, storage origin and deep lin
     assert.equal(f.boots[0].way, "native");
     assert.equal(f.controls.registrations, 0);
   } finally { await f.close(); }
+});
+
+test("a stalled secure connection loader gives browser-only phones a retry", async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", ms => timeout(ms === 90000 ? 60 : ms));
+  const f = await page({ native: false, appLater: true, loaderWait: true });
+  try {
+    await f.dom.waitFor(() => /couldn’t start the secure connection/.test(f.text()), 2200);
+    assert.match(f.text(), /Try again/);
+    assert.equal(f.boots.length, 0);
+    assert.equal(f.dom.document.querySelector('script[src*="exec.js"]'), null);
+  } finally { await f.close(); }
+});
+
+test("a Face ID challenge that never arrives leaves a retry without repeating a join", async t => {
+  const face = pending();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", ms => timeout(ms === 15000 ? 150 : ms));
+  const f = await page({ native: false, appLater: true, config: { ...CONFIG, faceId: true }, face: true, faceWait: face.promise });
+  try {
+    await f.dom.waitFor(() => /Face ID didn’t respond in time/.test(f.text()), 2500);
+    assert.equal(f.dom.document.querySelector(".start-action")?.textContent, "Try again");
+    assert.equal(f.controls.joins || 0, 0);
+    face.resolve();
+    f.dom.document.querySelector(".start-action").click();
+    await f.dom.waitFor(() => /Continue with Face ID/.test(f.text()));
+  } finally { face.resolve(); await f.close(); }
 });

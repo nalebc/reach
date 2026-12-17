@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
 
@@ -58,4 +60,21 @@ export function hiddenByOs(name, dir, { platform = process.platform, home = os.h
   const here = path.win32.resolve(dir).toLowerCase();
   if (here === path.win32.resolve(home).toLowerCase() && IN_HOME.test(name)) return true;
   return /^[a-z]:\\$/.test(here) && AT_DRIVE_ROOT.test(name);
+}
+
+// Node's Dirent omits Finder flags. Read just the drive's top in one
+// bounded call, with no user-supplied path and no per-file subprocess.
+const run = promisify(execFile);
+export async function hiddenDriveEntries(dir) {
+  if (process.platform !== "darwin" || dir !== "/") return new Set();
+  try {
+    const { stdout } = await run("/usr/bin/find",
+      ["/", "-mindepth", "1", "-maxdepth", "1", "-flags", "+hidden", "-print0"],
+      { timeout: 1500, maxBuffer: 256 * 1024 });
+    return new Set(stdout.split("\0").filter(Boolean).map(entry => path.basename(entry)));
+  } catch {
+    // Hidden items are a display preference. Filesystem access is still
+    // checked separately for every result.
+    return new Set();
+  }
 }

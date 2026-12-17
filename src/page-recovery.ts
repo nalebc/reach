@@ -101,7 +101,7 @@ export function watchPageRecovery(options: Partial<{
   const reopen = options.reopen ?? ((href: string) => win.location.replace(reconnectUrl(href)));
   const every = options.every ?? ((check: () => void) => win.setInterval(check, 2000));
   const clear = options.clear ?? ((timer: number) => win.clearInterval(timer));
-  let missing = false, stopped = false, opening = false;
+  let missing = false, stopped = false, openingUntil = 0;
   let pending: AbortController | undefined;
   let cover: HTMLElement | undefined;
   let recheckTimer: number | undefined;
@@ -113,23 +113,30 @@ export function watchPageRecovery(options: Partial<{
   };
   const uncover = () => { cover?.remove(); cover = undefined; };
   const check = () => {
-    if (stopped || !doc.body) return;
+    if (stopped || !doc.documentElement) return;
+    // The async entry can run during parsing. Only repair a missing body
+    // once parsing has finished and the page is actually visible.
+    if (!doc.body && doc.readyState === "loading") return;
     if (doc.hidden) {
-      opening = false;
+      openingUntil = 0;
       missing = false;
       clearRecheck();
       pending?.abort();
       return;
     }
     if (pageHasContent(doc)) {
-      opening = false;
+      openingUntil = 0;
       missing = false;
       clearRecheck();
       pending?.abort();
       uncover();
       return;
     }
-    if (opening) return;
+    if (!doc.body) doc.documentElement.append(doc.createElement("body"));
+    // A restore can discard the cover while a document read or navigation
+    // is outstanding. Always leave a usable exit, even without network.
+    if (cover && !cover.isConnected) doc.body.append(cover);
+    if (Date.now() < openingUntil) return;
     // An ordinary React commit or startup transition may briefly be empty.
     if (!missing) {
       missing = true;
@@ -169,7 +176,9 @@ export function watchPageRecovery(options: Partial<{
     controller.signal.addEventListener("abort", finish, { once: true });
     void answers(win.location.href, controller.signal).catch(() => false).then(ready => {
       if (!ready || stopped || controller.signal.aborted || doc.hidden || pageHasContent(doc)) return;
-      opening = true;
+      // WebViews may silently suppress replace without sending pagehide.
+      // Recheck the page and the network before trying again.
+      openingUntil = Date.now() + 15000;
       reopen(win.location.href);
     }).finally(() => {
       controller.signal.removeEventListener("abort", finish);
@@ -182,7 +191,8 @@ export function watchPageRecovery(options: Partial<{
   // A suspended or cached page can survive location.replace. Its old
   // navigation must not leave an overlay trapping the restored workspace.
   const suspend = () => {
-    opening = missing = false;
+    openingUntil = 0;
+    missing = false;
     clearRecheck();
     pending?.abort();
   };

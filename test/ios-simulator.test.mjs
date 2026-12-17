@@ -43,7 +43,7 @@ test("iOS simulator pairs through the real UI, reads files and runs native trans
   skip: !enabled && "set REACH_TEST_IOS_APP to a simulator App.app", timeout: testTimeout,
 }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reach-ios-smoke-"));
-  const output = process.env.REACH_TEST_IOS_REPORT;
+  const output = process.env.REACH_TEST_IOS_REPORT ? path.resolve(process.env.REACH_TEST_IOS_REPORT) : undefined;
   if (output) await fs.rm(output, { force: true });
   // Where the time went, in the log as it happens and in the report: phases
   // are the milestones, steps every simctl attempt with its own time and

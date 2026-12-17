@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { transpile } from "./helpers/transpile.mjs";
+import { transpile, resolveAbortable } from "./helpers/transpile.mjs";
 
 // Exercise the same TypeScript shipped to the browser, without a DOM runner.
 async function sourceModule(path) {
   const sourceUrl = new URL(path, import.meta.url);
   const source = await fs.readFile(sourceUrl, "utf8");
-  const outputText = transpile(source);
+  const outputText = resolveAbortable(transpile(source));
   // Data URLs cannot resolve relative imports; use the real shared helper.
   const resolvedOutput = outputText.replaceAll(
     JSON.stringify("../server/agent-transport.mjs"),
@@ -203,3 +203,43 @@ test("waiting for a connection can be canceled while the phone is offline", asyn
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
 });
+
+for (const declared of [true, false]) {
+  test(`oversized ${declared ? "declared" : "streamed"} file reports its limit even if cancellation hangs`, async t => {
+    const held = Promise.withResolvers();
+    let cancelled = 0;
+    t.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array(11)); },
+      cancel() { cancelled++; return held.promise; },
+    }), { headers: declared ? { "content-length": "11" } : {} }));
+    try {
+      const result = fileBlob(peer, "fixture.txt", 0, { maxBytes: 10 }).catch(error => error.status);
+      assert.equal(await Promise.race([result, new Promise(resolve => setTimeout(resolve, 100, "stuck"))]), 413);
+      assert.equal(cancelled, 1);
+    } finally { held.resolve(); }
+  });
+}
+
+for (const phase of ["headers", "body"]) {
+  test(`a frozen response before ${phase} releases a pending write on abort without retrying`, async t => {
+    const { request } = await sourceModule("../src/api.ts");
+    const controller = new AbortController();
+    const entered = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+      calls++;
+      if (phase === "headers") { entered.resolve(); return held.promise; }
+      return { ok: true, json() { entered.resolve(); return held.promise; } };
+    });
+    const pending = request(peer, "/api/terminals", { method: "POST", body: "{}", signal: controller.signal });
+    const outcome = pending.then(() => "completed", error => error.name);
+    await entered.promise;
+    controller.abort();
+    try {
+      assert.equal(await Promise.race([outcome, new Promise(resolve => setTimeout(resolve, 100, "stuck"))]), "AbortError");
+    } finally { held.resolve(new Response("{}")); }
+    await Promise.resolve();
+    assert.equal(calls, 1);
+  });
+}

@@ -104,25 +104,43 @@ export function pushInPage(marks: Record<string, unknown>) {
 // to land on. Views ignore those steps: the chat stays remembered and opens
 // again after the reload.
 let reloading = false;
+let clearReload: (() => void) | null = null;
 export const leavingForReload = () => reloading;
-export function reloadFromBase(reload: () => void, { wait = 800 } = {}) {
+export function reloadFromBase(reload: () => void, { wait = 800, recover = 4000 } = {}) {
   const n = stackDepth();
   if (reloading) return;
   if (n <= 0 || typeof window === "undefined") return reload();
   reloading = true;
   let done = false;
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  let recoverTimer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    clearTimeout(waitTimer);
+    clearTimeout(recoverTimer);
+    window.removeEventListener("popstate", go);
+    window.removeEventListener("pageshow", reset);
+    reloading = false;
+    if (clearReload === reset) clearReload = null;
+  };
   const go = () => {
     if (done) return;
     done = true;
+    clearTimeout(waitTimer);
     window.removeEventListener("popstate", go);
     reload();
+    // If navigation is suppressed or the page is restored from bfcache, do not
+    // leave the reloading latch stuck forever (which breaks future Back swipes).
+    recoverTimer = setTimeout(reset, recover);
   };
+  clearReload = reset;
   window.addEventListener("popstate", go);
+  window.addEventListener("pageshow", reset);
   // A browser that never says it got there still reloads.
-  setTimeout(go, wait);
+  waitTimer = setTimeout(go, wait);
   window.history.go(-n);
 }
 // Tests start each case afresh.
 export function forgetReload() {
+  clearReload?.();
   reloading = false;
 }

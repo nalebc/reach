@@ -622,6 +622,7 @@ ${command} --stay-awake-always  Keep system/display awake, including on battery
 ${command} --no-stay-awake      Allow normal idle sleep
 ${command} --folder /path       Share a folder (repeatable)
 ${command} --agent-policy FILE  Agent permission policy
+${command} --phone-app          Private pairing via the phone's Tailscale app (foreground only)
 ${command} --local              Local access only
 ${command} --port 4318          Local port (service saves a fixed port)
 ${command} --https-port 8443    Preferred Tailscale HTTPS port (chooses another if busy)

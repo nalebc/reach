@@ -32,7 +32,7 @@ export function useNotifyBack(peer: Peer, agent: string, session: string | undef
         if (support === "home-screen") throw Error("Add Reach to your Home Screen to get notified.");
         if (support === "denied") throw Error("Notifications are off for Reach in this device's settings.");
         if (support === "unsupported") throw Error("This browser can't get notifications.");
-        const enabled = await pushEnabled(peer).catch(() => false);
+        const enabled = await pushEnabled(peer);
         if (context.current !== active) return;
         if (!enabled) await enablePush(peer);
       }

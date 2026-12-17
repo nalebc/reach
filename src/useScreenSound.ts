@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Peer } from "./api";
 import { ReconnectTimer, screenCanRetry } from "./reconnect";
+import { onAppResume } from "./page-visible";
 import { decodeSoundPacket, Resampler } from "./sound-codec";
 // Its own file, never inlined as a data: address: the page's policy runs
 // scripts only from Reach itself (script-src 'self'), worklets included.
@@ -26,6 +27,8 @@ const loadWorklet = (context: AudioContext) => {
   if (!done) {
     done = context.audioWorklet.addModule(workletUrl);
     loaded.set(context, done);
+    // A failed download must not poison every later tap on this context.
+    void done.catch(() => loaded.delete(context));
   }
   return done;
 };
@@ -149,8 +152,15 @@ export function useScreenSound(peer: Peer, active: boolean) {
         socket = ws;
         ws.binaryType = "arraybuffer";
         heard = Date.now();
-        ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: peer.token, codecs: ["adpcm"] }));
+        ws.onopen = () => {
+          if (stopped) {
+            ws.close();
+            return;
+          }
+          ws.send(JSON.stringify({ type: "auth", token: peer.token, codecs: ["adpcm"] }));
+        };
         ws.onmessage = (event) => {
+          if (stopped) return;
           heard = Date.now();
           if (typeof event.data === "string") {
             let message: { type?: string; error?: string; retryable?: boolean; status?: number };
@@ -189,8 +199,18 @@ export function useScreenSound(peer: Peer, active: boolean) {
         };
       })
       .catch(() => end("This browser couldn't start the computer's sound."));
+    const wake = () => {
+      if (stopped || document.hidden) return;
+      void audio.resume().catch(() => {});
+      if (Date.now() - heard > 2500) again();
+      else retry.current.wake();
+    };
+    const stopResume = onAppResume(() => wake());
+    window.addEventListener("online", wake);
     return () => {
       stopped = true;
+      stopResume();
+      window.removeEventListener("online", wake);
       clearTimeout(resumed);
       clearInterval(watchdog);
       socket?.close();

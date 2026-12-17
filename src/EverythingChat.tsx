@@ -59,6 +59,7 @@ import { backOne, currentView, leavingForReload, pushInPage, updateEntry } from 
 import {
   CODEX_MODE_CHOICES,
   agentLabel,
+  canReplyTo,
   effortLabel,
   listModels,
   modeLabel,
@@ -280,12 +281,8 @@ export function NewChat({
   const modeChoices: AgentMode[] =
     agent === "codex"
       ? modes || CODEX_MODE_CHOICES
-      : agent === "antigravity"
-        ? modes || [
-            { id: "auto", label: "Auto" },
-            { id: "accept-edits", label: "Accept edits" },
-            { id: "plan", label: "Plan" },
-          ]
+      : agent !== "claude"
+        ? modes || []
         : [
           { id: "default", label: "Default" },
           ...modesFor(
@@ -1113,14 +1110,9 @@ export default function EverythingChat({
     [chatProviders.providers],
   );
   const [savedAgent, setAgent] = useChatAgent();
-  const hasApiSessions = useMemo(
-    () => (sessions || []).some((s) => s.agent === "api"),
-    [sessions],
-  );
-  const hasAntigravitySessions = useMemo(
-    () => (sessions || []).some((s) => s.agent === "antigravity"),
-    [sessions],
-  );
+  const directAgents = useMemo(() => new Set(
+    (sessions || []).map(s => s.agent).filter(agent => !AGENTS.includes(agent)),
+  ), [sessions]);
   const apps = useMemo<ChatAppChoice[]>(() => {
     const list = AGENTS.map((agent) => ({
       agent: agent as string,
@@ -1132,43 +1124,29 @@ export default function EverythingChat({
         list.push({
           agent: item.agent,
           name: item.name || item.agent,
-          // Antigravity is supported when local transcripts exist; others as the Mac says.
-          supported: (item.agent === "antigravity" && hasAntigravitySessions) || !!item.supported,
+          supported: directAgents.has(item.agent as AgentName) || !!item.supported,
         });
     }
-    if (hasAntigravitySessions && !list.some((a) => a.agent === "antigravity")) {
-      list.push({ agent: "antigravity", name: "Antigravity", supported: true });
-    }
-    if (readyProviderCount > 0 || hasApiSessions) {
-      list.push({ agent: "api", name: agentLabel("api"), supported: true });
-    }
-    // With more than one agent here: every chat together, first.
-    const here = list.filter(
-      (a) =>
-        a.supported &&
-        (a.agent === "api" || a.agent === "antigravity" || health.some((h) => h.agent === a.agent && h.installed)),
-    );
+    const available = new Set(directAgents);
+    if (readyProviderCount > 0) available.add("api");
+    for (const agent of available)
+      if (!list.some(a => a.agent === agent)) list.push({ agent, name: agentLabel(agent), supported: true });
+    const here = list.filter(a => a.supported &&
+      (available.has(a.agent as AgentName) || health.some(h => h.agent === a.agent && h.installed)));
     if (here.length > 1) list.unshift({ agent: "all", name: "All", supported: true });
     return list;
-  }, [health, readyProviderCount, hasApiSessions, hasAntigravitySessions]);
-  const antigravityCanReply = useMemo(() => {
-    const h = health.find((item) => item.agent === "antigravity") as (AgentHealth & { canReply?: boolean }) | undefined;
-    return !!h && h.installed && !!h.supported && h.canReply !== false;
-  }, [health]);
-  // The apps a new chat can be started in (not All or transcript-only Antigravity without agy CLI): always offer API & Local too.
+  }, [health, readyProviderCount, directAgents]);
   const startApps = useMemo<ChatAppChoice[]>(() => {
-    const base = apps.filter(
-      (app) => app.agent !== "all" && !(app.agent === "antigravity" && app.supported && !antigravityCanReply),
-    );
+    const base = apps.filter(app => app.agent !== "all" && (!app.supported || canReplyTo(app.agent, health)));
     if (!base.some((app) => app.agent === "api")) {
       base.push({ agent: "api", name: agentLabel("api"), supported: true });
     }
     return base;
-  }, [apps, antigravityCanReply]);
+  }, [apps, health]);
   useEffect(() => {
     if (
       (savedAgent === "codex" || savedAgent === "claude") &&
-      (hasAntigravitySessions || hasApiSessions || readyProviderCount > 0) &&
+      (directAgents.size > 0 || readyProviderCount > 0) &&
       apps.some((app) => app.agent === "all")
     ) {
       try {
@@ -1178,7 +1156,7 @@ export default function EverythingChat({
         }
       } catch {}
     }
-  }, [savedAgent, hasAntigravitySessions, hasApiSessions, readyProviderCount, apps]);
+  }, [savedAgent, directAgents.size, readyProviderCount, apps]);
   const picked = apps.find((app) => app.agent === savedAgent) || apps[0];
   // The list follows the app of a chat opened or started, but All stays All:
   // Back from a chat opened there landed on Codex's list. New chat keeps its
@@ -1205,8 +1183,8 @@ export default function EverythingChat({
   };
   const newApp =
     startApps.find((app) => app.agent === newPick) ||
-    (picked.agent === "all" || (picked.agent === "antigravity" && picked.supported && !antigravityCanReply)
-      ? startApps.find((app) => (AGENTS.includes(app.agent as AgentName) || app.agent === "antigravity") && canAnswer(app.agent)) ||
+    (picked.agent === "all" || (picked.supported && !canReplyTo(picked.agent, health))
+      ? startApps.find((app) => app.supported && canAnswer(app.agent)) ||
         (readyProviderCount > 0 ? startApps.find((app) => app.agent === "api") : undefined) ||
         startApps[0] ||
         picked
@@ -1215,10 +1193,8 @@ export default function EverythingChat({
     // The app last picked isn't here (anymore): All when there is one.
     if (health.length && !apps.some((app) => app.agent === savedAgent)) setAgent(apps.some((app) => app.agent === "all") ? "all" : "codex");
   }, [health, apps, savedAgent]);
-  const current: AgentName =
-    picked.agent === "claude" || picked.agent === "antigravity" ? picked.agent : "codex";
-  const newAgent: AgentName =
-    newApp.agent === "claude" || newApp.agent === "antigravity" ? newApp.agent : "codex";
+  const current = picked.agent;
+  const newAgent = newApp.agent as AgentName;
   const [open, setOpen] = useState<AgentSession | null>(null);
   const [sheet, setSheet] = useState<"" | "new" | "review" | "providers">("");
   // A new chat's folder, when one was asked for (a chat's menu on the list).
@@ -1398,7 +1374,7 @@ export default function EverythingChat({
           />
         </div>
       );
-    if (app.agent === "api" || app.agent === "antigravity")
+    if (app.supported && !AGENTS.includes(app.agent as AgentName))
       return (
         <div className="chat-workspace">
           {active && <StrandedMessages peer={peer} sessions={sessions} logos={logos} onChanged={() => void reload()} />}
@@ -1417,9 +1393,8 @@ export default function EverythingChat({
             onAgentChange={setAgent}
             onOpen={openRef}
             onNew={() => {
-              if (app.agent === "api") pickNew("api");
-              else if (app.agent === "antigravity" && antigravityCanReply) pickNew("antigravity");
-              else if (app.agent === "antigravity" && readyProviderCount > 0 && !AGENTS.some((a) => canAnswer(a))) pickNew("api");
+              if (canReplyTo(app.agent, health)) pickNew(app.agent);
+              else setNewPick(null);
               setNewFolder("");
               setSheet("new");
             }}

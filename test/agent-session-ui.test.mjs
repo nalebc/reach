@@ -5294,3 +5294,77 @@ test("a thought is one quiet line until you open it", async () => {
   assert.ok(!dom.document.body.textContent.includes(thought), "it closes again");
   assert.deepEqual(dom.errors, []);
 });
+
+test("Antigravity uses the shared effort, mode, usage and queue controls while replying", async t => {
+  const agent = "antigravity";
+  const chat = `/api/sessions/${agent}/${CLAUDE}`;
+  const session = codexSession({ id: CLAUDE, agent, model: "sample-high", effort: "high", mode: "auto" });
+  const original = routes["/api/sessions/models"];
+  routes["/api/sessions/models"] = () => ({
+    models: [{ id: "sample-high", name: "Sample", efforts: ["low", "high"], variants: { high: "sample-high", low: "sample-low" }, defaultEffort: "high" }],
+    modes: [{ id: "auto", label: "Auto" }, { id: "plan", label: "Plan" }],
+  });
+  routes[chat] = () => ({ session, items: [] });
+  routes[chat + "/live"] = async () => {
+    await settle(50);
+    return { ...idleLive(), status: "running", outbox: ["first", "second"].map(id => ({ id, text: id, images: 0, sendNext: true })) };
+  };
+  let selection;
+  routes[chat + "/model"] = init => {
+    selection = JSON.parse(init.body);
+    Object.assign(session, { model: "sample-low", effort: "low" });
+    return { applied: true, model: session.model, effort: session.effort };
+  };
+  t.after(() => {
+    routes["/api/sessions/models"] = original;
+    for (const suffix of ["", "/live", "/model"]) delete routes[chat + suffix];
+  });
+  await open(session, [{ agent, installed: true, supported: true, canReply: true, signedIn: true,
+    usage: { available: true, windows: [{ id: "short", label: "Sample", usedPercent: 94 }] } }]);
+  await dom.waitFor(() => $(".as-mode") && $(".usage-near") && $(".qm.sortable"));
+  assert.equal($$("button[aria-label='Send next']").length, 2);
+  await click($(".as-model"));
+  await click(await dom.waitFor(() => $(".ms-row")));
+  await click($$(".ms-card[aria-label=Effort] button").find(b => b.textContent.includes("Low")));
+  await dom.waitFor(() => /Sample\s*Low/.test($(".as-model").textContent));
+  assert.deepEqual(selection, { effort: "low" });
+  assert.deepEqual(dom.errors, []);
+});
+
+test("Antigravity out-of-usage shows the shared usage strip and MentionMenu includes Antigravity chats", async t => {
+  const agent = "antigravity";
+  const chat = `/api/sessions/${agent}/${CLAUDE}`;
+  const session = codexSession({ id: CLAUDE, agent, model: "sample-high", effort: "high", mode: "auto" });
+  const otherAg = codexSession({ id: "33333333-4444-4555-8666-777777777777", agent, title: "Gemini Notes", cwd: "" });
+  const original = routes["/api/sessions/models"];
+  routes["/api/sessions/models"] = () => ({ models: [], modes: [{ id: "auto", label: "Auto" }] });
+  routes[chat] = () => ({ session, items: [] });
+  routes[chat + "/live"] = async () => {
+    await settle(50);
+    return idleLive();
+  };
+  routes[chat + "/files"] = () => ({ files: [] });
+  t.after(() => {
+    routes["/api/sessions/models"] = original;
+    for (const suffix of ["", "/live", "/files"]) delete routes[chat + suffix];
+  });
+  const view = await mount(React.createElement(AgentSessionView, {
+    peer,
+    session,
+    siblings: [],
+    everyone: [session, otherAg],
+    health: [
+      { agent, installed: true, supported: true, canReply: true, signedIn: true, usable: false, resetsAt: Date.UTC(2030, 0, 1, 5, 0, 0) },
+      { agent: "codex", installed: true, supported: true, canReply: true, signedIn: true, usable: true },
+    ],
+    onSelect() {},
+    onBack() {},
+  }));
+  t.after(() => view.unmount());
+  await dom.waitFor(() => $(".usage-strip"));
+  assert.match($(".usage-strip-text").getAttribute("aria-label") || "", /Out of Antigravity usage/);
+  await typeInto($("textarea"), "@Gem");
+  await dom.waitFor(() => $(".as-mentions"));
+  assert.match($(".as-mentions").textContent, /Gemini Notes/);
+  assert.deepEqual(dom.errors, []);
+});

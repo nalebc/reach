@@ -1,5 +1,6 @@
-import { agentRequestTimeout } from "../server/agent-transport.mjs";
-import type { Peer } from "./api";
+import { keyTransaction } from "./key-transaction";
+import { abortable, abortReason } from "./abortable";
+import { composedSignal, requestTimeoutMs, type Peer } from "./api";
 import { privateGatewayRoute, type PrivateGatewayRoute } from "./private-gateway";
 import { nativeBrowserFetch } from "./native-browser";
 
@@ -51,67 +52,36 @@ export type FunnelKeys = {
 // The private key is a structured-cloned, non-extractable CryptoKey. Neither a
 // token nor this tab's lookup ID alone can authorize another browser.
 export function browserFunnelKeys(): FunnelKeys {
-  const db = () =>
-    new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("reach-funnel-agent", 1);
-      opening.onupgradeneeded = () => opening.result.createObjectStore("keys");
-      opening.onsuccess = () => {
-        const database = opening.result;
-        const cleanup = database.transaction("keys", "readwrite");
-        const cursor = cleanup.objectStore("keys").openCursor();
+  // One bounded transaction. A suspended tab may never receive an open
+  // or cursor event. Do not start a late write once the caller has retried.
+  async function transact<T>(action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    try {
+      return await keyTransaction("reach-funnel-agent", "keys", 3000, store => {
+        const request = action(store);
+        const cursor = store.openCursor();
         cursor.onsuccess = () => {
           const item = cursor.result;
           if (!item) return;
-          if (
-            !Number.isFinite(item.value?.expiresAt) ||
-            item.value.expiresAt <= Date.now()
-          )
-            item.delete();
+          const until = item.value?.expiresAt;
+          if (!Number.isFinite(until) || until <= Date.now()) item.delete();
           item.continue();
         };
-        cleanup.oncomplete = () => resolve(database);
-        cleanup.onerror = cleanup.onabort = () => {
-          database.close();
-          reject(storageError());
-        };
-      };
-      opening.onerror = () => reject(storageError());
-      opening.onblocked = () => reject(storageError());
-    });
-  async function transact<T>(
-    mode: IDBTransactionMode,
-    action: (store: IDBObjectStore) => IDBRequest<T>,
-  ): Promise<T> {
-    const database = await db();
-    try {
-      return await new Promise<T>((resolve, reject) => {
-        const transaction = database.transaction("keys", mode);
-        const request = action(transaction.objectStore("keys"));
-        transaction.oncomplete = () => resolve(request.result);
-        transaction.onerror = transaction.onabort = () =>
-          reject(storageError());
+        return () => request.result;
       });
-    } finally {
-      database.close();
+    } catch {
+      throw storageError();
     }
   }
   return {
     async read(id) {
-      const value = await transact("readonly", (store) => store.get(id));
-      if (!value) return;
-      if (value.expiresAt <= Date.now()) {
-        await this.remove(id);
-        return;
-      }
-      return value.keys;
+      const value = await transact(store => store.get(id));
+      if (Number.isFinite(value?.expiresAt) && value.expiresAt > Date.now()) return value.keys;
     },
     async write(id, keys, expiresAt) {
-      await transact("readwrite", (store) =>
-        store.put({ keys, expiresAt }, id),
-      );
+      await transact(store => store.put({ keys, expiresAt }, id));
     },
     async remove(id) {
-      await transact("readwrite", (store) => store.delete(id));
+      await transact(store => store.delete(id));
     },
   };
 }
@@ -301,6 +271,7 @@ export function createFunnelAgent(dependencies: {
         new TextEncoder().encode(JSON.stringify({ crv: "P-256", kty: "EC", x: publicKey.x, y: publicKey.y })),
       ),
     );
+    if (signal?.aborted) throw abortReason(signal);
     const response = await dependencies.fetch(`${endpoint}/agent-gateway`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Reach-Key": thumbprint },
@@ -485,7 +456,7 @@ export function createFunnelAgent(dependencies: {
     // Always access shares its key and storage across tabs. Serialize renewal
     // across tabs too, then reread what the previous tab saved.
     reconnecting ||= (dependencies.locks
-      ? dependencies.locks.request(`reach-agent:${state.id}`, recover)
+      ? dependencies.locks.request(`reach-agent:${state.id}`, { signal: AbortSignal.timeout(35000) }, recover)
       : recover()).finally(() => {
       reconnecting = null;
     });
@@ -511,15 +482,19 @@ export function createFunnelAgent(dependencies: {
     });
   };
   async function request(peer: Peer, path: string, init: RequestInit = {}) {
-    // Mid-reconnect the session is being replaced: wait for the new one.
-    if (reconnecting) await reconnecting.catch(() => {});
+    // Count cross-tab lock acquisition and renewal against this action's
+    // deadline. Leaving a view cancels its wait, never another tab's renewal.
+    const method = (init.method || "GET").toUpperCase();
+    const signal = composedSignal(init.signal, requestTimeoutMs(path, method));
+    if (signal.aborted) throw abortReason(signal);
+    if (reconnecting) await abortable(reconnecting.catch(() => {}), signal);
     if (dependencies.locks)
-      await dependencies.locks.request(`reach-agent:${peer.sessionId}`, () => {});
+      await dependencies.locks.request(`reach-agent:${peer.sessionId}`, { signal }, () => {});
     let state = read();
     if (state && state.id === peer.sessionId && peer.url === origin &&
         !state.session && state.approved && state.receipt) {
       try {
-        state = await reconnect(state, peer.token);
+        state = await abortable(reconnect(state, peer.token), signal);
       } catch (error) {
         return notRunResponse(error);
       }
@@ -537,7 +512,6 @@ export function createFunnelAgent(dependencies: {
       ), { retryable: false });
     if (!/^\/api\//.test(path) || /[\\#]/.test(path))
       throw Error("This request is outside the shared workspace.");
-    const method = (init.method || "GET").toUpperCase();
     if (!["GET", "POST", "DELETE"].includes(method))
       throw Error("This action is unavailable in the shared workspace.");
     const body =
@@ -551,11 +525,11 @@ export function createFunnelAgent(dependencies: {
         "This request format is unavailable in the shared workspace.",
       );
     const send = (current: FunnelState) =>
-      signed(
+      abortable(signed(
         current,
         { operation: "request", token: current.session!.peer.token, method, path, body },
-        init.signal || AbortSignal.timeout(agentRequestTimeout(path, method)),
-      );
+        signal,
+      ), signal);
     let current = state;
     let response = await send(current);
     // Refused before it ran (its token replaced, Reach restarted, the owner
@@ -563,7 +537,7 @@ export function createFunnelAgent(dependencies: {
     if (response.status === 401 && response.headers.get("Reach-Not-Run") === "1" && !init.signal?.aborted) {
       let next: FunnelState;
       try {
-        next = await reconnect(current, current.session!.peer.token);
+        next = await abortable(reconnect(current, current.session!.peer.token), signal);
       } catch (error) {
         // Only the original, refused action is known not to have run. Keep a
         // renewal outage retryable, and preserve an actual refusal's status.

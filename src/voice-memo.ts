@@ -2,6 +2,8 @@
 // format (Safari: MP4, Chrome: WebM); the Mac reads WAV everywhere, so the
 // memo is decoded here and sent as 16 kHz mono WAV, which speech models
 // take as is. If decoding fails, the recording goes as recorded.
+import { abortable } from "./abortable";
+import { requestDeadline } from "./request-deadline";
 import { useEffect, useRef, useState } from "react";
 
 export const MAX_SECONDS = 5 * 60;
@@ -39,21 +41,25 @@ export function wavFrom(samples: Float32Array, rate: number) {
 async function toWav(recording: Blob): Promise<Blob> {
   const Context = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context || typeof OfflineAudioContext === "undefined") return recording;
-  const context = new Context();
+  const limit = requestDeadline(new AbortController().signal, 15000);
+  let context: AudioContext | undefined;
   try {
-    const decoded = await context.decodeAudioData(await recording.arrayBuffer());
+    context = new Context();
+    const bytes = await abortable(recording.arrayBuffer(), limit.signal);
+    const decoded = await abortable(context.decodeAudioData(bytes), limit.signal);
     const rate = 16000;
     const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate);
     const source = offline.createBufferSource();
     source.buffer = decoded;
     source.connect(offline.destination);
     source.start();
-    const rendered = await offline.startRendering();
+    const rendered = await abortable(offline.startRendering(), limit.signal);
     return wavFrom(rendered.getChannelData(0), rate);
   } catch {
     return recording;
   } finally {
-    void context.close().catch(() => {});
+    limit.dispose();
+    void context?.close().catch(() => {});
   }
 }
 
@@ -69,11 +75,30 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
   const pending = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const stopping = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const release = () => {
+    clearTimeout(stopping.current);
+    stopping.current = undefined;
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
     recorder.current?.stream.getTracks().forEach((t) => t.stop());
     recorder.current = null;
+  };
+  const stop = () => {
+    const rec = recorder.current;
+    if (!rec || stopping.current !== undefined) return;
+    // A suspended browser can move to inactive without delivering onstop.
+    // Retire the old handler before another memo can take its place.
+    const abandon = () => {
+      if (recorder.current !== rec) return;
+      rec.onstop = rec.ondataavailable = null;
+      release();
+      pending.current = false;
+      setState("idle");
+      if (keep.current) onProblem("The recording didn't finish. Try recording again.");
+    };
+    stopping.current = setTimeout(abandon, 5000);
+    try { if (rec.state !== "inactive") rec.stop(); } catch { abandon(); }
   };
   // Leaving the chat stops the microphone; nothing is sent.
   useEffect(
@@ -83,7 +108,7 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
         generation.current++;
         pending.current = false;
         keep.current = false;
-        if (recorder.current?.state === "recording") recorder.current.stop();
+        stop();
         release();
       };
     },
@@ -94,11 +119,18 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
     if (state !== "idle" || pending.current) return;
     if (!canRecord()) return onProblem("This browser can't record. Use your keyboard's dictation instead.");
     pending.current = true;
-    const attempt = generation.current;
+    const attempt = ++generation.current;
     const current = () => generation.current === attempt;
     let stream: MediaStream;
+    const limit = requestDeadline(new AbortController().signal, 30000);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const permission = navigator.mediaDevices.getUserMedia({ audio: true });
+      // getUserMedia cannot be cancelled. Release a grant that arrives
+      // after we gave up, even if a later tap has already succeeded.
+      void permission.then(late => {
+        if (limit.signal.aborted) late.getTracks().forEach(t => t.stop());
+      }, () => {});
+      stream = await abortable(permission, limit.signal);
     } catch (e) {
       if (!current()) return;
       pending.current = false;
@@ -110,6 +142,8 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
             ? "No microphone was found."
             : "The microphone couldn't start. Use your keyboard's dictation instead.",
       );
+    } finally {
+      limit.dispose();
     }
     if (!current()) {
       stream.getTracks().forEach((t) => t.stop());
@@ -155,7 +189,7 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
     timer.current = setInterval(() => {
       const s = Math.floor((Date.now() - began) / 1000);
       setSeconds(s);
-      if (s >= MAX_SECONDS && rec.state === "recording") rec.stop();
+      if (s >= MAX_SECONDS || rec.state === "inactive") stop();
     }, 250);
     try {
       rec.start(1000);
@@ -167,9 +201,6 @@ export function useVoiceMemo(onMemo: (memo: Blob) => Promise<void>, onProblem: (
       setState("idle");
       onProblem("The microphone couldn't start recording. Try again, or use your keyboard's dictation.");
     }
-  };
-  const stop = () => {
-    if (recorder.current?.state === "recording") recorder.current.stop();
   };
   const cancel = () => {
     keep.current = false;

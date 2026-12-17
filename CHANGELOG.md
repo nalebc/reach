@@ -8,6 +8,26 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.7] — 2026-12-17
+
+- Chat and terminal actions can finish waiting when a suspended browser ignores cancellation. Oversized file warnings no longer wait for download cleanup.
+- Invited sessions can retry when the browser's key store stops answering. App icons still load from the computer during a storage outage. Late notification lookups cannot send an old decision.
+- Voice memos release the microphone when recording stops responding. If audio conversion stalls, Reach keeps the original recording.
+- Notification setup releases its switch when the browser stops responding. A late worker activation cannot repeat a subscription after you retry.
+- Unified direct chat providers (Antigravity / Gemini and API/Local models) onto a shared adapter and durable turn-queue layer so queuing, reordering, editing, model/effort selection, modes, file mentions, and usage reporting behave consistently across all providers.
+- Antigravity (Gemini) chats now apply effort changes immediately to queued and upcoming turns, persist model/effort/mode/archive preferences across restarts, report account usage windows and exhausted-quota alerts, and support `@` file search, chat mentions, renaming, and deleting.
+- When a sandboxed Mac Tailscale build refuses Unix sockets, Reach offers private QR pairing in the same terminal. This requires Tailscale on the phone. Use `reach --phone-app` to choose it directly. Browser-only access and invites require a compatible host.
+- Home keeps the current terminal list through an interrupted refresh. Terminal previews check quiet connections when you return. Sound can retry a failed download, and Files respects Finder’s hidden flag at the drive root.
+- The optional native iOS shell detects a hidden workspace after sleep. This change requires a new iOS build. Web startup offers a retry for stalled secure connection downloads and Face ID setup.
+- If a restored page loses its reload button or a web view ignores navigation, Reach can show the button again and retry after checking the connection. Late audio packets are ignored after sound stops.
+- Chat file suggestions stay in the chat folder and share a scan while you type. A delayed chat list no longer replaces a newer refresh.
+- Creating an invite works in browsers with secure randomness but no randomUUID. Reach reports when it cannot confirm cancellation on every computer. A frozen browser tab can no longer hold other tabs’ invited actions indefinitely.
+- Requests with a cancellation signal keep their timeout on both direct and Funnel links, and stale pre-sleep chat reads, live polls, and desktop terminal waits abort immediately on resume.
+- Presence and terminal WebSockets pause reconnect churn while hidden and proactively verify open sockets with a ping/pong probe on foreground return instead of waiting for stale connections to time out; live screen and screen-sound server sockets also reap unresponsive connections with a heartbeat.
+- Missing hashed `/assets/*` chunks after an update now return `404` (`Cache-Control: no-store`) instead of falling through to `index.html`, deleted `.br`/`.gz` variants cleanly fall back to uncompressed assets, and the main workspace never renders blank while waiting on device state.
+- Returning from a suppressed reload or bfcache restore resets the navigation reload latch so Back swipes keep working.
+- Browser Tailnet recovery now wakes and awaits a retained standby node after an initial startup timeout, drops dead idle HTTP pool connections on wake, and cancels stuck WebSocket dials cleanly; private Tailscale Serve ingress matches the 100s keep-alive timeout to avoid idle close races.
+
 ## [0.6.6] — 2026-12-16
 
 - Restore the Reach 0.6.4 Graphite interface, navigation, Home, and Chats layout while keeping the Vite 8.3.7 security update and immediate reload after explicit updates.

@@ -34,3 +34,13 @@ test("the 80 most recently shown pictures are kept; the oldest is fetched again"
   await sessionImage(peer, chat, "item0", 0);
   assert.equal(fetched, 82, "the oldest was let go and is fetched again");
 });
+
+test("a different grant cannot reuse a previous chat image at the same address", async () => {
+  const peer = { id: "mac", name: "Mac", url: "https://mac.test", token: "first" };
+  const chat = { agent: "claude", id: "c2" };
+  globalThis.fetch = dom.window.fetch = async (_, init) =>
+    new Headers(init.headers).get("Authorization") === "Bearer first"
+      ? new Response(new Blob(["png"])) : new Response(null, { status: 403 });
+  await sessionImage(peer, chat, "same", 0);
+  await assert.rejects(sessionImage({ ...peer, token: "replacement" }, chat, "same", 0), /isn't available/);
+});

@@ -155,6 +155,7 @@ export type AgentHealth = {
   // What Reach saved this agent, in input tokens (server/savings.mjs).
   savings?: { tokens: number; kinds: Record<string, { tokens: number; count: number }> };
   supported?: boolean;
+  canReply?: boolean;
   installed: boolean;
   signedIn: boolean;
   usable?: boolean;
@@ -239,6 +240,8 @@ export type OutboxMessage = {
   via?: "app";
   // Send now pressed, or being handed over right now.
   sending?: boolean;
+  paused?: boolean;
+  sendNext?: boolean;
   // In Claude Code's own queue: nothing can change it from here.
   held?: boolean;
   // Only the phone's copy (sent while the agent worked, in no queue Reach
@@ -252,6 +255,8 @@ export type AgentModel = {
   name: string;
   description?: string;
   efforts: string[];
+  variants?: Record<string, string>;
+  providerName?: string;
   // The agent's own words for each effort (Codex: "Extra high reasoning depth…").
   effortNotes?: Record<string, string>;
   defaultEffort: string | null;
@@ -296,6 +301,15 @@ export type AgentMode = { id: string; label: string; note?: string; switchable?:
 // Claude model that doesn't take it.
 export const modesFor = (modes: AgentMode[], model?: AgentModel | null) =>
   modes.filter((m) => !(m.id === "auto" && model && model.autoMode === false));
+
+// An installed transcript reader can be browsed without a working runner.
+// Native hosts and configured API connections have their own setup screens.
+export function canReplyTo(agent: string, health: AgentHealth[]) {
+  const host = health.find(h => h.agent === agent);
+  if (host?.canReply === false) return false;
+  return agent === "api" || agent === "claude" || agent === "codex" ||
+    !!(host?.installed && host.supported);
+}
 
 export const agentLabel = (agent: string) =>
   ({ codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", cursor: "Cursor", api: "API & Local", all: "All" })[agent] || agent;
@@ -405,7 +419,12 @@ const MODES: Record<AgentName, Record<string, string>> = {
     bypassPermissions: "Bypass permissions",
     dontAsk: "Don't ask",
   },
-  antigravity: {},
+  antigravity: {
+    auto: "Auto",
+    default: "Auto",
+    "accept-edits": "Accept edits",
+    plan: "Plan",
+  },
   api: {},
 };
 export const modeLabel = (agent: AgentName, mode?: string | null) =>
@@ -535,23 +554,38 @@ export function useAgentSessions(peer: Peer | null, everyMs = 4000, revision?: s
   const failures = useRef(0);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const again = useRef<() => void>(() => {});
+  // A refresh and a revision push can overlap. Only move forward, even
+  // when a suspended transport delivers an old response after cancellation.
+  const listSerial = useRef(0);
+  const appliedList = useRef(0);
+  const listRequest = useRef<{ controller: AbortController; at: number } | null>(null);
   // fresh: built anew, not the Mac's kept list (Refresh, after an action).
-  const load = useCallback(async (fresh = false) => {
+  const load = useCallback(async (fresh = false, abortStale = false) => {
     if (!peer || document.hidden) return;
+    if (abortStale && listRequest.current && Date.now() - listRequest.current.at >= 1500) {
+      listRequest.current.controller.abort();
+      listRequest.current = null;
+    }
     const mine = run.current;
+    const controller = new AbortController();
+    const serial = ++listSerial.current;
+    const obsolete = () => controller.signal.aborted || mine !== run.current || serial < appliedList.current;
+    const currentReq = { controller, at: Date.now() };
+    listRequest.current = currentReq;
     const ask = (since: string) => {
       const query = [since && `known=${since}`, fresh && "fresh=1"].filter(Boolean).join("&");
-      return request<{ unchanged: true; version: string } | SessionList>(peer, `/api/sessions${query ? `?${query}` : ""}`);
+      return request<{ unchanged: true; version: string } | SessionList>(peer, `/api/sessions${query ? `?${query}` : ""}`, { signal: controller.signal });
     };
     try {
       let r = await ask(known.current);
-      if (mine !== run.current) return;
+      if (obsolete()) return;
       // "Unchanged", yet no list here to keep: ask for the whole of it.
       if ("unchanged" in r && !held.current) {
         known.current = "";
         r = await ask("");
-        if (mine !== run.current) return;
+        if (obsolete()) return;
       }
+      appliedList.current = serial;
       failures.current = 0;
       clearTimeout(retry.current);
       setFailure("");
@@ -566,11 +600,13 @@ export function useAgentSessions(peer: Peer | null, everyMs = 4000, revision?: s
       setTeams(r.teams || []);
       setWorkflows(r.workflows || []);
     } catch (e) {
-      if (mine !== run.current) return;
+      if (obsolete()) return;
       failures.current++;
       if (failures.current > 1) setFailure((e as Error).message);
       clearTimeout(retry.current);
       retry.current = setTimeout(() => again.current(), Math.min(8000, 1000 * 2 ** (failures.current - 1)));
+    } finally {
+      if (listRequest.current === currentReq) listRequest.current = null;
     }
   }, [key]);
   again.current = () => void load();
@@ -589,35 +625,51 @@ export function useAgentSessions(peer: Peer | null, everyMs = 4000, revision?: s
     clearTimeout(retry.current);
     if (!peer) return;
     void load();
-    const visible = () => !document.hidden && void load();
-    const stopResume = onAppResume(() => void load());
-    // The phone's network back: asked at once.
-    window.addEventListener("online", visible);
-    // Sign-in and usage change rarely; check on open and every minute.
+    // Sign-in and usage change rarely; check on open and every minute while visible.
     let lastHealth = "";
+    let lastHealthAt = 0;
     let healthActive = true;
-    const checkHealth = (fresh = false) =>
-      request<{ agents: AgentHealth[]; teams?: false }>(peer, `/api/sessions/health${fresh ? "?fresh=1" : ""}`)
+    let healthRead: AbortController | undefined;
+    const checkHealth = (fresh = false) => {
+      if (!fresh && document.hidden) return Promise.resolve();
+      lastHealthAt = Date.now();
+      healthRead?.abort();
+      const controller = new AbortController();
+      healthRead = controller;
+      return request<{ agents: AgentHealth[]; teams?: false }>(peer, `/api/sessions/health${fresh ? "?fresh=1" : ""}`, { signal: controller.signal })
         .then((r) => {
-          if (healthActive) setTeamsReady(r.teams !== false);
+          if (!healthActive || controller.signal.aborted) return;
+          setTeamsReady(r.teams !== false);
           const next = JSON.stringify(r.agents);
-          if (healthActive && next !== lastHealth) {
+          if (next !== lastHealth) {
             lastHealth = next;
             setHealth(r.agents);
           }
-          if (healthActive) setHealthChecked(true);
+          setHealthChecked(true);
         })
-        .catch(() => healthActive && setHealthChecked(true));
+        .catch(() => healthActive && !controller.signal.aborted && setHealthChecked(true));
+    };
+    const resumeLoad = () => {
+      if (document.hidden) return;
+      void load(false, true);
+      if (Date.now() - lastHealthAt >= 60000) void checkHealth();
+    };
+    const stopResume = onAppResume(() => resumeLoad());
+    // The phone's network back: asked at once.
+    window.addEventListener("online", resumeLoad);
     recheck.current = () => void checkHealth(true);
     void checkHealth();
-    const healthTimer = setInterval(checkHealth, 60000);
+    const healthTimer = setInterval(() => void checkHealth(), 60000);
     return () => {
       run.current++;
+      listRequest.current?.controller.abort();
+      listRequest.current = null;
       healthActive = false;
+      healthRead?.abort();
       clearInterval(healthTimer);
       clearTimeout(retry.current);
       stopResume();
-      window.removeEventListener("online", visible);
+      window.removeEventListener("online", resumeLoad);
     };
   }, [load, everyMs]);
   // The Mac says when the list changes (revision, on its live connection):
@@ -648,13 +700,18 @@ export function readSession(
   s: { agent: AgentName; id: string },
   before?: string | null,
   known?: string,
+  signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({
     limit: "150",
     ...(before ? { before } : {}),
     ...(known && !before ? { known } : {}),
   });
-  return request<SessionPage | { unchanged: true; version: string }>(peer, `${sessionPath(s)}?${query}`);
+  return request<SessionPage | { unchanged: true; version: string }>(
+    peer,
+    `${sessionPath(s)}?${query}`,
+    signal ? { signal } : undefined,
+  );
 }
 
 export const openInApp = (peer: Peer, s: { agent: AgentName; id: string }) =>
@@ -716,7 +773,7 @@ export const setAgentMode = (peer: Peer, s: { agent: AgentName; id: string }, mo
   post<{ mode: string; applied: boolean; next?: "request" }>(peer, `${sessionPath(s)}/mode`, { mode });
 export const setAgentModel = (peer: Peer, s: { agent: AgentName; id: string }, choice: { model?: string; effort?: string; speed?: string }) =>
   // `status`/`message`: the Mac's own word on a change it didn't make now.
-  post<{ model: string; effort?: string; applied: boolean; status?: string; message?: string; queued?: boolean }>(peer, `${sessionPath(s)}/model`, choice);
+  post<{ model: string; effort?: string; session?: AgentSession; applied: boolean; status?: string; message?: string; queued?: boolean }>(peer, `${sessionPath(s)}/model`, choice);
 export const sendMessage = (peer: Peer, s: { agent: AgentName; id: string }, body: Outgoing) =>
   post<{ turnId?: string; steered?: boolean; queued?: boolean; delivered?: boolean; messageId?: string; waitingId?: string }>(
     peer,
@@ -738,7 +795,7 @@ export const openMacSetting = (peer: Peer, id: string) =>
 const pictures = new Map<string, Promise<string>>();
 const KEPT_PICTURES = 80;
 export function sessionImage(peer: Peer, s: { agent: AgentName; id: string }, item: string, n: number) {
-  const key = `${peer.url}|${s.agent}|${s.id}|${item}|${n}`;
+  const key = JSON.stringify([peer.url, peer.token, s.agent, s.id, item, n]);
   let found = pictures.get(key);
   if (found) {
     // Most recently shown last.
@@ -754,13 +811,14 @@ export function sessionImage(peer: Peer, s: { agent: AgentName; id: string }, it
     found = fetch(`${peer.url}${sessionPath(s)}/images/${encodeURIComponent(item)}/${n}`, {
       headers: { Authorization: `Bearer ${peer.token}` },
       redirect: "error",
+      signal: AbortSignal.timeout(30000),
     })
       .then((r) => {
         if (!r.ok) throw Error("That picture isn't available.");
         return r.blob();
       })
       .then((blob) => URL.createObjectURL(blob));
-    found.catch(() => pictures.delete(key));
+    found.catch(() => { if (pictures.get(key) === found) pictures.delete(key); });
     pictures.set(key, found);
   }
   return found;
@@ -968,16 +1026,42 @@ export function useSessionLive(peer: Peer, s: { agent: AgentName; id: string } |
     let failures = 0;
     let activePoll: AbortController | null = null;
     let wakeBackoff: (() => void) | null = null;
+    let wakeHidden: (() => void) | null = null;
+    const waitVisible = () => {
+      if (!document.hidden || controller.signal.aborted) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const done = () => {
+          if (document.hidden && !controller.signal.aborted) return;
+          wakeHidden = null;
+          resolve();
+        };
+        wakeHidden = done;
+      });
+    };
     const kickLive = (abortInFlight: boolean) => {
+      if (document.hidden) return;
       failures = 0;
+      wakeHidden?.();
       if (abortInFlight) activePoll?.abort();
       wakeBackoff?.();
     };
+    const onVisibility = () => {
+      if (document.hidden) {
+        activePoll?.abort();
+      } else {
+        kickLive(true);
+      }
+    };
     const stopResume = onAppResume((suspended) => kickLive(suspended));
     const onOnline = () => kickLive(true);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onOnline);
     void (async () => {
       while (!controller.signal.aborted) {
+        if (document.hidden) {
+          await waitVisible();
+          if (controller.signal.aborted) return;
+        }
         const poll = new AbortController();
         activePoll = poll;
         const onOuterAbort = () => poll.abort();
@@ -1020,9 +1104,11 @@ export function useSessionLive(peer: Peer, s: { agent: AgentName; id: string } |
     })();
     return () => {
       stopResume();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
-      wakeBackoff?.();
       controller.abort();
+      wakeHidden?.();
+      wakeBackoff?.();
     };
   }, [key, poke]);
   return { view, seenAt, refresh: () => setPoke((n) => n + 1) };

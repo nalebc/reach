@@ -107,3 +107,77 @@ test('a recorder that cannot start releases its stream and allows a fresh attemp
   assert.equal(second.track.stops, 1);
   assert.deepEqual(f.memos, []);
 });
+
+function fastDeadlines(t) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) =>
+    real(fn, [5000, 15000, 30000].includes(ms) ? 10 : ms, ...args));
+}
+
+test('a microphone prompt lost during sleep releases the next tap and retires a late grant', async t => {
+  const f = await fixture(t);
+  fastDeadlines(t);
+  const first = f.api().start();
+  await settle(80);
+  const second = f.api().start();
+  assert.equal(f.permissions.length, 2);
+  const old = f.stream(), current = f.stream();
+  f.permissions[1].resolve(current);
+  f.permissions[0].resolve(old);
+  await Promise.all([first, second]);
+  assert.equal(old.track.stops, 1);
+  assert.equal(current.track.stops, 0);
+  assert.equal(f.recorders.length, 1);
+  f.api().cancel();
+  await f.recorders[0].finished;
+  assert.equal(current.track.stops, 1);
+  assert.equal(f.memos.length, 0);
+});
+
+test('a missing recorder stop event releases the microphone and never submits late audio', async t => {
+  const f = await fixture(t);
+  fastDeadlines(t);
+  const starting = f.api().start();
+  const stream = f.stream();
+  f.permissions[0].resolve(stream);
+  await starting;
+  const rec = f.recorders[0], finish = rec.stop.bind(rec);
+  rec.stop = () => { rec.state = 'inactive'; };
+  f.api().stop();
+  await settle(80);
+  assert.equal(stream.track.stops, 1);
+  assert.equal(f.api().state, 'idle');
+  finish();
+  await rec.finished;
+  assert.equal(f.memos.length, 0);
+  assert.equal(f.problems.length, 1);
+});
+
+test('stalled audio decoding falls back to the original memo exactly once', async t => {
+  const f = await fixture(t);
+  fastDeadlines(t);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext');
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, 'OfflineAudioContext', saved);
+    else delete globalThis.OfflineAudioContext;
+  });
+  const decoded = deferred();
+  let closes = 0;
+  f.dom.window.AudioContext = class {
+    decodeAudioData() { return decoded.promise; }
+    async close() { closes++; }
+  };
+  globalThis.OfflineAudioContext = class {};
+  const starting = f.api().start();
+  f.permissions[0].resolve(f.stream());
+  await starting;
+  f.api().stop();
+  await settle(90);
+  const count = f.memos.length;
+  decoded.resolve({ duration: 2 });
+  await f.recorders[0].finished;
+  assert.equal(count, 1);
+  assert.equal(f.memos.length, 1);
+  assert.equal(f.memos[0].type, 'audio/webm');
+  assert.equal(closes, 1);
+});

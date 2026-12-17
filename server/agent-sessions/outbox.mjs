@@ -17,7 +17,7 @@ const valid = (m) =>
 
 const RESTARTED = "Reach restarted during delivery. Check the conversation before sending again; automatic retry is paused.";
 
-export function createOutbox({ file = null } = {}) {
+export function createOutbox({ file = null, validSession = (id) => UUID.test(id) } = {}) {
   // session id -> messages, oldest first
   const queues = new Map();
   try {
@@ -33,7 +33,7 @@ export function createOutbox({ file = null } = {}) {
         message.restarted = true;
         message.error = RESTARTED;
       }
-      if (UUID.test(id) && kept.length) queues.set(id, kept);
+      if (validSession(id) && kept.length) queues.set(id, kept);
     }
   } catch {
     /* nothing waiting */

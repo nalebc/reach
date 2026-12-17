@@ -39,6 +39,8 @@ export function usageLimited(agent, item) {
       item?.detail === "billing_error" ||
       /hit your [\w' ]{0,30}limit|usage limit|out of (extra )?usage|usage credits|spend limit|credit balance/i.test(text)
     );
+  if (agent === "antigravity")
+    return /quota|usage limit|rate limit|limit reached|exhausted/i.test(text);
   return false;
 }
 

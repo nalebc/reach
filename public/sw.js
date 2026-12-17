@@ -426,7 +426,7 @@ self.addEventListener("fetch", event => {
   // document arrived. Bound the whole navigation, including cache reads and
   // the HTML body, before handing it to the browser's Home Screen web view.
   // Only owner navigation GETs retry; API calls and actions never enter here.
-  const controller = navigation ? new AbortController() : null;
+  const controller = new AbortController();
   const reconnect = () => {
     // Refreshing a URL with a fragment can become a same-document jump.
     // Change only the update marker so retries fetch a document while keeping
@@ -439,16 +439,8 @@ self.addEventListener("fetch", event => {
     return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5;url=${href}"><title>Reconnecting to Reach</title></head><body style="margin:0;padding:32px;background:#111816;color:#edf2ee;font:18px/1.5 system-ui"><h1>Reconnecting to Reach…</h1><p>Your connection changed. Reach will retry automatically at this same link.</p><p>Keep your computer online with Reach and Tailscale running.</p><a href="${href}" style="color:#b9efd8">Try again now</a></body></html>`, { status: 503, headers });
   };
   const network = async () => {
-    if (!navigation) {
-      const assetController = new AbortController();
-      const assetTimer = setTimeout(() => assetController.abort(), 10000);
-      try {
-        return await fetch(request, { signal: assetController.signal });
-      } finally {
-        clearTimeout(assetTimer);
-      }
-    }
     const response = await fetch(request, { signal: controller.signal });
+    if (!navigation) return response;
     if (response.type === "opaqueredirect") return response;
     if (response.status >= 500 || [408, 429].includes(response.status)) {
       controller.abort();
@@ -508,10 +500,37 @@ self.addEventListener("fetch", event => {
     } catch { /* Incomplete/evicted code never supplies API or workspace data. */ }
     return network();
   };
-  if (!navigation) return event.respondWith(serve());
+  // CacheStorage can stall too. Bound selection and headers, then bound
+  // each read separately. A healthy slow WASM download can keep streaming
+  // without buffering a second copy or timing out on total elapsed time.
+  const failure = () => navigation ? reconnect() : Response.error();
   let timer;
   const deadline = new Promise(resolve => {
-    timer = setTimeout(() => { controller.abort(); resolve(reconnect()); }, 10000);
+    timer = setTimeout(() => { controller.abort(); resolve(failure()); }, 10000);
   });
-  event.respondWith(Promise.race([serve().catch(() => reconnect()), deadline]).finally(() => clearTimeout(timer)));
+  const answer = Promise.race([serve().catch(failure), deadline]).finally(() => clearTimeout(timer));
+  if (navigation) return event.respondWith(answer);
+  event.respondWith(answer.then(response => {
+    if (!response.ok || !response.body || response.redirected) return response;
+    const reader = response.body.getReader();
+    const body = new ReadableStream({
+      async pull(stream) {
+        const idle = setTimeout(() => {
+          stream.error(Error("Reach asset download stalled"));
+          controller.abort();
+          void reader.cancel().catch(() => {});
+        }, 10000);
+        try {
+          const chunk = await reader.read();
+          if (chunk.done) stream.close();
+          else stream.enqueue(chunk.value);
+        } finally { clearTimeout(idle); }
+      },
+      cancel() {
+        controller.abort();
+        return reader.cancel();
+      },
+    });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  }));
 });

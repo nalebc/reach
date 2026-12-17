@@ -23,7 +23,16 @@ export async function takeNotificationIntent(
   id: string,
 ): Promise<NotificationIntent | null> {
   if (!/^[a-f0-9-]{36}$/.test(id) || !navigator.serviceWorker) return null;
-  const registration = await navigator.serviceWorker.getRegistration();
+  // Only act on a timely lookup. A late worker must not consume an old
+  // decision after the user has returned to the app.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let registration: ServiceWorkerRegistration | undefined;
+  try {
+    registration = await Promise.race([
+      navigator.serviceWorker.getRegistration(),
+      new Promise<undefined>(resolve => { timer = setTimeout(resolve, 5000); }),
+    ]);
+  } finally { clearTimeout(timer); }
   const worker = registration?.active;
   if (!worker) return null;
   return new Promise((resolve) => {

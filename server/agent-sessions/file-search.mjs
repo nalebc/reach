@@ -53,9 +53,18 @@ async function walk(root, limit = 20000) {
 
 export function createFileSearch({ run = exec, now = Date.now, keepMs = 30000 } = {}) {
   const lists = new Map(); // folder -> { at, files }
+  const pending = new Map();
   async function filesIn(cwd) {
     const kept = lists.get(cwd);
     if (kept && now() - kept.at < keepMs) return kept.files;
+    // A phone can type several letters before the first scan returns.
+    // Reuse its file list, then score it independently for each query.
+    if (pending.has(cwd)) return pending.get(cwd);
+    const task = collect(cwd).finally(() => pending.delete(cwd));
+    pending.set(cwd, task);
+    return task;
+  }
+  async function collect(cwd) {
     let files;
     try {
       const { stdout } = await run("git", ["-C", cwd, "ls-files", "-co", "--exclude-standard"], { timeout: 5000, maxBuffer: 32 * 1024 * 1024 });

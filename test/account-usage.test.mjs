@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { codexUsage, claudeUsage, createClaudeAccountUsage } from '../server/agent-sessions/account-usage.mjs';
+import { codexUsage, claudeUsage, createClaudeAccountUsage, antigravityUsage, createAntigravityAccountUsage } from '../server/agent-sessions/account-usage.mjs';
 test('Codex reports each native limit window, credits and reset times', () => {
   const usage = codexUsage({ rateLimits: { planType: 'pro', credits: { balance: '2', unlimited: false } }, rateLimitsByLimitId: { codex: { primary: { usedPercent: 78, windowDurationMins: 10080, resetsAt: 1900000000 }, secondary: { usedPercent: 95, windowDurationMins: 300 } } } }, 10);
   assert.deepEqual(usage.windows.map(w => [w.label,w.usedPercent,w.severity]), [['Weekly',78,'normal'],['5 hours',95,'critical']]);
@@ -53,4 +53,79 @@ test('an expired Claude Code sign-in drops a kept window whose reset has passed'
   const stale = await read();
   assert.equal(stale.available, false);
   assert.deepEqual(stale.windows.map(w => w.usedPercent), [20]);
+});
+
+test('Antigravity usage parses primary and scoped groups, skips invalid buckets, and fails closed', () => {
+  const usage = antigravityUsage({
+    command: {
+      data: {
+        groups: [
+          {
+            name: 'Gemini models',
+            buckets: [
+              { id: 'g-5h', window: '5h', remaining_fraction: 0.25, reset_time: '2030-01-01T00:00:00Z' },
+              { id: 'g-bad', window: '5h', remaining_fraction: 1.5 },
+            ],
+          },
+          {
+            name: 'Other models',
+            buckets: [{ id: 'o-wk', window: 'weekly', remaining_fraction: 0, reset_time: '2030-01-08T00:00:00Z' }],
+          },
+        ],
+      },
+    },
+  }, 42);
+  assert.equal(usage.available, true);
+  assert.equal(usage.updatedAt, 42);
+  assert.deepEqual(usage.windows.map(w => [w.label, w.usedPercent, w.severity, !!w.scoped]), [
+    ['Gemini · 5 hours', 75, 'normal', false],
+    ['Other · Weekly', 100, 'critical', true],
+  ]);
+  assert.equal(usage.windows[0].resetsAt, Date.UTC(2030, 0, 1));
+  assert.equal(antigravityUsage(null).available, false);
+  assert.equal(antigravityUsage({ command: { data: { groups: [] } } }).available, false);
+});
+
+test('Antigravity account usage caches readings, honors fresh refresh, and drops expired windows on failure', async () => {
+  let calls = 0;
+  let time = Date.UTC(2030, 0, 1, 0, 0, 0);
+  let failNext = false;
+  const read = createAntigravityAccountUsage({
+    resolveCli: async () => '/usr/local/bin/agy',
+    now: () => time,
+    run: async (_cli, args) => {
+      assert.deepEqual(args, ['usage', '--json']);
+      calls++;
+      if (failNext) throw new Error('temporary failure');
+      return {
+        stdout: JSON.stringify({
+          status: 'SUCCESS',
+          command: {
+            data: {
+              groups: [{
+                name: 'Gemini',
+                buckets: [
+                  { id: 'soon', window: '5h', remaining_fraction: 0, reset_time: '2030-01-01T00:05:00Z' },
+                  { id: 'later', window: 'weekly', remaining_fraction: 0.6, reset_time: '2030-01-08T00:00:00Z' },
+                ],
+              }],
+            },
+          },
+        }),
+      };
+    },
+  });
+  const first = await read();
+  assert.equal(first.available, true);
+  assert.equal(first.windows.length, 2);
+  await read();
+  assert.equal(calls, 1);
+  await read({ fresh: true });
+  assert.equal(calls, 2);
+  failNext = true;
+  time = Date.UTC(2030, 0, 1, 0, 10, 0);
+  const stale = await read();
+  assert.equal(calls, 3);
+  assert.equal(stale.available, false);
+  assert.deepEqual(stale.windows.map(w => w.id), ['later']);
 });

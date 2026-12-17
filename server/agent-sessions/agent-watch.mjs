@@ -29,6 +29,10 @@ export function createAgentWatch({
   claudeProjects = path.join(os.homedir(), ".claude", "projects"),
   claudeSessions = path.join(os.homedir(), ".claude", "sessions"),
   claudeAppRecords = appRecordsDir(),
+  antigravityBrains = [
+    path.join(os.homedir(), ".gemini", "antigravity-cli", "brain"),
+    path.join(os.homedir(), ".gemini", "antigravity", "brain"),
+  ],
   watch = (dir, options, listener) => {
     // Linux's recursive watcher can return silently for a missing root on
     // Node 24. Make absence throw so start() schedules the install retry.
@@ -148,6 +152,14 @@ export function createAgentWatch({
   start(claudeAppRecords, { recursive: true }, (event, file) => {
     if (/local_[^/]*\.json$/.test(String(file || ""))) tell("claude:app", { agent: "claude", kind: "app" });
   });
+  for (const brainRoot of Array.isArray(antigravityBrains) ? antigravityBrains : []) {
+    start(brainRoot, { recursive: true }, (event, file) => {
+      const rel = String(file || "");
+      if (!rel.endsWith("transcript.jsonl")) return;
+      const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\\/]/i.exec(rel)?.[1];
+      if (id && UUID.test(id)) tell(`antigravity:${id}`, { agent: "antigravity", kind: "history", id });
+    });
+  }
   return {
     onChange(listener) {
       listeners.add(listener);

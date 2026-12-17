@@ -121,3 +121,13 @@ test("@ in the box lists the folder's files; picking one hands back its path", a
     dom.close();
   }
 });
+
+test("concurrent mention searches share the folder scan and keep separate results", async () => {
+  let scans = 0;
+  const search = createFileSearch({ run: async () => { scans++; return { stdout: "apple.txt\npear.txt" }; } });
+  const folder = path.resolve("sample");
+  const [a, b] = await Promise.all([search.search(folder, "apple"), search.search(folder, "pear")]);
+  assert.equal(scans, 1);
+  assert.equal(a[0].name, "apple.txt");
+  assert.equal(b[0].name, "pear.txt");
+});

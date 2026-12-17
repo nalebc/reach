@@ -22,6 +22,7 @@ test("the Working clock ticks on its own, not the whole chat", () => {
 
 test("one read of the chat at a time; wakes meanwhile are read once after it", () => {
   const load = session.slice(session.indexOf("const load = useCallback("), session.indexOf("const again = useRef(load);"));
-  assert.match(load, /if \(!first && reading\.current\) \{\s*reading\.current\.again = true;\s*return;/);
+  assert.match(load, /if \(reading\.current\) \{[\s\S]*?else \{\s*reading\.current\.again = true;\s*return;/);
+  assert.match(load, /reading\.current = turn;/);
   assert.match(load, /if \(turn\.again\) void again\.current\(false\);/);
 });
