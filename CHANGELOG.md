@@ -8,6 +8,16 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.9] — 2026-12-17
+
+- Keep a stalled preferred address from blocking a healthy alternate port and release stalled screen reads on disconnect.
+- Release stalled phone startup, approval, invitation and chat picture reads when a suspended connection ignores cancellation.
+- Cancel the old shutdown timer after a failed Mac launch so it cannot terminate the QR prompt or the next connection.
+- Retry on a free loopback port when the configured one is occupied.
+- Try verified Tailscale forwarding on sandboxed Macs that reject Unix sockets. Browser access still requires Funnel.
+- Wait for Windows shell output before sending a chat command and tolerate slow screen context reads while controls respond.
+- Document how to install the published archive when npm lags behind.
+
 ## [0.6.8] — 2026-12-17
 
 - After wake, Reach keeps the approved browser connection until the phone’s private route passes both health and device checks. This prevents repeated switching when only the device endpoint responds.

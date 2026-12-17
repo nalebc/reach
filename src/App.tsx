@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import WorkspaceSearch, { type WorkItem } from "./WorkspaceSearch";
 // Before anything reads storage: a browser that refuses it still opens Reach.
 import "./storage-fallback";
@@ -1543,8 +1544,9 @@ async function pairWith(
   const origin = normalizeUrl(url);
   const key = await ensureDeviceKey().catch(() => null);
   let response: Response;
+  const signal = AbortSignal.timeout(20000);
   try {
-    response = await fetch(origin + "/api/pair", {
+    response = await abortable(fetch(origin + "/api/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1553,14 +1555,14 @@ async function pairWith(
         ...(key ? { deviceKey: key.jwk } : {}),
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(20000),
-    });
+      signal,
+    }), signal);
   } catch {
     throw Error(
       "Can’t reach this computer. Keep Reach running and your computer awake. Then open Reach's link again.",
     );
   }
-  const r = await response.json();
+  const r = await abortable(response.json(), signal);
   if (!response.ok) throw Error(r.error);
   return { ...r.device, url: origin, token: r.token };
 }

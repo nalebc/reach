@@ -111,3 +111,25 @@ test("a chat's play button: its command is typed into a new terminal in the chat
     await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test("ConPTY startup holds the first command through console setup and releases it once", async () => {
+  const { firstTerminalWrite } = await import("../server/terminal.mjs");
+  for (const mode of ["output", "exit", "keystroke"]) {
+    const writes = [];
+    let data, exit;
+    const flush = firstTerminalWrite({
+      onData(fn) { data = fn; return { dispose() { data = null; } }; },
+      onExit(fn) { exit = fn; return { dispose() { exit = null; } }; },
+      write(value) { writes.push(value); },
+    }, "echo ready\r");
+    data("\x1b[2J\x1b[H");
+    assert.deepEqual(writes, []);
+    if (mode === "exit") exit();
+    else if (mode === "output") data("PS > ");
+    else flush();
+    flush();
+    assert.deepEqual(writes, mode === "exit" ? [] : ["echo ready\r"]);
+    assert.equal(data, null);
+    assert.equal(exit, null);
+  }
+});

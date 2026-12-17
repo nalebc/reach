@@ -322,7 +322,7 @@ export function composedSignal(signal: AbortSignal | null | undefined, timeoutMs
 }
 // Funnel sessions sign only their own requests. Owner and tailnet peers retain
 // their existing transport and never inherit a browser agent's credentials.
-async function peerResponse(
+export async function peerResponse(
   peer: Peer,
   route: string,
   options: RequestInit = {},

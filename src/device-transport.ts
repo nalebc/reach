@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { keyTransaction } from "./key-transaction";
 import { nativeBrowser, nativeBrowserFetch } from "./native-browser";
 import { installFunnelTransport, privatePeerWay, privateWay, type PrivateWay } from "./tailnet-transport";
@@ -232,14 +233,14 @@ export async function probePrivateOrigin(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetcher(`${origin}/api/health?probe=1`, {
+      const res = await abortable(fetcher(`${origin}/api/health?probe=1`, {
         cache: "no-store",
         redirect: "error",
         credentials: "omit",
         signal: controller.signal,
-      });
+      }), controller.signal);
       if (!res.ok) return null;
-      const health = await res.json();
+      const health = await abortable(res.json(), controller.signal);
       if (
         health?.product === "Reach" &&
         health.transport !== "funnel" &&
@@ -279,14 +280,14 @@ export async function funnelProbe(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await funnelDeviceFetch(
+    const res = await abortable(funnelDeviceFetch(
       publicOrigin,
       `${publicOrigin}/api/health?probe=1`,
       { cache: "no-store", signal: controller.signal },
-    );
+    ), controller.signal);
     if (res.status === 404) return "absent";
     if (!res.ok) return "silent";
-    const health = await res.json();
+    const health = await abortable(res.json(), controller.signal);
     if (health?.product !== "Reach") return "absent";
     return expectedInstance && health.instance !== expectedInstance ? "changed" : "ok";
   } catch {
@@ -405,7 +406,7 @@ export async function funnelDeviceFetch(
       signal,
     );
     if (!ticketRes.ok) return ticketRes;
-    const { ticket } = (await ticketRes.json()) as { ticket?: string };
+    const { ticket } = (await abortable(ticketRes.json(), signal)) as { ticket?: string };
     if (typeof ticket !== "string" || !ticket)
       throw new TypeError("Stream ticket was not issued.");
     headers.set("Reach-Stream-Ticket", ticket);
@@ -522,7 +523,8 @@ export class FunnelDeviceSocket extends EventTarget {
   private async openBackingSocket(token: string) {
     this.connecting = true;
     try {
-      const res = await funnelDeviceFetch(
+      const signal = AbortSignal.any([this.ticketAbort.signal, AbortSignal.timeout(15000)]);
+      const res = await abortable(funnelDeviceFetch(
         this.funnelOrigin,
         `${this.funnelOrigin}/api/device/ws-ticket`,
         {
@@ -532,9 +534,9 @@ export class FunnelDeviceSocket extends EventTarget {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ path: this.wsPath }),
-          signal: this.ticketAbort.signal,
+          signal,
         },
-      );
+      ), signal);
       if (this.readyState >= STATES.CLOSING) return;
       if (!res.ok) {
         const denied = res.status === 401 || res.status === 403;
@@ -545,7 +547,7 @@ export class FunnelDeviceSocket extends EventTarget {
         );
         return;
       }
-      const { ticket } = (await res.json()) as { ticket?: string };
+      const { ticket } = (await abortable(res.json(), signal)) as { ticket?: string };
       if (this.readyState >= STATES.CLOSING) return;
       if (typeof ticket !== "string" || !ticket) {
         this.finishClose(1006, "Ticket unavailable", false);
@@ -675,7 +677,8 @@ export async function ensureFunnelKeyBound(peer: {
     const payload = `reach-bind-funnel-v1\n${peer.id}\n${key.thumbprint}\n${issuedAt}\n${nonce}`;
     const signature = await signDeviceText(key.pair.privateKey, payload);
     if (signal?.aborted || privateWay() !== "native" || privatePeerWay(peer) === "browser") return false;
-    const res = await nativeBrowserFetch(`${parsed.origin}/api/device/funnel-key`, {
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
+    const res = await abortable(nativeBrowserFetch(`${parsed.origin}/api/device/funnel-key`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${peer.token}`,
@@ -690,14 +693,14 @@ export async function ensureFunnelKeyBound(peer: {
       redirect: "error",
       cache: "no-store",
       credentials: "omit",
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
-    });
+      signal: deadline,
+    }), deadline);
     // A closed public door returns 404 while the VPN is waking. Neither
     // that nor rate limiting confirms registration. Never replay a write
     // after a lost reply or a denial.
     if (res.status === 404 || res.status === 429) unavailable?.();
     if (res.ok) {
-      const receipt = await res.json();
+      const receipt = await abortable(res.json(), deadline);
       if (receipt?.ok !== true || receipt.keyThumbprint !== key.thumbprint) return false;
       boundFunnelPeers.add(cacheId);
       return true;
@@ -726,7 +729,8 @@ export async function bindPrivateRoute(
     const nonce = randomNonce(18);
     const payload = `reach-bind-private-v1\n${parsed.hostname.toLowerCase()}\n${key.thumbprint}\n${issuedAt}\n${nonce}`;
     const signature = await signDeviceText(key.pair.privateKey, payload);
-    const res = await nativeBrowserFetch(`${parsed.origin}/api/device/bind-private`, {
+    const deadline = AbortSignal.timeout(8000);
+    const res = await abortable(nativeBrowserFetch(`${parsed.origin}/api/device/bind-private`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -741,8 +745,8 @@ export async function bindPrivateRoute(
       redirect: "error",
       cache: "no-store",
       credentials: "omit",
-      signal: AbortSignal.timeout(8000),
-    });
+      signal: deadline,
+    }), deadline);
     return res.ok;
   } catch {
     return false;

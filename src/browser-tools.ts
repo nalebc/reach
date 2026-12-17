@@ -1,4 +1,5 @@
-import { peerFetch, request, type Peer } from "./api";
+import { abortable } from "./abortable";
+import { peerResponse, request, type Peer } from "./api";
 import { agentRequestTimeout, agentRequestError } from "../server/agent-transport.mjs";
 import { browserToolsFor, browserToolRequest, type BrowserAccess, type BrowserTool } from "../server/browser-tools.mjs";
 export type { BrowserAccess, BrowserTool } from "../server/browser-tools.mjs";
@@ -10,7 +11,7 @@ export type BrowserToolBridge = {
 declare global { interface Window { reach?: BrowserToolBridge } }
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-async function screenResult(response: Response) {
+async function screenResult(response: Response, signal: AbortSignal) {
   const mimeType = response.headers.get("content-type")?.split(";")[0].trim();
   if (!["image/jpeg", "image/png"].includes(mimeType || "")) throw Error("Reach returned an unsupported screen image.");
   if (Number(response.headers.get("content-length")) > MAX_IMAGE_BYTES) throw Error("The screen image is too large.");
@@ -20,13 +21,13 @@ async function screenResult(response: Response) {
   let size = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await abortable(reader.read(), signal);
       if (done) break;
       size += value.byteLength;
       if (size > MAX_IMAGE_BYTES) throw Error("The screen image is too large.");
       chunks.push(value);
     }
-  } catch (error) { await reader.cancel().catch(() => {}); throw error; }
+  } catch (error) { void reader.cancel().catch(() => {}); throw error; }
   finally { reader.releaseLock(); }
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -77,12 +78,12 @@ export function createBrowserToolBridge(peer: Peer, onError: (error: unknown) =>
       if (name === "reach_access") return access;
       const options = { method: plan.method, ...(plan.body === undefined ? {} : { body: JSON.stringify(plan.body) }), signal };
       if (plan.response === "json") return request(peer, plan.route, options);
-      const response = await peerFetch(peer, plan.route, { ...options, cache: "no-store" });
+      const { response, signal: readSignal } = await peerResponse(peer, plan.route, { ...options, cache: "no-store" });
       if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
+        const body = await abortable(response.json().catch(() => ({})), readSignal);
         throw agentRequestError(response.status, body);
       }
-      return screenResult(response);
+      return screenResult(response, readSignal);
     }, agentRequestTimeout(name === "reach_execute" ? "/api/browser/mcp/call" : name === "reach_shell" ? "/api/browser/shell" : name === "reach_run_mac_shortcut" ? "/api/browser/desktop/mac-shortcuts/run" : name.startsWith("reach_service_") && name !== "reach_service_request" ? "/api/browser/services/run" : name === "reach_tool_batch" ? "/api/browser/tools/batch" : name.startsWith("reach_tool_") ? "/api/browser/tools/run" : name.startsWith("reach_saved_") || name === "reach_run_shortcut" ? "/api/browser/shortcuts/run" : "", "POST")),
   });
   function dispose() {

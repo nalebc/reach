@@ -1,6 +1,7 @@
+import { abortable } from "./abortable";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Lock, Monitor, RefreshCw } from "lucide-react";
-import { peerFetch, request, type Peer } from "./api";
+import { peerResponse, request, type Peer } from "./api";
 import type { BrowserRequest } from "./browser-approvals";
 import AppLogo from "./AppLogo";
 import { OptionButtons } from "./agent-ui";
@@ -175,14 +176,14 @@ function BrowserWindowSurface({ target, peer, control, appName, onError }: {
     const controller = new AbortController(); capture.current = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await peerFetch(peer, `/api/browser/apps/screen?${new URLSearchParams({ target: target.id })}`, {
+      const { response, signal: readSignal } = await peerResponse(peer, `/api/browser/apps/screen?${new URLSearchParams({ target: target.id })}`, {
         signal: controller.signal, cache: "no-store", redirect: "error",
       });
       if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
+        const body = await abortable(response.json().catch(() => ({})), readSignal);
         throw Object.assign(Error(body.error || "This window is no longer available."), { status: response.status });
       }
-      const blob = await response.blob();
+      const blob = await abortable(response.blob(), readSignal);
       if (controller.signal.aborted || !mounted.current) return;
       if (!blob.type.startsWith("image/")) throw Error("The shared window could not be displayed.");
       const next = URL.createObjectURL(blob);

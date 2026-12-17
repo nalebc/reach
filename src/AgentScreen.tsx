@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -17,7 +18,7 @@ import {
   ShieldCheck,
   ZoomIn,
 } from "lucide-react";
-import { peerFetch, request, type Peer } from "./api";
+import { peerResponse, request, type Peer } from "./api";
 import { computerWord } from "./pause";
 import ScreenActions from "./ScreenActions";
 import ScreenPopup from "./ScreenPopup";
@@ -268,7 +269,7 @@ export default function AgentScreen({
       controller.abort();
     }, 12000);
     try {
-      const response = await peerFetch(
+      const { response, signal: readSignal } = await peerResponse(
         peer,
         `/api/browser/desktop/screen?maxWidth=${frameWidth()}`,
         { cache: "no-store", redirect: "error", signal: controller.signal },
@@ -278,7 +279,7 @@ export default function AgentScreen({
         return;
       }
       if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
+        const body = await abortable(response.json().catch(() => ({})), readSignal);
         // The owner (or someone they trust) is using the Mac: a calm wait,
         // not an error. The last picture goes too: it's theirs for now.
         if (response.status === 409 && body.kind === "paused") {
@@ -300,7 +301,7 @@ export default function AgentScreen({
           { status: response.status },
         );
       }
-      const blob = await response.blob();
+      const blob = await abortable(response.blob(), readSignal);
       if (controller.signal.aborted || !mounted.current) return;
       const url = URL.createObjectURL(blob);
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
@@ -450,12 +451,12 @@ export default function AgentScreen({
     : undefined;
 
   const post = async (body: unknown) => {
-    const response = await peerFetch(peer, "/api/browser/desktop/input", {
+    const { response, signal: readSignal } = await peerResponse(peer, "/api/browser/desktop/input", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const value = await response.json().catch(() => ({}));
+    const value = await abortable(response.json().catch(() => ({})), readSignal);
     if (!response.ok)
       throw Object.assign(Error(value.error || "The Mac couldn't do that."), {
         status: response.status,

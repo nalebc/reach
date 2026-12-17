@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useEffect, useRef, useState } from "react";
 import { type Peer } from "./api";
 import { ensureDeviceKey } from "./device-transport";
@@ -79,7 +80,8 @@ function redeem(origin: string, secret: string): Promise<Redemption> {
       invitationIdentity(),
       funnel ? ensureDeviceKey().catch(() => null) : Promise.resolve(null),
     ]);
-    const response = await fetch(`${origin}/api/guest/redeem`, {
+    const signal = AbortSignal.timeout(15000);
+    const response = await abortable(fetch(`${origin}/api/guest/redeem`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -87,9 +89,9 @@ function redeem(origin: string, secret: string): Promise<Redemption> {
         ...(devKey ? { deviceKey: devKey.jwk } : {}),
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
-    });
-    const result = await response.json();
+      signal,
+    }), signal);
+    const result = await abortable(response.json(), signal);
     if (!response.ok) throw requestError(response, result);
     if (response.status === 202 && result.status === "pending") {
       const receipt: ClaimReceipt = {
@@ -148,17 +150,18 @@ function pollClaim(receipt: ClaimReceipt): Promise<ClaimStatus> {
   if (existing) return existing;
   const promise = (async (): Promise<ClaimStatus> => {
     const invitationId = await invitationIdentity();
-    const response = await fetch(
+    const signal = AbortSignal.timeout(15000);
+    const response = await abortable(fetch(
       `${receipt.origin}/api/invitations/claims/${encodeURIComponent(receipt.requestId)}/status`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ secret: receipt.requestSecret }),
         redirect: "error",
-        signal: AbortSignal.timeout(15000),
+        signal,
       },
-    );
-    const result: ClaimStatus = await response.json();
+    ), signal);
+    const result: ClaimStatus = await abortable(response.json(), signal);
     if (!response.ok)
       throw requestError(response, result as { error?: string });
     if (result.status === "approved") {

@@ -274,3 +274,22 @@ test("an action the computer turned down fails alone; the queue and control go o
   assert.deepEqual(failures, []);
   queue.close();
 });
+
+test("a slow context scan does not disconnect an input socket still acknowledging taps", async () => {
+  let now = 0;
+  const failures = [];
+  const queue = new DesktopInputQueue(() => {}, message => failures.push(message), 8, () => now);
+  const scan = queue.enqueue({ type: "context" }).catch(() => {});
+  now = 5700;
+  const click = queue.enqueue({ type: "click" });
+  queue.acknowledge(2, { ok: true });
+  await click;
+  now = 6100;
+  queue.checkTimeout();
+  assert.deepEqual(failures, []);
+  now = 12100;
+  queue.checkTimeout();
+  assert.equal(failures.length, 1, "the scan still has an absolute deadline");
+  queue.close();
+  await scan;
+});

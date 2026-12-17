@@ -30,9 +30,15 @@ const occupied = {
 // Tailscale, DNS, its OS peer check and browser WASM/login are fixtures. QR
 // encoding/decoding, public readiness, TLS verification, HTTP, startup,
 // approval and file reads execute real production code. No real tailnet is used.
-test("Windows default QR: host-only success, public browser entry, and same-tailnet private fallback", { timeout: 300000 }, async t => {
+test("Windows default QR: host-only success, public browser entry, and same-tailnet private fallback", { timeout: 300000 }, t => onboarding(t, false));
+// Exercise the 501 retry past the old shutdown deadline, all the way to a
+// file read. The fixture substitutes only the OS socket-owner check.
+if (process.platform === "darwin")
+  test("Sandboxed Mac QR: browser and private approval after Serve rejects sockets", { timeout: 300000 }, t => onboarding(t, true));
+
+async function onboarding(t, sandboxedMac) {
   const packageRoot = path.resolve(process.env.REACH_TEST_PACKAGE || ".");
-  const platformPreloads = process.platform === "win32" ? [] : [windowsPreload];
+  const platformPreloads = sandboxedMac || process.platform === "win32" ? [] : [windowsPreload];
   const seen = {};
   const reach = await startCleanReach(t, {
     packageRoot,
@@ -42,7 +48,7 @@ test("Windows default QR: host-only success, public browser entry, and same-tail
     pair: false,
     ready: /Preparing your permanent phone link|Pairing code: \d{4} \d{4}/,
     prepare: async (root, home) => {
-      seen.fake = await fakeTailscale(root, { version: "1.104.0", serve: structuredClone(occupied), identities: {
+      seen.fake = await fakeTailscale(root, { sandboxedMac, version: "1.104.0", serve: structuredClone(occupied), identities: {
         ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => {
           const n = 50 + i;
           return [`100.64.0.${n}`, { Node: { StableID: `qr-phone-${n}`, User: 42, Name: `phone-${n}.example.ts.net.`, KeyExpiry: "0001-01-01T00:00:00Z" }, UserProfile: { ID: 42, LoginName: "owner@example.test" } }];
@@ -59,17 +65,18 @@ test("Windows default QR: host-only success, public browser entry, and same-tail
       return {
         env: { REACH_TAILSCALE: seen.fake.cli, REACH_HOME: path.join(root, ".reach"), REACH_DATA: path.join(root, ".reach/quick"), NODE_EXTRA_CA_CERTS: seen.network.certFile },
         preloads: [tailnetPreload(seen.fake.state), seen.network.preload],
-        launchCode: `peerCheck: (await import(${JSON.stringify(peerFixture)})).fakePeerCheck(${JSON.stringify(root)}), privateFolders: async () => ({ ok: true, helper: () => async () => ({}) })`,
+        launchCode: `${sandboxedMac ? "macPeerCheck" : "peerCheck"}: (await import(${JSON.stringify(peerFixture)})).fakePeerCheck(${JSON.stringify(root)}), privateFolders: async () => ({ ok: true, helper: () => async () => ({}) })`,
       };
     },
   });
+  if (sandboxedMac) assert.match(reach.output(), /verified Tailscale port/);
   const { fake, network } = seen;
   assert.equal(reach.env.REACH_WINDOWS_ACCOUNT, undefined, "default onboarding, with no special flag");
   const statusFile = path.join(reach.root, ".reach/host-status.json");
   const status = () => JSON.parse(fs.readFileSync(statusFile));
   const privateOrigin = `https://${HOST}:8444`;
   const publicOrigin = `https://${HOST}`;
-  assert.equal(status().tailscaleApproval, true, "normal Windows startup must enable browser approval without an opt-in flag");
+  assert.equal(status().tailscaleApproval, true, "normal startup must enable browser approval without an opt-in flag");
   assert.equal(status().origin, privateOrigin, "occupied 8443 and 9443 recover to 8444");
 
   await t.test("laptop can load its own link while every off-network phone would fail", async () => {
@@ -146,4 +153,4 @@ test("Windows default QR: host-only success, public browser entry, and same-tail
   const routes = await fake.read();
   assert.deepEqual(routes.serve.TCP, occupied.TCP, "existing services remain untouched");
   assert.deepEqual(routes.serve.Web, occupied.Web);
-});
+}

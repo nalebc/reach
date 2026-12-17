@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { keyTransaction } from "./key-transaction";
 import { bindPrivatePeer, privatePeerWay, privateWay, tailnetFetch, nativeTailnetFetch, tailnetNode, type PrivateWay, type TailnetNode, type WakeTrigger } from "./tailnet-transport";
 import { ownerBrowserNode, browserApprovalIdentity, browserNodeIdentityCurrent, browserPeerEligible, savedBrowserProfile } from "./browser-node";
@@ -60,6 +61,11 @@ const responseJSON = async (response: Response) => {
   return value;
 };
 
+// Suspended transports can ignore cancellation at either the headers or
+// body stage. Release the enrollment lock and ignore any late response.
+const readConnection = async (pending: Promise<Response>, signal: AbortSignal) =>
+  abortable(responseJSON(await abortable(pending, signal)), signal);
+
 // No source bearer crosses to the destination. Its node identity comes from
 // the destination's private ingress; the browser signs that exact challenge.
 export function ownerEnrollment(peer: Peer, source: PrivateWay, config: StartConfig, {
@@ -83,9 +89,9 @@ export function ownerEnrollment(peer: Peer, source: PrivateWay, config: StartCon
     if (saved) return { connection: saved, pair };
     if (!allowRegister) throw Object.assign(Error("This browser's connection has not been prepared yet."), { code: "not-prepared" });
     const publicKey = await crypto.subtle.exportKey("jwk", pair.publicKey);
-    const result = await sourceFetch(peer, "/api/device/owner-connection", {
+    const result = await readConnection(sourceFetch(peer, "/api/device/owner-connection", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ publicKey, role: source }), signal,
-    }).then(responseJSON);
+    }), signal);
     if (typeof result.connection !== "string" || !/^[a-f0-9-]{36}$/.test(result.connection)) throw Error("The computer did not confirm owner setup.");
     await keys.registration(keyId, binding, result.connection);
     return { connection: result.connection, pair };
@@ -94,10 +100,10 @@ export function ownerEnrollment(peer: Peer, source: PrivateWay, config: StartCon
     prepare: register,
     async join(signal: AbortSignal, fetcher = targetFetch) {
       const { connection, pair } = await register(signal);
-      const post = (path: string, body: unknown) => fetcher(config.origin + path, {
+      const post = (path: string, body: unknown) => readConnection(fetcher(config.origin + path, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
         redirect: "error", credentials: "omit", cache: "no-store", signal,
-      }).then(responseJSON);
+      }), signal);
       const challenge = await post("/api/auth/owner-connection/challenge", { connection, role: target });
       const payload = JSON.parse(challenge.payload);
       if (payload.purpose !== "reach-owner-connection" || payload.v !== 1 || payload.connection !== connection ||
@@ -113,7 +119,7 @@ export function ownerEnrollment(peer: Peer, source: PrivateWay, config: StartCon
       if (joined.device?.id !== peer.id || (peer.computerId && joined.device?.computerId !== peer.computerId)) throw Error("This connection belongs to another computer.");
       const next = { ...peer, ...joined.device, url: config.origin, token, workspaceKey: undefined };
       // Verify the issued credential on its own transport before publishing it.
-      const device = await fetcher(next.url + "/api/device", { headers: { Authorization: `Bearer ${token}` }, redirect: "error", credentials: "omit", cache: "no-store", signal }).then(responseJSON);
+      const device = await readConnection(fetcher(next.url + "/api/device", { headers: { Authorization: `Bearer ${token}` }, redirect: "error", credentials: "omit", cache: "no-store", signal }), signal);
       if (signal.aborted) throw signal.reason;
       if (device?.id !== peer.id || device.access?.kind !== "device" || !device.access.scopes.includes("admin") ||
           (peer.computerId && device.computerId !== peer.computerId)) throw Error("The other connection did not verify owner access.");
@@ -196,7 +202,7 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
       // Recovery verifies an existing native approval when the optional app
       // becomes reachable. It does not need new enrollment.
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]);
-      config ||= await offlineBootstrap() || parseStartConfig(await nativeTailnetFetch("/reach-start.json", { signal, cache: "no-store", redirect: "error", credentials: "omit" }).then(responseJSON));
+      config ||= await offlineBootstrap() || parseStartConfig(await readConnection(nativeTailnetFetch("/reach-start.json", { signal, cache: "no-store", redirect: "error", credentials: "omit" }), signal));
       if (!config || new URL(config.origin).hostname !== location.hostname) throw Error("The computer's connection information is unavailable.");
       // Save only public startup code while the current owner route is healthy,
       // including before browser sign-in. App-off reopening must reach that
@@ -280,9 +286,9 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
         if (!readPrivatePeers(target).some(candidate => candidate.token === previous.token && candidate.url === previous.url &&
             candidate.browserIdentity === previous.browserIdentity)) throw Error("Your saved connection changed. Reopen Reach to continue.");
         const before = localStorage.getItem("reach.browser.devices");
-        const response = await fetcher(previous.url + "/api/device", {
+        const response = await abortable(fetcher(previous.url + "/api/device", {
           headers: { Authorization: `Bearer ${previous.token}` }, signal, redirect: "error", credentials: "omit", cache: "no-store",
-        });
+        }), signal);
         // Re-pairing can leave the previous grant's expired browser half.
         // Replace it only after explicit setup on a newly approved native
         // grant. The server still verifies the proof and the browser node.
@@ -298,7 +304,7 @@ export function watchOwnerEnrollment(peer: Peer, report: (state: OwnerSetup) => 
           report({ state: "ready" });
           return;
         }
-        const device = await responseJSON(response);
+        const device = await abortable(responseJSON(response), signal);
         if ((peer.ownerGrant && device.ownerGrant !== peer.ownerGrant) || device.id !== peer.id || device.access?.kind !== "device" || !device.access.scopes?.includes("admin") ||
             (peer.computerId && device.computerId !== peer.computerId)) throw Error("Set up this browser again to restore owner access.");
         if (!browserIdentity?.current() || !browserCurrent()) throw Error("Your browser connection changed. Reopen Reach to continue.");

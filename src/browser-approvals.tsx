@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { useEffect, useRef, useState } from "react";
 import { requestDeadline } from "./request-deadline";
 import { Bot, Eye, ShieldCheck } from "lucide-react";
@@ -355,21 +356,22 @@ function BrowserInputApprovalReview({
     if (command) return;
     const controller = new AbortController();
     let image = "";
-    void fetch(
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
+    void abortable(fetch(
       `${peer.url}/api/agents/browser-requests/${encodeURIComponent(item.id)}/screen`,
       {
         headers: { Authorization: `Bearer ${peer.token}` },
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+        signal,
       },
-    )
+    ), signal)
       .then(async (response) => {
         if (!response.ok)
           throw Error(
             "The request's screen snapshot could not be loaded. Deny this request and ask for a new one.",
           );
-        const blob = await response.blob();
+        const blob = await abortable(response.blob(), signal);
         if (controller.signal.aborted) return;
         image = URL.createObjectURL(blob);
         setSnapshotImage({ url: image, source: snapshotSource });

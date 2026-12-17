@@ -1,3 +1,4 @@
+import { abortable } from "./abortable";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import {
   Link2,
@@ -64,22 +65,21 @@ async function call(
   signal?: AbortSignal,
   token?: string,
 ) {
-  const response = await fetch(url + route, {
+  const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000);
+  const response = await abortable(fetch(url + route, {
     method: body ? "POST" : "GET",
     redirect: "error",
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
-      : AbortSignal.timeout(10000),
+    signal: deadline,
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }), deadline);
   // A page that isn't Reach's (a proxy's "Not found.") is not JSON.
-  const value = await response.json().catch(() => ({
+  const value = await abortable(response.json().catch(() => ({
     error: response.ok ? "This address didn't answer like Reach." : "",
-  }));
+  })), deadline);
   if (!response.ok || value.error === "This address didn't answer like Reach.")
     throw Object.assign(Error(value.error || "Could not connect."), {
       status: response.status,

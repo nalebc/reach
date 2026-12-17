@@ -1,3 +1,4 @@
+import { macPeerCheck } from "../server/mac-tailscaled-peer.mjs";
 import {
   readPreferences,
   readHttpsPort,
@@ -81,7 +82,17 @@ export async function launch(options, root) {
     try {
       return await run(options);
     } catch (error) {
-      if (!interactive || error.code !== "REACH_MAC_SOCKET_UNSUPPORTED") throw error;
+      if (error.code !== "REACH_MAC_SOCKET_UNSUPPORTED") throw error;
+      if (process.platform === "darwin" || options.macPeerCheck) {
+        if (supervised) process.env.REACH_SUPERVISED = "1";
+        try {
+          return await run({ ...options, macProxy: true });
+        } catch (retry) {
+          if (retry.code !== "REACH_MAC_PROXY_UNAVAILABLE") throw retry;
+          console.warn("Reach: " + retry.message);
+        }
+      }
+      if (!interactive) throw error;
       // The rejected launch has fully closed its listeners. Only the person
       // here may choose code pairing in place of browser approval.
       const { terminalPrompts } = await import("./prompts.mjs");
@@ -149,7 +160,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     preferences = null;
   }
   // Windows normally verifies Tailscale’s process on a keyed loopback route.
-  const keyedDoor = !!preferences && process.platform === "win32";
+  const keyedDoor = !!preferences && (process.platform === "win32" || options.macProxy);
   const browserRequired = !!preferences;
   // What an earlier start noted about that route (below): Tailscale's own
   // connections taken for another program's (pairing codes for a day, or
@@ -231,7 +242,17 @@ async function launchRun(options, root, ownPrivateFolders) {
   if (preferences) {
     const status = await tailscaleJson(["status", "--json"]);
     assertOwnerAccount(status, preferences);
-    if (!keyedDoor) await assertSocketSupport();
+    if (options.macProxy) {
+      keyedState = await readKeyedState();
+      const problem = keyedSupportProblem(keyedState);
+      if (problem) {
+        removeCrashGuard();
+        throw Object.assign(Error(problem), { code: "REACH_MAC_PROXY_UNAVAILABLE" });
+      }
+      peerCheck = options.macPeerCheck || macPeerCheck();
+      ingressKey = newIngressKey();
+      console.log("Reach: using a verified Tailscale port for browser and phone access.");
+    } else if (!keyedDoor) await assertSocketSupport();
     else {
       // Its folders private first (above: Windows ignores 0700), then
       // Tailscale's own needs, then its check that a connection is
@@ -380,6 +401,7 @@ async function launchRun(options, root, ownPrivateFolders) {
     console.warn(line);
     log?.write(line);
   };
+  let retryableLaunch = false;
   const stop = () => {
     if (stopPromise) return stopPromise;
     stopped = true;
@@ -412,6 +434,9 @@ async function launchRun(options, root, ownPrivateFolders) {
       await peerCheck?.close();
       forgetStatus();
       log?.end();
+      // A retry shares this process with the failed launch. Keep the
+      // deadline during cleanup, then retire it before the next attempt.
+      if (retryableLaunch) clearTimeout(deadline);
       finish();
     })();
     return stopPromise;
@@ -431,10 +456,22 @@ async function launchRun(options, root, ownPrivateFolders) {
   // Its Terminal window closed: stopped as asked, not an unexpected end.
   process.on("SIGHUP", onSignal);
   try {
-    await new Promise((resolve, reject) => {
+    const listen = port => new Promise((resolve, reject) => {
       reach.server.once("error", reject);
-      reach.server.listen(reach.config.port, "127.0.0.1", resolve);
+      reach.server.listen(port, "127.0.0.1", () => {
+        reach.server.off("error", reject);
+        resolve();
+      });
     });
+    try {
+      await listen(reach.config.port);
+    } catch (error) {
+      if (error.code !== "EADDRINUSE" || !reach.config.port) throw error;
+      const busy = reach.config.port;
+      await listen(0);
+      reach.config.port = reach.server.address().port;
+      console.warn(`Reach: local port ${busy} is busy. Using ${reach.config.port} for this run.`);
+    }
     const localUrl = `http://127.0.0.1:${reach.server.address().port}`;
     // Both your devices and the internet (Funnel) come in on Reach's private
     // listener at the one address; it hands the internet's requests, and only
@@ -604,7 +641,7 @@ async function launchRun(options, root, ownPrivateFolders) {
       // loses the route's key first.
       const serveLock = ingressKey ? createLock() : null;
       // A loopback port can be reused after exit. Never persist this route.
-      if (process.platform === "win32" || options.phoneApp)
+      if (process.platform === "win32" || options.phoneApp || options.macProxy)
         foreground = new ForegroundServe({
           file: routeFile,
           origin,
@@ -724,7 +761,7 @@ async function launchRun(options, root, ownPrivateFolders) {
       await startTunnel();
       recovery.nextRestart = Date.now() + 15000;
       // `healthWaitMs`: a code-only option (tests), never read from argv.
-      const deadline = Date.now() + (options.healthWaitMs || 90000);
+      const deadline = Date.now() + (options.healthWaitMs || (options.macProxy ? 15000 : 90000));
       let healthy = false;
       while (!stopped && Date.now() < deadline) {
         await recovery.check();
@@ -745,6 +782,8 @@ async function launchRun(options, root, ownPrivateFolders) {
       // again and tries the route once more; twice within an hour, noted,
       // and pairing codes for that hour. The crash code: started again by
       // the window it runs in (supervise.mjs) or its service.
+      if (!healthy && options.macProxy)
+        throw Object.assign(Error("Could not verify the private Tailscale port. Browser access stays off."), { code: "REACH_MAC_PROXY_UNAVAILABLE" });
       if (!healthy && ingressKey && refusals.peer > 0) {
         const tailscale = String(keyedState?.status?.Version || "");
         const other = peerAnswers.other > 0 && peerAnswers.yes === 0;
@@ -1098,6 +1137,10 @@ async function launchRun(options, root, ownPrivateFolders) {
       });
     }
     await done;
+  } catch (error) {
+    retryableLaunch = error?.code === "REACH_MAC_SOCKET_UNSUPPORTED" ||
+      error?.code === "REACH_MAC_PROXY_UNAVAILABLE";
+    throw error;
   } finally {
     await stop();
     process.removeListener("SIGINT", onSignal);

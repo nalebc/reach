@@ -44,3 +44,18 @@ test("a different grant cannot reuse a previous chat image at the same address",
   await sessionImage(peer, chat, "same", 0);
   await assert.rejects(sessionImage({ ...peer, token: "replacement" }, chat, "same", 0), /isn't available/);
 });
+
+test("a suspended chat picture stops blocking the next view after timeout", async t => {
+  const peer = { id: "mac", url: "https://mac.test", token: "picture" };
+  const chat = { agent: "claude", id: "stalled" };
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", ms => timeout(ms === 30000 ? 50 : ms));
+  let requests = 0;
+  globalThis.fetch = dom.window.fetch = async () => ++requests === 1
+    ? { ok: true, blob: () => new Promise(() => {}) } : new Response(new Blob(["png"]));
+  const read = () => sessionImage(peer, chat, "image", 0);
+  const result = await Promise.race([read().catch(error => error.name), new Promise(resolve => setTimeout(() => resolve("stuck"), 500))]);
+  assert.equal(result, "TimeoutError");
+  assert.match(await read(), /^blob:/);
+  assert.equal(requests, 2);
+});

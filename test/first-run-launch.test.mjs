@@ -198,6 +198,10 @@ test("after a sandboxed Mac rejects Serve, choose private pairing in the same te
     pair: false, ready: /Stop here/,
   });
   assert.doesNotMatch(reach.output(), /Pairing code:/);
+  // A failed launch used to exit the whole process five seconds later.
+  await sleep(5500);
+  assert.doesNotMatch(reach.output(), /shutdown took too long/);
+  assert.equal(reach.child.exitCode, null);
   const start = Date.now();
   reach.stdin.write("1\n");
   while (!reach.output().includes("Scan with your phone camera") && Date.now() - start < 12000 && reach.child.exitCode === null) await sleep(25);
@@ -206,4 +210,59 @@ test("after a sandboxed Mac rejects Serve, choose private pairing in the same te
   assert.match(reach.output(), /Pairing code:/);
   reach.child.kill("SIGTERM");
   await reach.exited;
+});
+
+test("an occupied local port is left intact and the new listener can pair", mac, async t => {
+  const { createServer } = await import("node:http");
+  const occupied = createServer((req, res) => res.end("original"));
+  await new Promise(resolve => occupied.listen(0, "127.0.0.1", resolve));
+  t.after(() => occupied.close());
+  const port = occupied.address().port;
+  const reach = await startCleanReach(t, { args: { port } });
+  assert.match(reach.output(), /local port .* is busy/);
+  assert.equal(await (await fetch("http://127.0.0.1:" + port)).text(), "original");
+  assert.ok(reach.token);
+});
+
+test("sandboxed Serve uses verified foreground routes for browser and phone after a 501", mac, async t => {
+  const prepare = tailscaleMode({ sandboxedMac: true, version: "1.104.0" }, { FAKE_TTY: "1" });
+  let fake;
+  const reach = await startCleanReach(t, {
+    args: { local: false, stayAwake: false, healthWaitMs: 6000 },
+    launchCode: 'macPeerCheck: { check: async () => true, close: async () => {} }, browserCheck: async () => ({ ready: true })',
+    pair: false, ready: /Approve new devices here/,
+    prepare: async (...args) => { const result = await prepare(...args); fake = result.fake; return result; },
+  });
+  assert.match(reach.output(), /verified Tailscale port/);
+  await sleep(5500);
+  assert.doesNotMatch(reach.output(), /shutdown took too long/);
+  assert.equal(reach.child.exitCode, null);
+  assert.match(reach.output(), /No Tailscale app/);
+  assert.doesNotMatch(reach.output(), /\/r-[A-Za-z0-9_-]{43}/);
+  const sessions = Object.values((await fake.read()).serve.Foreground);
+  assert.equal(sessions.length, 2);
+  for (const port of [443, 8443]) {
+    const target = sessions.find(s => s.Web?.[HOST + ":" + port]).Web[HOST + ":" + port].Handlers["/"].Proxy;
+    assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/r-/);
+  }
+  const http = await import("node:http");
+  const through = async (port, path) => {
+    const session = (await fake.sessions()).find(s => s.config.TCP?.[port]);
+    return new Promise((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port: session.proxy, path, agent: false,
+        headers: { Host: port === 443 ? HOST : HOST + ":" + port } }, res => {
+        let body = "";
+        res.on("data", chunk => body += chunk);
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+      }).on("error", reject);
+    });
+  };
+  const privateLogin = await through(8443, "/api/auth/method");
+  assert.equal(JSON.parse(privateLogin.body).eligible, true);
+  const browser = await through(443, "/reach-start.json");
+  assert.equal(JSON.parse(browser.body).product, "Reach");
+  assert.ok((await through(443, "/api/device")).status >= 400);
+  reach.child.kill("SIGTERM");
+  await reach.exited;
+  assert.deepEqual((await fake.read()).serve, {});
 });

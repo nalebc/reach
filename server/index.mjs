@@ -6676,9 +6676,10 @@ export async function createReach(overrides = {}) {
           typeof msg.data === "string" &&
           msg.data.length <= 32768 &&
           session.status === "running"
-        )
+        ) {
+          session.flushInitial?.();
           session.proc.write(msg.data);
-        else if (
+        } else if (
           msg.type === "resize" &&
           Number.isInteger(msg.cols) &&
           Number.isInteger(msg.rows) &&

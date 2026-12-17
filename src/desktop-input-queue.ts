@@ -71,6 +71,7 @@ export class DesktopInputQueue {
   private pending = new Map<number, Pending>();
   private queued: Pending[] = [];
   private sequence = 0;
+  private lastInputAck = -Infinity;
   private lastMove = -Infinity;
   private lastScroll = -Infinity;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -201,6 +202,7 @@ export class DesktopInputQueue {
     const item = this.pending.get(id);
     if (!item) throw Error("Invalid input acknowledgment.");
     this.pending.delete(id);
+    if (item.action.type !== "context") this.lastInputAck = this.now();
     // Turned down: that action fails; control and the queue go on.
     if (result?.ok === false && typeof result.error === "string") item.reject(Error(result.error));
     else item.resolve(result);
@@ -210,8 +212,17 @@ export class DesktopInputQueue {
   // Longer than the computer may hold input while it confirms this phone
   // again (server/identity-hold.mjs, 5 s): a hold isn't a dead link.
   checkTimeout() {
-    if ([...this.pending.values()].some((p) => this.now() - p.sent > 6000))
+    const now = this.now();
+    for (const item of this.pending.values()) {
+      const age = now - item.sent;
+      if (age <= 6000) continue;
+      // The host can scan the foreground app independently of input. A
+      // delayed scan must not tear down a socket still acknowledging taps.
+      if (item.action.type === "context" && age <= 12000 &&
+          this.lastInputAck > item.sent && now - this.lastInputAck <= 6000) continue;
       this.fail("Desktop input timed out.");
+      return;
+    }
   }
   close(reconnecting = false, message = "Desktop control ended.") {
     this.stopped = true;
