@@ -326,11 +326,22 @@ export function useRemoteScreen(
         surface.width = width;
         surface.height = height;
       }
-      if (ctxSurface !== surface) {
+      if (!ctx || ctxSurface !== surface) {
         ctxSurface = surface;
         ctx = surface.getContext("2d", { alpha: false, desynchronized: true });
       }
-      ctx?.drawImage(frame, 0, 0, width, height);
+      // After suspension the browser can keep decoding while the canvas
+      // is unavailable. Retry on the next frame without feeding the watchdog.
+      if (!ctx || ctx.isContextLost?.()) {
+        ctx = null;
+        return;
+      }
+      try {
+        ctx.drawImage(frame, 0, 0, width, height);
+      } catch {
+        ctx = null;
+        return;
+      }
       count++;
       last = Date.now();
       retry.current.reset();

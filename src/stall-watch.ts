@@ -156,11 +156,15 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
     }
   } catch { /* Nothing saved. */ }
 
-  // The page's own code not running while in front. A page put away (or
-  // just back) has timers held by the browser: not a stall.
-  let last = now(), shownEpoch = 0, seenEpoch = 0;
-  const shown = () => { shownEpoch++; beat(document.visibilityState === "visible" ? "visible" : "hidden"); };
-  const left = () => { shownEpoch++; beat("left"); };
+  // Start the clock at wake. Skipping the first tick would hide a stall
+  // in the resume handlers themselves.
+  let last: number | null = document.visibilityState === "visible" ? now() : null;
+  const shown = () => {
+    const visible = document.visibilityState === "visible";
+    last = visible ? now() : null;
+    beat(visible ? "visible" : "hidden");
+  };
+  const left = () => { last = null; beat("left"); };
   document.addEventListener("visibilitychange", shown);
   window.addEventListener("pageshow", shown);
   window.addEventListener("pagehide", left);
@@ -168,11 +172,9 @@ export function watchStalls(send: (reports: StallReport[]) => Promise<Sent>, con
   document.addEventListener("resume", shown);
   let beats = 0;
   const tick = () => {
-    const at = now(), gap = at - last - TICK_MS;
+    if (document.visibilityState !== "visible") { last = null; return; }
+    const at = now(), gap = last === null ? 0 : at - last - TICK_MS;
     last = at;
-    const steady = seenEpoch === shownEpoch;
-    seenEpoch = shownEpoch;
-    if (!steady || document.visibilityState !== "visible") return;
     if (gap >= STALL_MS && gap < ASLEEP_MS) report(snapshot("stall", gap, context));
     if (++beats % 5 === 0) beat("visible");
   };

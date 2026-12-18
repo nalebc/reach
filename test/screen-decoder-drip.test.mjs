@@ -168,3 +168,32 @@ test("a decoder failing once a minute, hour after hour, steps the picture down",
   );
   await view.unmount();
 });
+
+test("a missing canvas context after wake cannot count as a frame or prevent recovery", async () => {
+  forgetStepDowns();
+  FakeSocket.all.length = 0;
+  let stream;
+  function Host() {
+    stream = useRemoteScreen({ url: "https://reach.test", token: "t", platform: "darwin" },
+      true, true, "primary", "auto", 0, false);
+    return React.createElement("canvas", { ref: stream.canvas });
+  }
+  const view = await dom.render(React.createElement(Host));
+  try {
+    await dom.waitFor(() => FakeSocket.all[0]?.sent.length);
+    const socket = FakeSocket.all[0];
+    socket.says({ type: "ready", format: "h264", display: "1" });
+    let calls = 0, draws = 0;
+    stream.canvas.current.getContext = () => ++calls === 1 ? null : {
+      isContextLost: () => calls === 2, drawImage: () => draws++,
+    };
+    socket.frame(1, keyframe);
+    const decoder = FakeDecoder.all.at(-1);
+    for (let i = 1; i <= 3; i++) {
+      decoder.shows();
+      await settle(70);
+      assert.equal(stream.ready, i === 3);
+      assert.equal(draws, i === 3 ? 1 : 0);
+    }
+  } finally { await view.unmount(); }
+});
