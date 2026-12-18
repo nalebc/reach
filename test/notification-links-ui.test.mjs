@@ -77,7 +77,7 @@ test("a decision is never taken for you: a card with only Allow and Deny just sh
 test("with Reach already open, a tap sends it where the notification points", async () => {
   const listeners = {};
   const messages = [];
-  const client = { url: "https://mac.tail1.ts.net:8443/", focus: async () => client, postMessage: (m) => messages.push(m) };
+  const client = { url: "https://mac.tail1.ts.net:8443/", focus: async () => client, postMessage: (m, [port]) => { messages.push(m); port.postMessage("opened"); } };
   const self = {
     location: { origin: "https://mac.tail1.ts.net:8443" },
     addEventListener: (type, fn) => (listeners[type] = fn),
@@ -85,7 +85,7 @@ test("with Reach already open, a tap sends it where the notification points", as
     registration: { showNotification: async () => {} },
     clients: { claim: async () => {}, matchAll: async () => [client], openWindow: async () => {} },
   };
-  vm.runInNewContext(fs.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), { self, URL });
+  vm.runInNewContext(fs.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), { self, URL, MessageChannel, setTimeout, clearTimeout });
   const tap = async (url) => {
     const waits = [];
     listeners.notificationclick({ notification: { close() {}, data: { url } }, waitUntil: (p) => waits.push(p) });

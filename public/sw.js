@@ -138,6 +138,24 @@ self.addEventListener("push", (event) => {
     ),
   );
 });
+// A discarded or suspended window can focus and accept postMessage without
+// running the app. Wait for the page to commit the navigation before giving up.
+const pendingOpens = new Map();
+async function deliverOpen(client, message) {
+  const { port1, port2 } = new MessageChannel();
+  let timeout;
+  try {
+    return await new Promise((resolve) => {
+      timeout = setTimeout(() => resolve(false), 5000);
+      port1.onmessage = event => resolve(event.data === "opened");
+      client.postMessage(message, [port2]);
+    });
+  } finally {
+    clearTimeout(timeout);
+    port1.close();
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
@@ -180,16 +198,32 @@ self.addEventListener("notificationclick", (event) => {
         includeUncontrolled: true,
       });
       for (const client of windows) {
-        if (validSource(client) && "focus" in client) {
-          const focused = await client.focus();
-          if (intent) return focused.navigate(url.href);
-          else
-            focused.postMessage(
-              url.searchParams.has("page")
-                ? { type: "reach-open", url: url.href }
-                : { type: "reach-notifications" },
-            );
-          return focused;
+        if (!validSource(client) || !("focus" in client) || client.frameType === "nested") continue;
+        const key = client.id || client;
+        const ticket = {};
+        pendingOpens.set(key, ticket);
+        let timeout;
+        try {
+          const focused = await Promise.race([
+            client.focus(),
+            new Promise(resolve => { timeout = setTimeout(() => resolve(null), 2500); }),
+          ]);
+          clearTimeout(timeout);
+          if (pendingOpens.get(key) !== ticket) return;
+          if (!focused) continue;
+          if (!intent) {
+            const handled = await deliverOpen(focused, url.searchParams.has("page")
+              ? { type: "reach-open", url: url.href }
+              : { type: "reach-notifications" });
+            if (handled || pendingOpens.get(key) !== ticket) return;
+          }
+          if (await focused.navigate(url.href) !== null) return;
+        } catch {
+          if (pendingOpens.get(key) !== ticket) return;
+          // The browser may discard a client after matchAll.
+        } finally {
+          clearTimeout(timeout);
+          if (pendingOpens.get(key) === ticket) pendingOpens.delete(key);
         }
       }
       return self.clients.openWindow(url.href);

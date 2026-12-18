@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
-function worker({ maxActions = 2 } = {}) {
+function worker({ maxActions = 2, reply = true } = {}) {
   const events = {},
     shown = [],
     messages = [],
@@ -25,7 +25,10 @@ function worker({ maxActions = 2 } = {}) {
   const client = {
     url: "https://reach.test/",
     focus: async () => client,
-    postMessage: (value) => messages.push(value),
+    postMessage: (value, ports) => {
+      messages.push(value);
+      if (reply) ports?.[0].postMessage("opened");
+    },
     navigate: async (url) => opened.push(url),
   };
   const self = {
@@ -48,6 +51,7 @@ function worker({ maxActions = 2 } = {}) {
     fs.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"),
     {
       self,
+      MessageChannel, setTimeout, clearTimeout,
       caches,
       URL,
       Response,
@@ -62,7 +66,7 @@ function worker({ maxActions = 2 } = {}) {
     events[name]({ ...value, waitUntil: (promise) => (done = promise) });
     await done;
   };
-  return { events, shown, messages, opened, self, emit, caches };
+  return { client, events, shown, messages, opened, self, emit, caches };
 }
 test("push includes rich text, provider icon and explicit action buttons", async () => {
   const w = worker();
@@ -193,4 +197,28 @@ test("iPhone-style actionless notifications retain their content and exact tap d
   const url = new URL(w.messages[0].url);
   assert.equal(url.searchParams.get("needs"), "agent-admission:123");
   assert.equal(url.searchParams.get("computer"), "mac");
+});
+
+test("a focused but frozen window reopens the exact notification destination", async () => {
+  const w = worker({ reply: false });
+  const url = "/?page=sessions&agent=codex&id=conversation&prompt=review";
+  await w.emit("notificationclick", { notification: { data: { url }, close() {} } });
+  assert.deepEqual(w.opened, ["https://reach.test" + url]);
+});
+
+test("a responsive window keeps its state and a vanished one opens the link", async () => {
+  const w = worker();
+  const tap = () => w.emit("notificationclick", { notification: { data: { url: "/?notifications=1" }, close() {} } });
+  await tap();
+  assert.deepEqual(w.opened, []);
+  w.client.focus = async () => { throw Error("window discarded"); };
+  await tap();
+  assert.deepEqual(w.opened, ["https://reach.test/?notifications=1"]);
+});
+
+test("a hung focus cannot trap a notification tap", async () => {
+  const w = worker();
+  w.client.focus = () => new Promise(() => {});
+  await w.emit("notificationclick", { notification: { data: { url: "/?page=screen" }, close() {} } });
+  assert.deepEqual(w.opened, ["https://reach.test/?page=screen"]);
 });

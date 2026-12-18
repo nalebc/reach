@@ -362,6 +362,13 @@ export function NotificationCenter({
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
+  const bellReply = useRef<MessagePort | undefined>(undefined);
+  useEffect(() => {
+    if (open && bellReply.current) {
+      bellReply.current.postMessage("opened");
+      bellReply.current = undefined;
+    }
+  }, [open, revision]);
   const handlingIntent = useRef(new Set<string>());
   // Decisions can finish after the user switches computers or credentials.
   // Their result belongs only to the context that sent them.
@@ -481,7 +488,10 @@ export function NotificationCenter({
       }
     };
     const message = (event: MessageEvent) => {
-      if (event.data?.type === "reach-notifications") show();
+      if (event.data?.type === "reach-notifications") {
+        bellReply.current = event.ports?.[0];
+        show();
+      }
       if (
         event.data?.type === "reach-notification-action" &&
         typeof event.data.intent === "string"
