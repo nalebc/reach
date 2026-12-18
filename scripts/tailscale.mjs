@@ -74,8 +74,11 @@ export async function tailscaleJson(args, { redact = (text) => text } = {}) {
       maxBuffer: 2 * 1024 * 1024,
       windowsHide: true,
     });
+    if (/^Tailscale is stopped\b/i.test(stdout.trim())) throw Error("Tailscale is stopped.");
     return JSON.parse(stdout);
   } catch (error) {
+    if (/^Tailscale is stopped\b/im.test([error?.stdout, error?.stderr, error?.message].join("\n")))
+      throw Error("Tailscale is stopped.");
     // A missing program is not a program that didn't answer.
     if (error?.code === "ENOENT")
       throw Error(

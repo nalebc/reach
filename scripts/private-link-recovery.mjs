@@ -54,6 +54,10 @@ export class PrivateLinkRecovery {
       try {
         config = await this.inspect();
       } catch (error) {
+        if (/Tailscale is stopped\b/i.test(error.message)) {
+          this.unavailable("Tailscale is stopped. Reconnect it on this computer. Reach will check again automatically.");
+          return;
+        }
         // A stalled CLI can coexist with working Serve traffic. Only preserve
         // an already verified route. A probe must never grant or resume access.
         if (!this.stopped && this.verified && this.misses && this.probe) {

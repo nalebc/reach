@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { detachedWarning } from "./detached.mjs";
-import { alreadyRunning, handoverFile, hostApp, outsideTerminal, processTable, ProcessInventoryError, reachHosts, sameBoot, startedOf, stateOf, statusText, windowsBootTime, windowsHostApp, windowsImage, windowsReaches, withoutHandover } from "./instances.mjs";
+import { alreadyRunning, handoverFile, hostApp, outsideTerminal, processTable, ProcessInventoryError, reachHosts, sameBoot, startedOf, stateOf, liveStatusText, windowsBootTime, windowsHostApp, windowsImage, windowsReaches, withoutHandover } from "./instances.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -637,7 +637,7 @@ Uninstall/foreground Ctrl+C ends Reach-owned terminals and jobs.
   } else if (options.command === "status") {
     // What really runs (any folder, any way), not only the background service.
     const { hosts, partial } = await reaches();
-    console.log(statusText(hosts, { command, started: startedOf(hosts), partial }));
+    console.log(await liveStatusText(hosts, { command, started: startedOf(hosts), partial }));
   } else if (options.command === "cli") {
     if (packaged) console.log("reach is already a command in every Terminal (installed with npm).");
     else {
