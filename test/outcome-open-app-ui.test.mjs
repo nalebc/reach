@@ -46,8 +46,15 @@ test('cold links, the existing bell and warm push taps open the current outcome 
     button('Review outcome').click();
     await dom.waitFor(() => dom.document.querySelector('.wf-outcome')?.textContent.includes('Result revision 2'));
     result = { ...result, version: 22, resultRevision: 3 };
-    worker.dispatchEvent(new dom.window.MessageEvent('message', { data: { type: 'reach-open', url: '/?page=sessions&workflow=wf-outcome' } }));
+    const replies = [];
+    worker.dispatchEvent(new dom.window.MessageEvent('message', { ports: [{ postMessage: value => replies.push(value) }], data: { type: 'reach-open', url: '/?page=sessions&workflow=wf-outcome' } }));
     await dom.waitFor(() => dom.document.querySelector('.wf-outcome')?.textContent.includes('Result revision 3'), 2000);
+    assert.deepEqual(replies, ['opened']);
+    worker.dispatchEvent(new dom.window.MessageEvent('message', {
+      ports: [{ postMessage: value => replies.push(value) }], data: { type: 'reach-notifications' },
+    }));
+    await dom.waitFor(() => button('Review outcome') && replies.length === 2);
+    assert.deepEqual(replies, ['opened', 'opened']);
     assert.equal(button('Accept result').disabled, true, 'the changed result requires another inspection');
     assert.deepEqual(writes, []);
     assert.deepEqual(dom.errors, []);

@@ -100,5 +100,14 @@ export function usePageVisible() {
       window.removeEventListener("focus", update);
     };
   }, []);
+  // Some mobile browsers restart timers without a foreground event.
+  // Only check while paused, so an active page has no extra polling.
+  useEffect(() => {
+    if (visible) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setVisible(true);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [visible]);
   return visible;
 }

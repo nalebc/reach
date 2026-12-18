@@ -463,7 +463,7 @@ test("the service worker shows every push and only handles notification icons an
   };
   vm.runInNewContext(
     fs.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"),
-    { self, URL },
+    { self, URL, MessageChannel, setTimeout, clearTimeout },
   );
   assert.deepEqual(Object.keys(listeners).sort(), [
     "activate",
@@ -519,7 +519,7 @@ test("the service worker shows every push and only handles notification icons an
   const client = {
     url: "https://mac.tail1.ts.net:8443/",
     focus: async () => client,
-    postMessage: (message) => messages.push(message.type),
+    postMessage: (message, [port]) => { messages.push(message.type); port.postMessage("opened"); },
   };
   self.clients.matchAll = async () => [client];
   listeners.notificationclick({

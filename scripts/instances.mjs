@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { stateDir } from "./home.mjs";
+import { tailscaleJson } from "./tailscale.mjs";
 
 export class ProcessInventoryError extends Error {
   constructor(cause) {
@@ -535,9 +536,31 @@ export function alreadyRunning(hosts, { command = "reach", started = new Map(), 
   ].join("\n");
 }
 
+// Route records survive a daemon outage. Check once per CLI invocation,
+// without adding a polling process or changing the user's VPN preferences.
+export async function liveStatusText(hosts, { runtime = runtimeOf, inspect = () => tailscaleJson(["status", "--json"]), ...options } = {}) {
+  const records = new Map(hosts.map(host => [host, runtime(host)]));
+  let problem = "";
+  if ([...records.values()].some(record => record.routes?.private?.up || record.routes?.public?.open)) {
+    let status;
+    try {
+      status = await inspect();
+    } catch { /* No daemon response cannot confirm either route. */ }
+    if (status?.BackendState === "Stopped")
+      problem = "Tailscale is stopped. Reconnect Tailscale on this computer.";
+    else if (status?.BackendState === "NeedsLogin")
+      problem = "Sign in to Tailscale on this computer.";
+    else if (status?.BackendState === "Running" && status.Self?.Online === false)
+      problem = "Tailscale reports this computer offline. Check its network connection.";
+    else if (status?.BackendState !== "Running" || status.Self?.Online !== true)
+      problem = "Could not confirm the Tailscale connection on this computer.";
+  }
+  return statusText(hosts, { ...options, runtime: host => records.get(host), problem });
+}
+
 // `reach status`: what runs, where, since when, and its link. `partial`:
 // why only this folder's Reach is known (Windows, its process list unread).
-export function statusText(hosts, { command = "reach", started = new Map(), now, dir, runtime = runtimeOf, state = stateOf, partial = "" } = {}) {
+export function statusText(hosts, { problem = "", command = "reach", started = new Map(), now, dir, runtime = runtimeOf, state = stateOf, partial = "" } = {}) {
   const note = partial ? `Reach couldn't read this PC's process list (${partial}), so it only knows the Reach run from this folder.\n` : "";
   if (!hosts.length) return `${note}Reach isn't running${partial ? " from this folder" : ""}. Start it with ${command}.`;
   const blocks = hosts.map((h) => {
@@ -553,8 +576,9 @@ export function statusText(hosts, { command = "reach", started = new Map(), now,
         : url ? [`Link: ${url}`] : []),
       // Its routes in Tailscale: the private one phones use, the public one
       // open while an invitation or agent session is live.
-      ...(routes?.private ? [`Private route: ${routes.private.up ? `up${since(routes.private)}` : "down"}${interruptions ? ` · ${interruptions} interruption${interruptions === 1 ? "" : "s"}` : ""}`] : []),
-      ...(routes?.public ? [`Public link: ${routes.public.open ? `on${since(routes.public)}, start page only; access requires approval` : "off"}`] : []),
+      ...(problem && (routes?.private?.up || routes?.public?.open) ? [problem] : []),
+      ...(problem && routes?.private?.up ? ["Private route: unverified"] : routes?.private ? [`Private route: ${routes.private.up ? `up${since(routes.private)}` : "down"}${interruptions ? ` · ${interruptions} interruption${interruptions === 1 ? "" : "s"}` : ""}`] : []),
+      ...(problem && routes?.public?.open ? ["Public link: unverified"] : routes?.public ? [`Public link: ${routes.public.open ? `on${since(routes.public)}, start page only; access requires approval` : "off"}`] : []),
       ...(awake?.mode ? [`Sleep prevention: ${awake.mode} · ${awake.active ? "active" : "not active"}${awake.error ? ` · ${awake.error}` : ""}`] : []),
       // Set up for browser sign-in, on pairing codes for now (Windows: scripts/launch.mjs).
       ...(typeof signInOff === "string" && signInOff ? [`Browser sign-in is off for now: ${signInOff}`] : []),

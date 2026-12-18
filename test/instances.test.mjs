@@ -531,3 +531,27 @@ test("the guarded npm runner keeps inherited state outside disposable checkouts"
   assert.equal(fs.readFileSync(path.join(live, "preferences.json"), "utf8"), "unchanged");
   assert.equal(fs.readFileSync(path.join(fixture, ".reach", "preferences.json"), "utf8"), "fixture");
 });
+
+test("live status overrides stale routes through a Tailscale outage without changing saved routes", async () => {
+  const { liveStatusText } = await import("../scripts/instances.mjs");
+  const host = { pid: 42, tty: "ttys001", root: "/fixture" };
+  const routes = { private: { up: true }, public: { open: true } };
+  let state = "Stopped", online = false;
+  const options = {
+    runtime: () => ({ routes }),
+    inspect: async () => ({ BackendState: state, Self: { Online: online } }),
+  };
+  const check = () => liveStatusText([host], options);
+  const stopped = await check();
+  assert.match(stopped, /Tailscale is stopped/);
+  assert.doesNotMatch(stopped, /Private route: up|Public link: on/);
+  state = "Running";
+  assert.doesNotMatch(await check(), /Private route: up|Public link: on/);
+  online = true;
+  assert.match(await check(), /Private route: up[\s\S]+Public link: on/);
+  options.inspect = async () => { throw Error("sensitive output"); };
+  const unknown = await check();
+  assert.match(unknown, /unverified/);
+  assert.doesNotMatch(unknown, /Private route: up|Public link: on|sensitive output/);
+  assert.equal(await liveStatusText([], options), "Reach isn't running. Start it with reach.");
+});

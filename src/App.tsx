@@ -817,6 +817,7 @@ function ReachWorkspace() {
   // A notification's link (?page=…): opened once Reach knows what this phone
   // may see, then dropped from the address so a reload doesn't open it again.
   // With Reach already open, the service worker passes the link instead.
+  const linkReply = useRef<MessagePort | undefined>(undefined);
   const [linkTarget, setLinkTarget] = useState<OpenTarget | null>(() => {
     const target = openTarget(location.href);
     // This document's first entry is Home, under whatever opens next (the
@@ -833,14 +834,22 @@ function ReachWorkspace() {
     const message = (event: MessageEvent) => {
       if (event.data?.type === "reach-open" && typeof event.data.url === "string") {
         const target = openTarget(event.data.url);
-        if (target) setLinkTarget(target);
+        if (target) {
+          linkReply.current = event.ports?.[0];
+          setLinkTarget(target);
+        }
       }
     };
     navigator.serviceWorker?.addEventListener("message", message);
     return () => navigator.serviceWorker?.removeEventListener("message", message);
   }, []);
   useEffect(() => {
-    if (!linkTarget || !peer || !device) return;
+    if (!linkTarget) {
+      linkReply.current?.postMessage("opened");
+      linkReply.current = undefined;
+      return;
+    }
+    if (!peer || !device) return;
     if (linkTarget.computer && ![peer.id, peer.computerId].includes(linkTarget.computer)) {
       const computer = peers.find((p) => [p.id, p.computerId].includes(linkTarget.computer));
       if (computer) { setActive(computer.id); localStorage.setItem(activeKey(), computer.id); }

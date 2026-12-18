@@ -166,3 +166,25 @@ test("a health probe cannot open a private route or override failed checks", asy
   assert.equal(probes, 1);
   assert.deepEqual(states, [false, true, false, false]);
 });
+
+test("an explicitly stopped daemon overrides a stale successful local probe and recovers on return", async () => {
+  const states = [];
+  let stopped = false;
+  const recovery = new PrivateLinkRecovery({
+    origin: PRIVATE, target: "fixture", owns: () => true,
+    inspect: async () => {
+      if (stopped) throw Error("Tailscale is stopped.");
+      return {};
+    },
+    probe: async () => true,
+    available: up => states.push(up),
+  });
+  await recovery.check();
+  stopped = true;
+  await recovery.check();
+  await recovery.check();
+  assert.equal(states.at(-1), false);
+  stopped = false;
+  await recovery.check();
+  assert.equal(states.at(-1), true);
+});
