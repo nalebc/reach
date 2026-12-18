@@ -8,6 +8,14 @@ release notes, so date the heading before tagging.
 
 ## [Unreleased]
 
+## [0.6.10] — 2026-12-18
+
+- Resume Home previews and approval checks when a phone wakes without a foreground event.
+- Retry drawing after the screen loses its canvas and keep the reconnect timer active until a frame displays.
+- Reopen the notification destination when a background window fails to respond to a tap.
+- Record stalls immediately after waking while excluding time spent asleep.
+- Check Tailscale when running `reach status` and stop reporting a healthy private route when the daemon explicitly reports it has stopped.
+
 ## [0.6.9] — 2026-12-17
 
 - Keep a stalled preferred address from blocking a healthy alternate port and release stalled screen reads on disconnect.
