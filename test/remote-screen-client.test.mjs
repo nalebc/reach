@@ -79,6 +79,11 @@ const delta = { ...keyframe, key: false };
 let dom, React, useRemoteScreen, forgetStepDowns, PHONE_START_WIDTH, saved;
 before(async () => {
   dom = await startDom({ mobile: true });
+  // These stream tests require a drawable surface. The default jsdom
+  // context is null, covered separately in screen-decoder-drip.test.mjs.
+  dom.window.HTMLCanvasElement.prototype.getContext = function (type) {
+    return type === "2d" ? { drawImage: () => { this.dataset.painted = "true"; } } : null;
+  };
   saved = { WebSocket: globalThis.WebSocket };
   globalThis.WebSocket = FakeSocket;
   globalThis.VideoDecoder = dom.window.VideoDecoder = FakeDecoder;
@@ -352,6 +357,7 @@ test("a dropped stream keeps the last picture, retries soon and says why", async
     socket.frame(1, keyframe);
     FakeDecoder.all[0].shows();
     await dom.waitFor(() => state().ready);
+    assert.equal(dom.document.querySelector("canvas").dataset.painted, "true");
     socket.close();
     // A slow runner can take longer than a fixed pause to re-render.
     await dom.waitFor(() => state().connecting, 1500);
